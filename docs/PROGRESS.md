@@ -161,3 +161,19 @@ Known gaps carried forward:
 - Not planned: kicks, combinations, plants; ball in hand, push-outs, free balls; the opponent's reply beyond their next pot.
 - On the main-thread fallback (no worker) the page is blocked for up to one pot's simulations at a time; the 100 ms target holds with the worker.
 - Slow phones are not measured (Chromium's CPU slow-down does not reach the worker).
+
+## Phase 8: interface and table graphics (finished 2026-11-28)
+
+Done: tasks 8.1 to 8.4, asked for by the owner. Spec: docs/DESIGN.md; tokens in `apps/web/src/tokens.css`.
+
+What is new:
+- **One design system**: a near-black, almost neutral shell, so the cloth is the only saturated area; one accent (cue-chalk blue) for primary actions, selection, focus and the active tab; the Geist font with mono tabular figures for readouts; Lucide icons. Text is at least 4.5:1 on every surface, control borders at least 3:1.
+- **Shell**: a top bar (brand mark, Undo and Redo, playback, Share), and the side panel in six ARIA tabs (Balls, Shot, Plan, Table, Import, Export) remembered per browser. One button system, segmented controls in place of short selects, and a phone layout with the table on top and the tabs below. The photo review and video screen use the same tokens.
+- **Table drawing** in the "table" theme: wood rails with grain and a bevel, cushions shaded along their normals, a lamp-lit cloth derived from any cloth colour, deep pockets with the rail cut away behind them, pearl diamonds, and shaded balls with contact shadows. It is built with SVG gradients only, with no filters, so dragging stays smooth. Print and dark exports are unchanged. Every exported SVG gets ids of its own.
+
+Checks: `pnpm check` (tables 220, physics 402, planner 124, vision 150, web 839 tests), the build and its licence check, and 26 Playwright tests, including no sideways scroll or overlap at 1440, 1024, 768 and 390 px and 44 px targets in every tab on a touch phone.
+
+Independent review (8.4): one high finding (two "nothing is sent" e2e tests could catch the new font download), two medium (secondary control borders under 3:1; exported SVGs from different diagrams shared gradient ids), and six low (share status not announced, touch check covering one tab, measuring left on in a hidden tab, a connected Undo test lost, motion under reduced motion, dead CSS). All are fixed.
+
+Known gaps: a faint band can show around the lamp's centre, because Chrome does not dither gradients. The video overlays (canvas) keep the flat table look.
+
