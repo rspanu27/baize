@@ -32,7 +32,10 @@ Copyright 2024 The Geist Project Authors. Licensed under the SIL Open Font Licen
 through the npm packages `@fontsource-variable/geist` and `@fontsource-variable/geist-mono`
 (5.3.0). The OFL's conditions that apply here:
 
-- The font files are served unmodified, so no Reserved Font Name is touched.
+- The font files Baize serves are Fontsource's WOFF2 builds, subset by script (Latin, Cyrillic
+  and so on) from the original fonts. Under the OFL that makes them a Modified Version, which the
+  licence permits. Geist declares no Reserved Font Name, so keeping the name is allowed. Baize
+  itself changes nothing in the files.
 - The copyright notice and the full licence text go with the fonts: the site serves them in
   `third-party-notices.txt`.
 - The fonts are bundled with the app, never sold by themselves.

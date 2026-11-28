@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import type { Tool } from "../store/store";
 
 /**
  * The side panel's tabs (docs/DESIGN.md, section 2), and remembering which one is open. Pure
@@ -70,6 +71,15 @@ export function tabKeyTarget(key: string, index: number, count: number): number 
     default:
       return undefined;
   }
+}
+
+/**
+ * The tool to use after `tab` is opened: the measuring tool lives in the Shot tab, so leaving
+ * that tab goes back to moving balls and aiming (a tool nobody can see the switch for would
+ * keep taking the table's drags). Any other tool is kept.
+ */
+export function toolForTab(tool: Tool, tab: PanelTabId): Tool {
+  return tool === "measure" && tab !== "shot" ? "select" : tool;
 }
 
 /** Ids tying each tab to its panel. */

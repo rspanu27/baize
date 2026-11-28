@@ -14,10 +14,15 @@ export interface SharePopoverViewProps {
   onCopy: () => void;
 }
 
-/** What the Share button opens: the link, how it went, and copying it again. */
+/**
+ * What the Share button opens: the link, how it went, and copying it again. A non-modal dialog:
+ * the page stays usable, and Escape or a tap outside closes it. How it went is shown here and
+ * announced by the live region beside the button (`ShareStatusAnnouncer`), which is there even
+ * when the popover is closed.
+ */
 export function SharePopoverView({ id, status, url, onCopy }: SharePopoverViewProps) {
   return (
-    <div className="share-popover" id={id} aria-labelledby={`${id}-title`}>
+    <div className="share-popover" id={id} role="dialog" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} className="section-heading">
         Share this diagram
       </h2>
@@ -39,14 +44,25 @@ export function SharePopoverView({ id, status, url, onCopy }: SharePopoverViewPr
           />
         </div>
       ) : null}
-      <p className={`share-status share-${status.kind}`} role="status">
-        {status.text}
-      </p>
+      <p className={`share-status share-${status.kind}`}>{status.text}</p>
       <button type="button" className="btn-block" onClick={onCopy}>
         <Copy {...ICON} />
         Copy link
       </button>
     </div>
+  );
+}
+
+/**
+ * The one live region for Share's messages ("Link copied", "Opened the diagram from the link"),
+ * always in the page and visually hidden, so a message is announced whether or not the popover
+ * is open.
+ */
+export function ShareStatusAnnouncer({ status }: { status: ShareStatus }) {
+  return (
+    <p className="sr-only" role="status">
+      {status.text}
+    </p>
   );
 }
 
@@ -150,6 +166,7 @@ export function ShareButton() {
         <Share2 {...ICON} />
         Share
       </button>
+      <ShareStatusAnnouncer status={status} />
       {open ? <SharePopoverView id={id} status={status} url={url} onCopy={copy} /> : null}
     </div>
   );

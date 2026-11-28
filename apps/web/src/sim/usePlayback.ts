@@ -33,7 +33,8 @@ export interface KeyTarget {
 
 /**
  * True when a key press is the space bar meant for playback: not while typing, and not on a
- * control that the space bar already operates (buttons, links, sliders, checkboxes).
+ * control that the space bar already operates (buttons, links, sliders, checkboxes), and not on
+ * a focused tab panel, where the space bar scrolls the panel.
  */
 export function isPlayKey(
   e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; repeat?: boolean },
@@ -45,7 +46,7 @@ export function isPlayKey(
   const tag = target.tagName?.toUpperCase();
   if (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A", "SUMMARY"].includes(tag ?? "")) return false;
   const role = target.getAttribute?.("role");
-  return role !== "slider" && role !== "button";
+  return role !== "slider" && role !== "button" && role !== "tabpanel";
 }
 
 interface State {

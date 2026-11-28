@@ -63,7 +63,7 @@ export function SidePanelView({ tab, onTab, panels, problems, footer }: SidePane
   };
 
   return (
-    <aside className="side-panel" aria-label="Panels">
+    <aside className="side-panel" aria-label="Side panel">
       <div className="tab-strip" role="tablist" aria-label="Panels" onKeyDown={onKeyDown}>
         {PANEL_TABS.map((t) => {
           const Icon = TAB_ICONS[t.id];

@@ -9,6 +9,7 @@ import {
   tabId,
   tabKeyTarget,
   tabPanelId,
+  toolForTab,
 } from "./panelTabs";
 import type { PanelTabId, TabStorage } from "./panelTabs";
 import { SidePanelView } from "./SidePanel";
@@ -69,6 +70,7 @@ const broken: TabStorage = {
 describe("side panel tabs", () => {
   test("six tabs, each with an icon and a visible label, in one named tablist", () => {
     const markup = render("balls");
+    expect(markup).toContain('<aside class="side-panel" aria-label="Side panel">');
     expect(markup).toContain('role="tablist" aria-label="Panels"');
     expect(markup.match(/role="tab"/g)).toHaveLength(6);
     for (const t of PANEL_TABS) {
@@ -145,6 +147,15 @@ describe("side panel tabs", () => {
     expect(loadPanelTab(undefined)).toBe(DEFAULT_PANEL_TAB);
     expect(savePanelTab(broken, "shot")).toBe(false);
     expect(savePanelTab(undefined, "shot")).toBe(false);
+  });
+
+  test("leaving the Shot tab, which holds the measuring tool's switch, stops measuring", () => {
+    for (const t of PANEL_TABS) {
+      expect(toolForTab("measure", t.id), t.id).toBe(t.id === "shot" ? "measure" : "select");
+      // Other tools are not the tab's business.
+      expect(toolForTab("select", t.id), t.id).toBe("select");
+      expect(toolForTab("aim", t.id), t.id).toBe("aim");
+    }
   });
 });
 

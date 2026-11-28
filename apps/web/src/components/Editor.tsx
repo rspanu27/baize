@@ -12,7 +12,8 @@ import { ExportPanel } from "./ExportPanel";
 import { LookPanel } from "./LookPanel";
 import { MeasureLayer } from "./MeasureLayer";
 import { MeasurePanel } from "./MeasurePanel";
-import { usePanelTab } from "./panelTabs";
+import { toolForTab, usePanelTab } from "./panelTabs";
+import type { PanelTabId } from "./panelTabs";
 import { PathsLayer } from "./PathsLayer";
 import { PlayBar } from "./PlayBar";
 import { PlaybackLayer } from "./PlaybackLayer";
@@ -43,7 +44,14 @@ export function Editor() {
   const playback = usePlayback(doc, result?.durationS ?? 0);
   const playingAt = result ? playback.t : undefined;
   usePlayKey(playback, result !== undefined);
-  const [tab, setTab] = usePanelTab();
+  const [tab, chooseTab] = usePanelTab();
+  const setTab = (next: PanelTabId): void => {
+    chooseTab(next);
+    // A UI-state change only: the tool is not part of the document or its history.
+    const { tool, setTool } = useEditor.getState();
+    const nextTool = toolForTab(tool, next);
+    if (nextTool !== tool) setTool(nextTool);
+  };
 
   return (
     <div className="editor">

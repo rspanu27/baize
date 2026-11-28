@@ -45,6 +45,31 @@ test("the tabs move with the arrow keys, Home and End, and show their panel", as
   await expect(page.getByRole("tab", { name: "Shot" })).not.toBeFocused();
 });
 
+test("leaving the Shot tab stops measuring", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Shot" }).click();
+  await page.getByRole("button", { name: "Measure a distance" }).click();
+  await expect(page.locator(".measure-surface")).toHaveCount(1);
+  await page.getByRole("tab", { name: "Balls" }).click();
+  await expect(page.locator(".measure-surface")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Shot" }).click();
+  await expect(page.getByRole("button", { name: "Measure a distance" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+});
+
+test("the space bar on a focused tab panel does not play the shot", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Balls" }).click();
+  await page.getByRole("button", { name: "9-ball rack" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Add a shot" }).click();
+  await page.getByRole("tabpanel", { name: "Shot" }).focus();
+  await page.keyboard.press(" ");
+  await expect(page.getByRole("button", { name: /Play shot/ })).toBeVisible();
+  await expect(page.locator("[data-playback-ball]")).toHaveCount(0);
+});
+
 test("the chosen tab is remembered for the next visit", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("tab", { name: "Plan" }).click();
@@ -113,14 +138,40 @@ test.describe("on a phone with a touch screen", () => {
     await page.getByRole("tab", { name: "Balls" }).tap();
     await page.getByRole("button", { name: "9-ball rack" }).tap();
     await page.getByRole("banner").getByRole("button", { name: "Add a shot" }).tap();
+
+    // Every tab's panel, one at a time (a hidden panel's controls have no size to measure).
+    for (const name of TABS) {
+      await page.getByRole("tab", { name }).tap();
+      await expect(page.getByRole("tabpanel", { name, exact: true })).toBeVisible();
+      const small = await page.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            ".tab-panel:not([hidden]) :is(button, input, select, textarea)",
+          ),
+        ]
+          .map((e) => {
+            // A checkbox or radio button is tapped through its label, which is the target.
+            const box = e instanceof HTMLInputElement && /^(checkbox|radio)$/.test(e.type);
+            const target = (box ? (e.closest("label") ?? e.labels?.[0]) : null) ?? e;
+            return {
+              name:
+                e.getAttribute("aria-label") ??
+                (e instanceof HTMLInputElement ? e.labels?.[0]?.textContent : null) ??
+                e.textContent,
+              r: target.getBoundingClientRect(),
+            };
+          })
+          // Visually hidden inputs (a file chooser behind its button) are not targets.
+          .filter(({ r }) => r.width > 1 && (r.height < 43.5 || r.width < 43.5))
+          .map(({ name }) => name),
+      );
+      expect(small, `${name} tab`).toEqual([]);
+    }
+
     await page.getByRole("button", { name: /Play shot/ }).tap();
     await expect(page.getByRole("button", { name: "Back to setup" })).toBeVisible();
     const small = await page.evaluate(() =>
-      [
-        ...document.querySelectorAll(
-          ".top-bar button, .tab-strip button, .tab-panel:not([hidden]) button",
-        ),
-      ]
+      [...document.querySelectorAll(".top-bar button, .tab-strip button")]
         .map((e) => ({
           name: e.getAttribute("aria-label") ?? e.textContent,
           r: e.getBoundingClientRect(),

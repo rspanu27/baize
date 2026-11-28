@@ -240,6 +240,8 @@ describe("playback polish", () => {
     }
     expect(isPlayKey(space, { tagName: "DIV", isContentEditable: true })).toBe(false);
     expect(isPlayKey(space, { tagName: "g", getAttribute: () => "slider" })).toBe(false);
+    // A focused tab panel keeps the space bar for scrolling.
+    expect(isPlayKey(space, { tagName: "DIV", getAttribute: () => "tabpanel" })).toBe(false);
     expect(isPlayKey({ ...space, ctrlKey: true }, null)).toBe(false);
     expect(isPlayKey({ ...space, repeat: true }, null)).toBe(false);
     expect(isPlayKey({ ...space, key: "Enter" }, null)).toBe(false);

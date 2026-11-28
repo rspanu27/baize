@@ -10,17 +10,39 @@ export interface HistoryButtonsViewProps {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
+  /** On macOS and iOS the tooltips name the Command key. */
+  apple?: boolean;
+}
+
+/** What `isApplePlatform` reads from `navigator`. */
+export interface PlatformInfo {
+  platform?: string;
+  userAgentData?: { platform?: string };
+}
+
+/** True on macOS, iOS and iPadOS, where the shortcuts use the Command key. */
+export function isApplePlatform(nav: PlatformInfo | undefined): boolean {
+  const platform = nav?.userAgentData?.platform || nav?.platform || "";
+  return /mac|iphone|ipad|ipod/i.test(platform);
+}
+
+/** The tooltips of Undo and Redo, with the shortcut as the platform writes it. */
+export function historyTitles(apple: boolean): { undo: string; redo: string } {
+  return apple
+    ? { undo: "Undo (⌘Z)", redo: "Redo (⇧⌘Z)" }
+    : { undo: "Undo (Ctrl+Z)", redo: "Redo (Ctrl+Shift+Z)" };
 }
 
 /** Undo and Redo as icon buttons; their names are for screen readers and tooltips. */
 export function HistoryButtonsView(props: HistoryButtonsViewProps) {
+  const titles = historyTitles(props.apple === true);
   return (
     <div className="history" role="group" aria-label="History">
       <button
         type="button"
         className="btn-ghost btn-icon"
         aria-label="Undo"
-        title="Undo (Ctrl+Z)"
+        title={titles.undo}
         aria-keyshortcuts="Control+Z Meta+Z"
         onClick={props.onUndo}
         disabled={!props.canUndo}
@@ -31,7 +53,7 @@ export function HistoryButtonsView(props: HistoryButtonsViewProps) {
         type="button"
         className="btn-ghost btn-icon"
         aria-label="Redo"
-        title="Redo (Ctrl+Shift+Z)"
+        title={titles.redo}
         aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
         onClick={props.onRedo}
         disabled={!props.canRedo}
@@ -70,6 +92,7 @@ export function HistoryButtons() {
       canRedo={canRedo(history)}
       onUndo={undo}
       onRedo={redo}
+      apple={isApplePlatform(typeof navigator === "undefined" ? undefined : navigator)}
     />
   );
 }
