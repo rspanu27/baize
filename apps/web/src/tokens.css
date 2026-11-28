@@ -5,6 +5,7 @@
  *
  * Every text colour is at least 4.5:1 against every surface (checked 2026-11-28):
  * --text 12.8+, --text-muted 6.7+, --text-faint 4.8+, --accent 6.3+, --danger 6.7+.
+ * --border-strong (field and control borders) is 3.0+ against --surface-1 and --surface-2.
  */
 :root {
   color-scheme: dark;
@@ -18,7 +19,7 @@
   --overlay: rgb(6 9 8 / 0.72);
 
   --border: #2b3430;
-  --border-strong: #46524c;
+  --border-strong: #5f6c66;
 
   --text: #eceeed;
   --text-muted: #a6b0ab;

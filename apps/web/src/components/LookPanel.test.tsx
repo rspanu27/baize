@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import { CAPTION_MAX_LENGTH } from "../doc/types";
 import type { DiagramStyle } from "../doc/types";
 import { LookPanelView } from "./LookPanel";
+import { pressed, segmentedFor } from "./ui/testMarkup";
 
 function render(style?: DiagramStyle): string {
   return renderToStaticMarkup(
@@ -10,24 +11,12 @@ function render(style?: DiagramStyle): string {
   ).replaceAll("<!-- -->", "");
 }
 
-/** The select whose label has this text, as markup. */
-function selectFor(markup: string, label: string): string {
-  const l = new RegExp(`<label for="([^"]+)">${label}</label>`).exec(markup);
-  if (!l?.[1]) throw new Error(`no label ${label}`);
-  const s = new RegExp(`<select id="${l[1].replace(/:/g, ":")}"[\\s\\S]*?</select>`).exec(markup);
-  if (!s) throw new Error(`label ${label} is not tied to a select`);
-  return s[0];
-}
-
-function selected(select: string): string | undefined {
-  return /<option value="([^"]*)" selected=""/.exec(select)?.[1];
-}
-
 describe("LookPanelView", () => {
   test("every control has a visible label tied to it", () => {
     const markup = render();
+    // Theme and path line and weight: segmented controls named by their visible label.
     for (const label of ["Theme", "Path line", "Path weight"]) {
-      expect(selectFor(markup, label)).toContain("<option");
+      expect(segmentedFor(markup, label).match(/aria-pressed=/g)).toHaveLength(3);
     }
     const caption = /<label for="([^"]+)">Caption<\/label><input id="([^"]+)"/.exec(markup);
     expect(caption?.[1]).toBeDefined();
@@ -41,7 +30,7 @@ describe("LookPanelView", () => {
   });
 
   test("offers the three themes by name", () => {
-    const theme = selectFor(render(), "Theme");
+    const theme = segmentedFor(render(), "Theme");
     expect(theme).toContain(">Table colours<");
     expect(theme).toContain(">Print (white)<");
     expect(theme).toContain(">Dark<");
@@ -49,9 +38,9 @@ describe("LookPanelView", () => {
 
   test("shows the defaults when there is no style", () => {
     const markup = render();
-    expect(selected(selectFor(markup, "Theme"))).toBe("table");
-    expect(selected(selectFor(markup, "Path line"))).toBe("solid");
-    expect(selected(selectFor(markup, "Path weight"))).toBe("normal");
+    expect(pressed(segmentedFor(markup, "Theme"))).toBe("Table colours");
+    expect(pressed(segmentedFor(markup, "Path line"))).toBe("Solid");
+    expect(pressed(segmentedFor(markup, "Path weight"))).toBe("Normal");
     expect(markup).toMatch(/type="checkbox"[^>]*checked=""/);
     expect(markup).toContain(`0 / ${String(CAPTION_MAX_LENGTH)}`);
   });
@@ -64,9 +53,9 @@ describe("LookPanelView", () => {
       ballLabels: false,
       caption: "Cut the 9",
     });
-    expect(selected(selectFor(markup, "Theme"))).toBe("print");
-    expect(selected(selectFor(markup, "Path line"))).toBe("dashed");
-    expect(selected(selectFor(markup, "Path weight"))).toBe("thick");
+    expect(pressed(segmentedFor(markup, "Theme"))).toBe("Print (white)");
+    expect(pressed(segmentedFor(markup, "Path line"))).toBe("Dashed");
+    expect(pressed(segmentedFor(markup, "Path weight"))).toBe("Thick");
     expect(markup).not.toMatch(/type="checkbox"[^>]*checked=""/);
     expect(markup).toContain('value="Cut the 9"');
     expect(markup).toContain(`9 / ${String(CAPTION_MAX_LENGTH)}`);

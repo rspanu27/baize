@@ -1,3 +1,4 @@
+import { LocateFixed, Plus, Target, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import type { Scene } from "../doc/resolve";
@@ -29,6 +30,7 @@ import { formatAngle, formatDistance, formatSpeed } from "../units/units";
 import type { UnitSystem } from "../units/units";
 import { useUnitSystem } from "../units/usePreference";
 import { ballName } from "../view/ballLook";
+import { ICON, sliderFill } from "./ui/icons";
 import "./ShotPanel.css";
 
 export interface ShotPanelActions {
@@ -71,7 +73,7 @@ export function ShotPanelView({
   if (!scene || !cue) {
     return (
       <section className="shot-panel">
-        <h2>Shot</h2>
+        <h2 className="sr-only">Shot</h2>
         <p className="shot-hint">Add a cue ball to set up a shot.</p>
       </section>
     );
@@ -80,14 +82,16 @@ export function ShotPanelView({
   if (!shot) {
     return (
       <section className="shot-panel">
-        <h2>Shot</h2>
+        <h2 className="sr-only">Shot</h2>
+        <p className="shot-hint shot-empty">No shot yet. Add one, then drag on the table to aim.</p>
         <button
           type="button"
-          className="shot-primary"
+          className="btn-block"
           onClick={() => {
             actions.setShot({});
           }}
         >
+          <Plus {...ICON} />
           Add a shot
         </button>
       </section>
@@ -121,14 +125,16 @@ export function ShotPanelView({
 
   return (
     <section className="shot-panel">
-      <h2>Shot</h2>
+      <h2 className="sr-only">Shot</h2>
 
       <div className="shot-group">
-        <label htmlFor="shot-angle">Aim</label>
+        <label htmlFor="shot-angle" className="shot-label">
+          Aim
+        </label>
         <div className="shot-row">
           <input
             id="shot-angle"
-            className="shot-angle"
+            className="shot-angle mono"
             inputMode="decimal"
             value={angleDraft ?? degrees.toFixed(2)}
             onChange={(e) => {
@@ -140,9 +146,11 @@ export function ShotPanelView({
             }}
             aria-describedby="shot-angle-help"
           />
-          <span aria-hidden="true">°</span>
+          <span className="shot-unit" aria-hidden="true">
+            °
+          </span>
         </div>
-        <div className="shot-row shot-steps" role="group" aria-label="Turn the aim">
+        <div className="shot-steps shot-nudges" role="group" aria-label="Turn the aim">
           {[...AIM_STEPS_DEG].map((step) => (
             <button
               key={`m${String(step)}`}
@@ -174,6 +182,7 @@ export function ShotPanelView({
         </p>
         <button
           type="button"
+          className="btn-block"
           disabled={!selected}
           title={selected ? undefined : "Select an object ball first."}
           onClick={() => {
@@ -182,6 +191,7 @@ export function ShotPanelView({
             if (angle !== undefined) actions.setShot({ aimAngleRad: angle });
           }}
         >
+          <Target {...ICON} />
           Aim at the selected ball
         </button>
       </div>
@@ -259,10 +269,12 @@ export function ShotPanelView({
             </p>
             <button
               type="button"
+              className="shot-centre"
               onClick={() => {
                 actions.setShot({ tipOffset: { side: 0, vertical: 0 } });
               }}
             >
+              <LocateFixed {...ICON} />
               Centre
             </button>
           </div>
@@ -270,9 +282,12 @@ export function ShotPanelView({
       </div>
 
       <div className="shot-group">
-        <label htmlFor="shot-speed">
-          Speed: {formatSpeed(shot.speedMps, units)}
-          {speedName(shot.speedMps) ? ` (${speedName(shot.speedMps) ?? ""})` : ""}
+        <label htmlFor="shot-speed" className="shot-label shot-speed-label">
+          <span>Speed</span>{" "}
+          <span className="shot-value mono">
+            {formatSpeed(shot.speedMps, units)}
+            {speedName(shot.speedMps) ? ` (${speedName(shot.speedMps) ?? ""})` : ""}
+          </span>
         </label>
         <input
           id="shot-speed"
@@ -281,6 +296,7 @@ export function ShotPanelView({
           max={SPEED_MAX}
           step={0.01}
           value={shot.speedMps}
+          style={sliderFill(shot.speedMps, SPEED_MIN, SPEED_MAX)}
           onChange={(e) => {
             actions.setShot({ speedMps: Number(e.target.value) }, "live");
           }}
@@ -288,7 +304,7 @@ export function ShotPanelView({
           onKeyUp={actions.endGesture}
           onBlur={actions.endGesture}
         />
-        <div className="shot-row shot-steps" role="group" aria-label="Named speeds">
+        <div className="segmented shot-speeds" role="group" aria-label="Named speeds">
           {SPEED_STOPS.map((s) => (
             <button
               key={s.name}
@@ -309,7 +325,7 @@ export function ShotPanelView({
       </div>
 
       <div className="shot-group">
-        <label className="shot-check">
+        <label className="check">
           <input
             type="checkbox"
             checked={doc.style?.showAllPaths === true}
@@ -322,7 +338,7 @@ export function ShotPanelView({
       </div>
 
       {paths ? (
-        <dl className="shot-result">
+        <dl className="shot-result readout">
           <dt>First ball hit</dt>
           <dd>{first ? ballName(first.kind) : "none"}</dd>
           {readout && readout.targetBallId === paths.firstObjectBallId ? (
@@ -350,7 +366,8 @@ export function ShotPanelView({
         </dl>
       ) : null}
 
-      <button type="button" onClick={actions.clearShot}>
+      <button type="button" className="btn-block shot-remove" onClick={actions.clearShot}>
+        <Trash2 {...ICON} />
         Remove the shot
       </button>
     </section>

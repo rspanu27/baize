@@ -497,7 +497,7 @@ export function PhotoReviewView(props: PhotoReviewViewProps) {
           <div className="photo-row photo-actions">
             <button
               type="button"
-              className="photo-primary"
+              className="btn-primary"
               onClick={props.onConfirm}
               disabled={!props.canConfirm || props.busy}
             >

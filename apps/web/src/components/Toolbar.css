@@ -1,53 +1,80 @@
-.toolbar-group {
-  margin-top: 0.75rem;
-}
-
-.toolbar-group h2 {
-  margin: 0 0 0.4rem;
-  font-size: 0.95rem;
-}
-
 .toolbar-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
+.toolbar-row > button {
+  flex: 1 1 0;
+}
+
+/* The palette: one swatch per kind, a grid of square targets. */
 .toolbar-palette {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr));
-  gap: 0.4rem;
+  grid-template-columns: repeat(auto-fill, minmax(2.5rem, 1fr));
+  gap: var(--space-1);
 }
 
-/* Touch targets are at least 44 px. */
-.editor-panels .toolbar-panel button {
-  min-height: 2.75rem;
-  min-width: 2.75rem;
+.toolbar-palette > button {
+  aspect-ratio: 1;
+  min-height: 2.5rem;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
 }
 
-.editor-panels .toolbar-panel .toolbar-palette button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.2rem;
+.toolbar-palette > button:not(:disabled):hover {
+  border-color: var(--border);
+  background: var(--surface-2);
+}
+
+.toolbar-palette > button:disabled {
+  opacity: 0.3;
 }
 
 .toolbar-swatch {
-  width: 1.9rem;
-  height: 1.9rem;
+  width: 1.75rem;
+  height: 1.75rem;
 }
 
-.editor-panels .toolbar-panel button:focus-visible {
-  outline: 2px solid #7fd1ff;
-  outline-offset: 2px;
+@media (pointer: coarse) {
+  .toolbar-palette {
+    grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr));
+  }
+
+  .toolbar-palette > button {
+    min-height: 2.75rem;
+  }
+}
+
+.toolbar-racks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: var(--space-2);
+}
+
+.toolbar-drill {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.toolbar-drill > select {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.toolbar-drill > button {
+  flex: 0 0 auto;
 }
 
 .toolbar-note {
-  margin: 0.4rem 0 0;
-  color: #a9bcb1;
-  font-size: 0.85rem;
+  margin: var(--space-2) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.45;
 }
 
-.toolbar-row select {
-  min-height: 2.5rem;
+.toolbar-group > h2 + .toolbar-note {
+  margin: 0 0 var(--space-3);
 }

@@ -1,8 +1,11 @@
 import type { PhotoImage } from "@baize/vision";
+import { ImageUp } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ChangeEvent } from "react";
 import { simulationFor } from "../sim/useSimulation";
 import { useDoc } from "../store/store";
+import { ICON } from "../components/ui/icons";
 import { createAnalyser } from "./analyser";
 import type { PhotoAnalyser } from "./analyser";
 import { decodePhoto } from "./decode";
@@ -39,12 +42,14 @@ export function PhotoImportView(props: PhotoImportViewProps) {
       <button
         ref={buttonRef}
         type="button"
+        className="btn-block"
         disabled={props.disabled || props.busy}
         aria-describedby={`${id}-about`}
         onClick={() => {
           inputRef.current?.click();
         }}
       >
+        <ImageUp {...ICON} />
         Import from photo
       </button>
       <input
@@ -150,20 +155,24 @@ export function PhotoImport() {
         focusToken={focusToken}
         onChoose={choose}
       />
-      {review && scene ? (
-        <PhotoReviewDialog
-          image={review.image}
-          analyser={review.analyser}
-          photoUrl={review.photoUrl}
-          initial={review.initial}
-          table={scene.table}
-          ballSet={scene.ballSet}
-          onClose={() => {
-            setReview(undefined);
-            setFocusToken((t) => t + 1);
-          }}
-        />
-      ) : null}
+      {review && scene
+        ? createPortal(
+            <PhotoReviewDialog
+              image={review.image}
+              analyser={review.analyser}
+              photoUrl={review.photoUrl}
+              initial={review.initial}
+              table={scene.table}
+              ballSet={scene.ballSet}
+              onClose={() => {
+                setReview(undefined);
+                setFocusToken((t) => t + 1);
+              }}
+            />,
+            // Outside the side panel, so the screen shows whatever tab is open.
+            document.body,
+          )
+        : null}
     </>
   );
 }

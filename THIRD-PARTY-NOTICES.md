@@ -4,11 +4,13 @@ Baize is released under the MIT License (`LICENSE`). Its packages `physics`, `ta
 `vision` and `planner` have no third-party runtime dependencies (they depend only on each
 other: `vision` and `planner` on `physics` and `tables`). The web app (`apps/web`) includes:
 
-| Software         | Version                     | Licence | Source                                   | Used for                                  |
-| ---------------- | --------------------------- | ------- | ---------------------------------------- | ----------------------------------------- |
-| React, React DOM | see `apps/web/package.json` | MIT     | npm                                      | the editor                                |
-| Zustand          | see `apps/web/package.json` | MIT     | npm                                      | the editor's store                        |
-| Mediabunny       | 1.65.2 (pinned)             | MPL-2.0 | <https://github.com/Vanilagy/mediabunny> | reading and writing video files (Phase 7) |
+| Software              | Version                     | Licence     | Source                                   | Used for                                  |
+| --------------------- | --------------------------- | ----------- | ---------------------------------------- | ----------------------------------------- |
+| React, React DOM      | see `apps/web/package.json` | MIT         | npm                                      | the editor                                |
+| Zustand               | see `apps/web/package.json` | MIT         | npm                                      | the editor's store                        |
+| Mediabunny            | 1.65.2 (pinned)             | MPL-2.0     | <https://github.com/Vanilagy/mediabunny> | reading and writing video files (Phase 7) |
+| Geist, Geist Mono     | 5.3.0 (pinned)              | OFL-1.1     | <https://github.com/vercel/geist-font>   | the interface's fonts (Phase 8)           |
+| Lucide (lucide-react) | 1.72.0 (pinned)             | ISC (+ MIT) | <https://github.com/lucide-icons/lucide> | the interface's icons (Phase 8)           |
 
 ## Mediabunny (MPL-2.0)
 
@@ -23,3 +25,20 @@ version 2.0. Baize uses it **unmodified**. The MPL's conditions that apply here:
 - Changes to Mediabunny's own files would have to be published under the MPL. Baize makes none;
   it is reached only through `apps/web/src/video/media.ts` (enforced by lint), so it can be
   replaced by anything that provides that interface.
+
+## Geist and Geist Mono (OFL-1.1)
+
+Copyright 2024 The Geist Project Authors. Licensed under the SIL Open Font License, version 1.1,
+through the npm packages `@fontsource-variable/geist` and `@fontsource-variable/geist-mono`
+(5.3.0). The OFL's conditions that apply here:
+
+- The font files are served unmodified, so no Reserved Font Name is touched.
+- The copyright notice and the full licence text go with the fonts: the site serves them in
+  `third-party-notices.txt`.
+- The fonts are bundled with the app, never sold by themselves.
+
+## Lucide (ISC, some icons MIT)
+
+Copyright (c) 2026 Lucide Icons and Contributors, under the ISC License; the icons derived from
+Feather are also under the MIT License (Copyright (c) 2013-present Cole Bemis). Both notices, in
+full, are in `third-party-notices.txt`. Baize uses the icons unmodified.

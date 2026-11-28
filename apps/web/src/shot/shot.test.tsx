@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 import { ShotPanelView } from "../components/ShotPanel";
 import type { ShotPanelActions } from "../components/ShotPanel";
+import { withoutIcons } from "../components/ui/testMarkup";
 import { loadLayout, setShot, setStyle } from "../doc/ops";
 import { newDoc } from "../doc/resolve";
 import type { DiagramDoc } from "../doc/types";
@@ -179,13 +180,13 @@ describe("ShotPanelView", () => {
     expect(html).toContain("Cue ball travel");
     expect(html).toContain("Remove the shot");
     // Nothing selected: the aim-at-ball button is disabled.
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Aim at the selected ball/);
+    expect(withoutIcons(html)).toMatch(/<button[^>]*disabled=""[^>]*>Aim at the selected ball/);
   });
 
   test("selecting an object ball enables aiming at it; show-all is reflected", () => {
     const doc = setStyle(setShot(racked(), { speedMps: 2 }), { showAllPaths: true });
     const html = render(doc, "b4");
-    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Aim at the selected ball/);
+    expect(withoutIcons(html)).not.toMatch(/<button[^>]*disabled=""[^>]*>Aim at the selected ball/);
     expect(html).toMatch(/type="checkbox"[^>]*checked=""/);
     expect(setStyle(doc, { showAllPaths: false }).style).toBeUndefined();
   });

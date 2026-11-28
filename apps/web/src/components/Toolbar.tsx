@@ -1,30 +1,20 @@
 import { drillLayout, rackLayout } from "@baize/tables";
 import type { BallKind, RackKind } from "@baize/tables";
-import { useEffect, useId, useState } from "react";
+import { Eraser, Trash2 } from "lucide-react";
+import { useId, useState } from "react";
 import { nextBallId } from "../doc/ops";
 import type { Scene } from "../doc/resolve";
 import { simulationFor } from "../sim/useSimulation";
-import { canRedo, canUndo } from "../store/history";
 import { useDoc, useEditor } from "../store/store";
 import { BallBody } from "./BallBody";
-import {
-  drillEntries,
-  historyShortcut,
-  isTypingTarget,
-  paletteEntries,
-  rackEntries,
-  tableCentre,
-} from "./ToolbarModel";
+import { drillEntries, paletteEntries, rackEntries, tableCentre } from "./ToolbarModel";
 import type { DrillEntry } from "./ToolbarModel";
+import { ICON } from "./ui/icons";
 import "./Toolbar.css";
 
 export interface ToolbarViewProps {
   scene: Scene | undefined;
-  canUndo: boolean;
-  canRedo: boolean;
   hasSelection: boolean;
-  onUndo: () => void;
-  onRedo: () => void;
   onAddBall: (kind: BallKind) => void;
   onRemoveSelected: () => void;
   onClear: () => void;
@@ -46,9 +36,9 @@ function DrillPicker({
   const drill = drills.find((d) => d.id === chosen);
   if (drills.length === 0) return null;
   return (
-    <div className="toolbar-group">
+    <section className="toolbar-group">
       <h2 id={`${id}-title`}>Drills</h2>
-      <div className="toolbar-row">
+      <div className="toolbar-drill">
         <select
           aria-labelledby={`${id}-title`}
           aria-describedby={drill ? `${id}-about` : undefined}
@@ -79,116 +69,85 @@ function DrillPicker({
           {drill.description} Replaces the balls on the table; Undo brings them back.
         </p>
       ) : null}
-    </div>
+    </section>
   );
 }
 
-/** The toolbar's markup; `Toolbar` connects it to the store. */
+/** The Balls tab's markup; `Toolbar` connects it to the store. */
 export function ToolbarView(props: ToolbarViewProps) {
   const { scene } = props;
+  if (!scene) return null;
   return (
-    <div className="toolbar-panel">
-      <div className="toolbar-row" role="group" aria-label="History">
-        <button type="button" onClick={props.onUndo} disabled={!props.canUndo}>
-          Undo
-        </button>
-        <button type="button" onClick={props.onRedo} disabled={!props.canRedo}>
-          Redo
-        </button>
-      </div>
-      {scene ? (
-        <>
-          <div className="toolbar-group">
-            <h2>Add a ball</h2>
-            <div className="toolbar-palette" role="group" aria-label="Ball palette">
-              {paletteEntries(scene).map((entry) => (
-                <button
-                  key={entry.kind}
-                  type="button"
-                  aria-label={`Add ${entry.name}`}
-                  title={entry.remaining > 0 ? `Add ${entry.name}` : `No more ${entry.name}s`}
-                  disabled={entry.remaining === 0}
-                  data-kind={entry.kind}
-                  onClick={() => {
-                    props.onAddBall(entry.kind);
-                  }}
-                >
-                  <svg className="toolbar-swatch" viewBox="-1 -1 2 2" aria-hidden="true">
-                    <BallBody kind={entry.kind} r={0.95} />
-                  </svg>
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="toolbar-group">
-            <h2>Balls</h2>
-            <div className="toolbar-row">
-              <button type="button" onClick={props.onRemoveSelected} disabled={!props.hasSelection}>
-                Remove ball
-              </button>
-              <button type="button" onClick={props.onClear} disabled={scene.balls.length === 0}>
-                Clear table
-              </button>
-            </div>
-          </div>
-          <div className="toolbar-group">
-            <h2>Racks</h2>
-            <div className="toolbar-row">
-              {rackEntries(scene).map((entry) => (
-                <button
-                  key={entry.rack}
-                  type="button"
-                  disabled={!entry.fits}
-                  title={entry.reason}
-                  onClick={() => {
-                    props.onRack(entry.rack);
-                  }}
-                >
-                  {entry.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <DrillPicker drills={drillEntries(scene)} onDrill={props.onDrill} />
-        </>
-      ) : null}
-    </div>
+    <>
+      <section className="toolbar-group">
+        <h2>Add a ball</h2>
+        <div className="toolbar-palette" role="group" aria-label="Ball palette">
+          {paletteEntries(scene).map((entry) => (
+            <button
+              key={entry.kind}
+              type="button"
+              aria-label={`Add ${entry.name}`}
+              title={entry.remaining > 0 ? `Add ${entry.name}` : `No more ${entry.name}s`}
+              disabled={entry.remaining === 0}
+              data-kind={entry.kind}
+              onClick={() => {
+                props.onAddBall(entry.kind);
+              }}
+            >
+              <svg className="toolbar-swatch" viewBox="-1 -1 2 2" aria-hidden="true">
+                <BallBody kind={entry.kind} r={0.95} />
+              </svg>
+            </button>
+          ))}
+        </div>
+        <p className="toolbar-note">A new ball goes in the middle of the table, ready to drag.</p>
+      </section>
+      <section className="toolbar-group">
+        <h2>Balls</h2>
+        <div className="toolbar-row">
+          <button type="button" onClick={props.onRemoveSelected} disabled={!props.hasSelection}>
+            <Trash2 {...ICON} />
+            Remove ball
+          </button>
+          <button type="button" onClick={props.onClear} disabled={scene.balls.length === 0}>
+            <Eraser {...ICON} />
+            Clear table
+          </button>
+        </div>
+      </section>
+      <section className="toolbar-group">
+        <h2>Racks</h2>
+        <div className="toolbar-racks">
+          {rackEntries(scene).map((entry) => (
+            <button
+              key={entry.rack}
+              type="button"
+              disabled={!entry.fits}
+              title={entry.reason}
+              onClick={() => {
+                props.onRack(entry.rack);
+              }}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+      </section>
+      <DrillPicker drills={drillEntries(scene)} onDrill={props.onDrill} />
+    </>
   );
 }
 
-/** Undo and redo, the ball palette, removing and clearing balls, and racks. */
+/** The ball palette, removing and clearing balls, racks and drills. */
 export function Toolbar() {
   const doc = useDoc();
   const scene = simulationFor(doc).scene;
-  const history = useEditor((s) => s.history);
   const selectedBallId = useEditor((s) => s.selectedBallId);
-  const undo = useEditor((s) => s.undo);
-  const redo = useEditor((s) => s.redo);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target as { tagName?: string; isContentEditable?: boolean } | null)) {
-        return;
-      }
-      const action = historyShortcut(e);
-      if (!action) return;
-      e.preventDefault();
-      (action === "undo" ? undo : redo)();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [undo, redo]);
 
   return (
     <ToolbarView
       scene={scene}
-      canUndo={canUndo(history)}
-      canRedo={canRedo(history)}
       hasSelection={selectedBallId !== undefined}
-      onUndo={undo}
-      onRedo={redo}
       onAddBall={(kind) => {
         if (!scene) return;
         const state = useEditor.getState();

@@ -2,6 +2,7 @@ import { getBallSet, getTablePreset } from "@baize/tables";
 import type { TableCorners } from "@baize/vision";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
+import { withoutIcons } from "../components/ui/testMarkup";
 import { PhotoReviewView } from "../photo/PhotoReview";
 import type { PhotoReviewViewProps } from "../photo/PhotoReview";
 import {
@@ -44,7 +45,7 @@ const corners: TableCorners = [
   { u: 520, v: 200 },
 ];
 
-const clean = (markup: string) => markup.replaceAll("<!-- -->", "");
+const clean = (markup: string) => withoutIcons(markup.replaceAll("<!-- -->", ""));
 const screen = (p: VideoScreenViewProps) => clean(renderToStaticMarkup(<VideoScreenView {...p} />));
 
 describe("idle: the entry in the editor", () => {
@@ -52,7 +53,9 @@ describe("idle: the entry in the editor", () => {
     const markup = clean(
       renderToStaticMarkup(<ClipImportView disabled={false} focusToken={0} onChoose={vi.fn()} />),
     );
-    expect(markup).toMatch(/<button type="button" aria-describedby="([^"]+)">Overlay a clip</);
+    expect(markup).toMatch(
+      /<button type="button" class="btn-block" aria-describedby="([^"]+)">Overlay a clip</,
+    );
     const about = /aria-describedby="([^"]+)"/.exec(markup)?.[1] ?? "";
     expect(markup).toContain(`<p id="${about}" class="toolbar-note">${CLIP_GUIDANCE}</p>`);
     expect(markup).toContain(`accept="${CLIP_ACCEPT}"`);
@@ -65,14 +68,14 @@ describe("idle: the entry in the editor", () => {
   });
 
   test("the connected entry shows no screen until a clip is chosen", () => {
-    const markup = renderToStaticMarkup(<ClipImport />);
+    const markup = clean(renderToStaticMarkup(<ClipImport />));
     expect(markup).toContain(">Overlay a clip</button>");
     expect(markup).not.toContain('role="dialog"');
   });
 
   test("it is disabled while the diagram cannot be shown", () => {
-    const markup = renderToStaticMarkup(
-      <ClipImportView disabled focusToken={0} onChoose={vi.fn()} />,
+    const markup = clean(
+      renderToStaticMarkup(<ClipImportView disabled focusToken={0} onChoose={vi.fn()} />),
     );
     expect(markup).toMatch(/disabled=""[^>]*>Overlay a clip/);
   });
@@ -236,9 +239,7 @@ describe("calibrated", () => {
     expect(markup).toContain('points="300,950 1620,950 1400,200 520,200"');
     expect(markup).toContain("<dt>Codec</dt><dd>H.264</dd>");
     expect(markup).toContain("<dt>Length</dt><dd>8.4 s</dd>");
-    expect(markup).toContain(
-      '<button type="button" class="photo-primary">Track the balls</button>',
-    );
+    expect(markup).toContain('<button type="button" class="btn-primary">Track the balls</button>');
     expect(markup).toContain(">Adjust the corners</button>");
     expect(markup).toContain(">Close</button>");
     expect(markup).not.toContain('role="alert"');

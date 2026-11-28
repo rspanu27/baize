@@ -95,7 +95,7 @@ describe("results", () => {
     expect(NO_SHOTS_HINT).toMatch(/whole table/);
     expect(NO_SHOTS_HINT).toMatch(/cue ball can be seen on the first frame/);
     expect(labelWith(markup, "Whole clip")).toContain('checked=""');
-    expect(markup).toMatch(/<button type="button" class="photo-primary">Save video</);
+    expect(markup).toMatch(/<button type="button" class="btn-primary">Save video</);
     expect(markup).toMatch(/disabled=""[^>]*>Open in editor/);
   });
 

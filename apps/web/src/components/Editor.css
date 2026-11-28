@@ -1,119 +1,88 @@
-/* The page never scrolls: the table stays in view and the panels scroll on their own. */
+/*
+ * The shell: the top bar across, the table on the left and the side panel on the right. The
+ * page never scrolls: the table stays in view and the panel scrolls on its own.
+ */
 .editor {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 20rem;
-  grid-template-rows: minmax(0, 1fr);
-  gap: 1rem;
-  padding: 1rem;
+  grid-template-columns: minmax(0, 1fr) 22rem;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "top top"
+    "table panel";
   height: 100vh;
   height: 100dvh;
-  box-sizing: border-box;
   overflow: hidden;
+  background: var(--bg);
+}
+
+.editor > .top-bar {
+  grid-area: top;
+}
+
+.editor > .side-panel {
+  grid-area: panel;
 }
 
 .editor-table {
+  grid-area: table;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-6);
+}
+
+/* The table as large as fits, centred in its area. */
+.table-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
 }
 
-.editor-table .table-view {
-  flex: 1 1 0;
-  min-height: 0;
-  height: auto;
-}
-
-.editor-panels {
-  background: #18261f;
-  border: 1px solid #2a3d33;
-  border-radius: 0.5rem;
-  padding: 1rem;
-  font-size: 0.9rem;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.editor-title {
-  margin: 0 0 0.5rem;
-  font-size: 1.15rem;
-}
-
-.editor-panels h2 {
-  margin: 1rem 0 0.4rem;
-  font-size: 0.95rem;
-}
-
-.editor-panels select,
-.editor-panels button,
-.editor-panels input {
-  font: inherit;
-  color: inherit;
-}
-
-.editor-panels select,
-.editor-panels button {
-  background: #22362c;
-  border: 1px solid #36503f;
-  border-radius: 0.35rem;
-  padding: 0.35rem 0.6rem;
-}
-
-.editor-panels select {
+.table-stage .table-view {
+  flex: none;
   width: 100%;
-  box-sizing: border-box;
-}
-
-.editor-panels button:disabled {
-  opacity: 0.5;
-}
-
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.editor-problems {
-  margin: 0.75rem 0 0;
-  padding-left: 1.1rem;
-  color: #ffb4a8;
+  height: auto;
+  max-height: 100%;
 }
 
 .editor-problem {
-  color: #ffb4a8;
+  margin: auto;
+  color: var(--danger);
 }
 
-.editor-note {
-  margin: 1rem 0 0;
-  color: #8fa397;
-  font-size: 0.8rem;
+@media (max-width: 1180px) {
+  .editor-table {
+    padding: var(--space-4);
+  }
 }
 
+/* A phone: the table at the full width on top, the tabs and the panel under it. */
 @media (max-width: 800px) {
   .editor {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: 0.5rem;
-    padding: 0.5rem;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "top"
+      "table"
+      "panel";
   }
 
   .editor-table {
-    gap: 0.5rem;
+    padding: var(--space-2);
   }
 
-  /* The table takes the full width and the height that goes with it, but never so much
-     that the panels are squeezed out (a phone on its side). */
-  .editor-table .table-view {
+  /* The table takes the full width and the height that goes with it, but never so much that
+     the panel is squeezed out (a phone on its side). */
+  .table-stage {
     flex: none;
-    max-height: 55vh;
-    max-height: 55dvh;
   }
 
-  .play-bar {
-    padding: 0.35rem 0.5rem;
-    gap: 0.35rem;
+  .table-stage .table-view {
+    max-height: 45vh;
+    max-height: 45dvh;
   }
 }

@@ -1,5 +1,9 @@
+import { CornerDownRight, Pause, Play, Plus, Repeat, Square } from "lucide-react";
 import { PLAYBACK_RATES } from "../sim/usePlayback";
 import type { Playback } from "../sim/usePlayback";
+import { Segmented } from "./ui/Segmented";
+import type { SegmentedOption } from "./ui/Segmented";
+import { ICON, sliderFill } from "./ui/icons";
 import "./PlayBar.css";
 
 export interface PlayBarProps {
@@ -13,14 +17,26 @@ export interface PlayBarProps {
   onContinue: () => void;
 }
 
-function rateLabel(rate: number): string {
+export function rateLabel(rate: number): string {
   if (rate === 1) return "Full speed";
   if (rate === 0.5) return "Half speed";
   if (rate === 0.25) return "Quarter speed";
   return "Tenth speed";
 }
 
-/** Playing the shot: always in view above the table. */
+/** "1×", "0.5×": the short form a speed segment shows. */
+export function rateShort(rate: number): string {
+  return `${String(rate)}×`;
+}
+
+const RATE_OPTIONS: readonly SegmentedOption<number>[] = PLAYBACK_RATES.map((rate) => ({
+  value: rate,
+  label: rateShort(rate),
+  name: rateLabel(rate),
+  title: rateLabel(rate),
+}));
+
+/** Playing the shot: in the top bar, always in view. */
 export function PlayBar({
   hasCueBall,
   hasShot,
@@ -39,7 +55,8 @@ export function PlayBar({
   if (!hasShot) {
     return (
       <div className="play-bar">
-        <button type="button" className="play-main" onClick={onAddShot}>
+        <button type="button" onClick={onAddShot}>
+          <Plus {...ICON} />
           Add a shot
         </button>
         <p className="play-hint">Then drag on the table to aim and press Play.</p>
@@ -57,8 +74,10 @@ export function PlayBar({
   const showing = playback.t !== undefined;
   // With repeat on, the clock runs a little past the end while the result is held.
   const t = Math.min(playback.t ?? 0, durationS);
+  const playLabel =
+    showing && t < durationS && t > 0 ? "Resume" : showing ? "Play again" : "Play shot";
   return (
-    <div className="play-bar">
+    <div className="play-bar" role="group" aria-label="Playback">
       {playback.running ? (
         <button
           type="button"
@@ -67,7 +86,8 @@ export function PlayBar({
           title="Space bar"
           aria-keyshortcuts="Space"
         >
-          ❚❚ Pause
+          <Pause {...ICON} />
+          Pause
         </button>
       ) : (
         <button
@@ -77,60 +97,72 @@ export function PlayBar({
           title="Space bar"
           aria-keyshortcuts="Space"
         >
-          ▶ {showing && t < durationS && t > 0 ? "Resume" : showing ? "Play again" : "Play shot"}
+          <Play {...ICON} />
+          {playLabel}
         </button>
       )}
-      <input
-        className="play-scrub"
-        type="range"
-        min={0}
-        max={durationS}
-        step={0.01}
-        value={Math.min(t, durationS)}
-        aria-label="Time in the shot"
-        onChange={(e) => {
-          playback.seek(Number(e.target.value));
-        }}
-      />
-      <span className="play-time">
-        {t.toFixed(1)} / {durationS.toFixed(1)} s
-      </span>
-      <select
-        className="play-rate"
-        aria-label="Playback speed"
-        value={playback.rate}
-        onChange={(e) => {
-          playback.setRate(Number(e.target.value));
-        }}
-      >
-        {PLAYBACK_RATES.map((rate) => (
-          <option key={rate} value={rate}>
-            {rateLabel(rate)}
-          </option>
-        ))}
-      </select>
-      <label className="play-repeat">
+      <div className="play-track">
         <input
-          type="checkbox"
-          checked={playback.repeat}
+          className="play-scrub"
+          type="range"
+          min={0}
+          max={durationS}
+          step={0.01}
+          value={t}
+          style={sliderFill(t, 0, durationS)}
+          aria-label="Time in the shot"
           onChange={(e) => {
-            playback.setRepeat(e.target.checked);
+            playback.seek(Number(e.target.value));
           }}
         />
-        Repeat
-      </label>
-      {showing ? (
-        <button type="button" onClick={playback.stop}>
-          Back to setup
+        <span className="play-time mono">
+          {t.toFixed(1)} / {durationS.toFixed(1)} s
+        </span>
+      </div>
+      <div className="play-options">
+        <Segmented
+          className="play-rate"
+          label="Playback speed"
+          options={RATE_OPTIONS}
+          value={playback.rate}
+          onChange={playback.setRate}
+        />
+        <button
+          type="button"
+          className="btn-ghost btn-icon"
+          aria-label="Repeat"
+          title="Repeat"
+          aria-pressed={playback.repeat}
+          onClick={() => {
+            playback.setRepeat(!playback.repeat);
+          }}
+        >
+          <Repeat {...ICON} />
         </button>
-      ) : null}
-      <button
-        type="button"
-        onClick={onContinue}
-        title="Leave the balls where this shot puts them, ready for the next shot. Undo brings the old layout back."
-      >
-        Continue from result
-      </button>
+        {showing ? (
+          <button
+            type="button"
+            className="btn-ghost btn-icon"
+            aria-label="Back to setup"
+            title="Back to setup"
+            onClick={playback.stop}
+          >
+            <Square {...ICON} />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="btn-ghost play-continue"
+          onClick={onContinue}
+          aria-label="Continue from result"
+          title="Leave the balls where this shot puts them, ready for the next shot. Undo brings the old layout back."
+        >
+          <CornerDownRight {...ICON} />
+          <span className="play-continue-text">
+            Continue<span className="play-continue-more"> from result</span>
+          </span>
+        </button>
+      </div>
     </div>
   );
 }

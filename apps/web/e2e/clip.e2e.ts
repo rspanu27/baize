@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { loadFonts } from "./fonts";
 
 /**
  * Task 7.4: a clip is chosen, opened in the page, its first frame shown, and the table placed
@@ -83,7 +84,9 @@ test("a clip is opened, its table found on the first frame and confirmed, and no
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
+  await page.getByRole("tab", { name: "Import" }).click();
   const clip = await syntheticClip(page);
+  await loadFonts(page);
 
   // Everything from here on is watched: choosing the clip, calibrating, confirming, closing.
   const requests: { url: string; method: string; body: boolean; type: string }[] = [];
@@ -188,6 +191,7 @@ test("a file that is not a video is explained in plain words, and Escape closes"
   page,
 }) => {
   await page.goto("/");
+  await page.getByRole("tab", { name: "Import" }).click();
   await page.getByLabel("Video clip of the table").setInputFiles({
     name: "notes.mp4",
     mimeType: "video/mp4",

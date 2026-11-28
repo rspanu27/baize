@@ -1,10 +1,12 @@
+import { Ruler, X } from "lucide-react";
 import type { Annotation } from "../doc/types";
 import { distance } from "../geometry/aim";
 import { useDoc, useEditor } from "../store/store";
 import { formatDistance } from "../units/units";
 import type { UnitSystem } from "../units/units";
 import { useUnitSystem } from "../units/usePreference";
-import "./MeasureLayer.css";
+import { ICON } from "./ui/icons";
+import "./MeasurePanel.css";
 
 export interface MeasurePanelViewProps {
   measuring: boolean;
@@ -29,10 +31,11 @@ export function MeasurePanelView({
       <h2>Measure</h2>
       <div className="measure-row">
         <button type="button" aria-pressed={measuring} onClick={onToggle}>
+          <Ruler {...ICON} />
           {measuring ? "Measuring: drag on the table" : "Measure a distance"}
         </button>
         {annotations.length > 1 ? (
-          <button type="button" onClick={onClear}>
+          <button type="button" className="btn-ghost" onClick={onClear}>
             Remove all
           </button>
         ) : null}
@@ -44,20 +47,22 @@ export function MeasurePanelView({
         </p>
       ) : null}
       {annotations.length > 0 ? (
-        <ul>
+        <ul className="measure-list">
           {annotations.map((a, i) => (
             <li key={a.id}>
-              <span>
+              <span className="mono">
                 Line {i + 1}: {formatDistance(distance(a.from, a.to), units)}
               </span>
               <button
                 type="button"
+                className="btn-ghost btn-icon"
                 aria-label={`Remove line ${String(i + 1)}`}
+                title="Remove"
                 onClick={() => {
                   onRemove(a.id);
                 }}
               >
-                Remove
+                <X {...ICON} />
               </button>
             </li>
           ))}

@@ -222,7 +222,7 @@ export function VideoScreenView(props: VideoScreenViewProps) {
     );
     actions = (
       <>
-        <button type="button" className="photo-primary" onClick={props.onTrack}>
+        <button type="button" className="btn-primary" onClick={props.onTrack}>
           {props.notice ? "Track the balls again" : "Track the balls"}
         </button>
         <button type="button" onClick={props.onAdjust}>

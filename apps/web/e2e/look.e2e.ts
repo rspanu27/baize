@@ -7,12 +7,21 @@ test("look panel changes the diagram", async ({ page }) => {
   page.on("pageerror", (e) => errors.push(e.message));
 
   await page.goto("/");
+  await page.getByRole("tab", { name: "Balls" }).click();
   await page.getByRole("button", { name: "9-ball rack" }).click();
   await expect(page.locator("[data-ball-id]")).toHaveCount(10);
   const svg = page.locator("svg.table-view");
   const before = await svg.getAttribute("viewBox");
 
-  await page.getByLabel("Theme").selectOption("print");
+  // The Look panel is in the Export tab; the theme is a segmented control.
+  await page.getByRole("tab", { name: "Export" }).click();
+  await page
+    .getByRole("group", { name: "Theme" })
+    .getByRole("button", { name: "Print (white)" })
+    .click();
+  await expect(
+    page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Print (white)" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(svg).toHaveAttribute("data-theme", "print");
   await expect(svg.locator("[data-sheet]")).toBeAttached();
 

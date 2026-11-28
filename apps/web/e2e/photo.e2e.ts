@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { loadFonts } from "./fonts";
 
 /**
  * A synthetic photo made inside the page: grey floor, brown rail, a green cloth seen in
@@ -69,6 +70,8 @@ async function syntheticPhoto(page: Page): Promise<Buffer> {
 
 async function openReview(page: Page) {
   await page.goto("/");
+  // The photo entry is in the Import tab.
+  await page.getByRole("tab", { name: "Import" }).click();
   const png = await syntheticPhoto(page);
   await page.getByLabel("Photo of the table").setInputFiles({
     name: "table.png",
@@ -88,7 +91,9 @@ test("import from a photo: review, confirm, undo, and nothing leaves the page", 
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
+  await page.getByRole("tab", { name: "Import" }).click();
   const png = await syntheticPhoto(page);
+  await loadFonts(page);
   // Everything from here on is watched: choosing the photo, reviewing it, confirming.
   page.on("request", (r) =>
     requests.push({
@@ -172,8 +177,10 @@ test("cancel leaves the table unchanged", async ({ page }) => {
   await expect(page.locator("[data-ball-id]")).toHaveCount(0);
 
   // Escape cancels too, and the table is kept as it was.
+  await page.getByRole("tab", { name: "Balls" }).click();
   await page.getByRole("button", { name: "9-ball rack" }).click();
   await expect(page.locator("[data-ball-id]")).toHaveCount(10);
+  await page.getByRole("tab", { name: "Import" }).click();
   await page.getByLabel("Photo of the table").setInputFiles({
     name: "again.png",
     mimeType: "image/png",

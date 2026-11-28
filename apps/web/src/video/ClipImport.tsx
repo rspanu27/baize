@@ -1,5 +1,8 @@
 import { Component, Suspense, lazy, useEffect, useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Film } from "lucide-react";
+import { ICON } from "../components/ui/icons";
 import type { Scene } from "../doc/resolve";
 import type { DiagramTheme } from "../doc/types";
 import { useTuning } from "../sim/tuning";
@@ -43,12 +46,14 @@ export function ClipImportView(props: ClipImportViewProps) {
       <button
         ref={buttonRef}
         type="button"
+        className="btn-block"
         disabled={props.disabled}
         aria-describedby={`${id}-about`}
         onClick={() => {
           inputRef.current?.click();
         }}
       >
+        <Film {...ICON} />
         Overlay a clip
       </button>
       <input
@@ -132,23 +137,27 @@ export function ClipImport() {
           }
         }}
       />
-      {opened ? (
-        <ScreenBoundary fileName={opened.file.name} onClose={close}>
-          <Suspense
-            fallback={
-              <VideoScreenView phase="opening" fileName={opened.file.name} onClose={close} />
-            }
-          >
-            <VideoScreen
-              file={opened.file}
-              scene={opened.scene}
-              tuning={opened.tuning}
-              theme={opened.theme}
-              onClose={close}
-            />
-          </Suspense>
-        </ScreenBoundary>
-      ) : null}
+      {opened
+        ? createPortal(
+            <ScreenBoundary fileName={opened.file.name} onClose={close}>
+              <Suspense
+                fallback={
+                  <VideoScreenView phase="opening" fileName={opened.file.name} onClose={close} />
+                }
+              >
+                <VideoScreen
+                  file={opened.file}
+                  scene={opened.scene}
+                  tuning={opened.tuning}
+                  theme={opened.theme}
+                  onClose={close}
+                />
+              </Suspense>
+            </ScreenBoundary>,
+            // Outside the side panel, so the screen shows whatever tab is open.
+            document.body,
+          )
+        : null}
     </>
   );
 }

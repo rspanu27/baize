@@ -29,11 +29,14 @@ test("custom table, diagram, play, share, reopen identical", async ({ page, brow
   page.on("pageerror", (e) => errors.push(e.message));
 
   await page.goto("/");
+  // Table, ball set, cloth and units are in the Table tab.
+  await page.getByRole("tab", { name: "Table" }).click();
   await page.getByRole("button", { name: "Metric" }).click();
 
   // A custom table, a little over two metres long.
   const before = await page.locator("svg.table-view").getAttribute("viewBox");
-  await page.getByLabel("Table", { exact: true }).selectOption("custom");
+  // The table chooser (the Table tab's panel is labelled "Table" too).
+  await page.getByRole("combobox", { name: "Table", exact: true }).selectOption("custom");
   const length = page.getByLabel("Length", { exact: true });
   await length.fill("2.1 m");
   await length.blur();
@@ -42,7 +45,8 @@ test("custom table, diagram, play, share, reopen identical", async ({ page, brow
   await width.blur();
   await expect.poll(() => page.locator("svg.table-view").getAttribute("viewBox")).not.toBe(before);
 
-  // Balls and a shot.
+  // Balls and a shot. "Add a shot" (in the top bar) opens the Shot tab.
+  await page.getByRole("tab", { name: "Balls" }).click();
   await page.getByRole("button", { name: "9-ball rack" }).click();
   await expect(page.locator("[data-ball-id]")).toHaveCount(10);
   await page.getByRole("button", { name: "Add a shot" }).first().click();
@@ -83,7 +87,8 @@ test("custom table, diagram, play, share, reopen identical", async ({ page, brow
   await expect(page.getByRole("button", { name: /Play shot/ })).toBeVisible();
   await expect(page.locator("[data-playback-ball]")).toHaveCount(0);
 
-  // Save as SVG: a self-contained picture without the editor's controls.
+  // Save as SVG (Export tab): a self-contained picture without the editor's controls.
+  await page.getByRole("tab", { name: "Export" }).click();
   const downloading = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download SVG" }).click();
   const download = await downloading;
@@ -98,8 +103,10 @@ test("custom table, diagram, play, share, reopen identical", async ({ page, brow
   expect(svg).toMatch(/<text[^>]*stroke-width: 3\.5/);
 
   // Share, and open the link in a fresh browser context.
-  await page.getByRole("button", { name: "Copy link" }).click();
+  // Share makes the link, copies it and shows it in its popover.
+  await page.getByRole("button", { name: "Share" }).click();
   await expect.poll(() => page.url()).toContain("#v2.");
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
   const original = await snapshot(page);
 
   const context = await browser.newContext();
@@ -117,9 +124,12 @@ test("custom table, diagram, play, share, reopen identical", async ({ page, brow
 test("the page never scrolls and the panel does", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/");
+  await page.getByRole("tab", { name: "Balls" }).click();
   await page.getByRole("button", { name: "9-ball rack" }).click();
+  // The longest tab: its panel scrolls on its own.
+  await page.getByRole("tab", { name: "Table" }).click();
   const sizes = await page.evaluate(() => {
-    const panel = document.querySelector(".editor-panels");
+    const panel = document.querySelector(".side-panel-body");
     const table = document.querySelector("svg.table-view")?.getBoundingClientRect();
     return {
       page: document.documentElement.scrollHeight,
