@@ -51,6 +51,36 @@ export function localPaint(value: string): string {
   return value.replace(/url\(\s*(["']?)[^"')#]*(#[^"')]+)\1\s*\)/g, "url($2)");
 }
 
+/** FNV-1a (32 bit) of a string's UTF-16 code units, in base 36. */
+export function fnv1a(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+/**
+ * Serialised SVG markup with every id, and every reference to one (`url(#id)` in an attribute
+ * or a style, `href="#id"`), given a prefix that comes from the markup itself. The editor's
+ * gradient ids are the same in every export, so without it two exports placed in one HTML page
+ * would paint with each other's gradients; with it, different pictures have different ids and
+ * the same picture always gets the same ones (no randomness, so an export is reproducible).
+ *
+ * Only the inside of tags is changed: text (a caption) is left as it is. Serialised attribute
+ * values cannot contain `<` or `>`, so a tag always ends at the first `>`.
+ */
+export function scopeIds(markup: string): string {
+  const prefix = `b${fnv1a(markup)}-`;
+  return markup.replace(/<[^>]+>/g, (tag) =>
+    tag
+      .replace(/(\s)id="/g, `$1id="${prefix}`)
+      .replace(/(\s(?:xlink:)?href)="#/g, `$1="#${prefix}`)
+      .replace(/url\((\s*)(&quot;|"|')?#/g, `url($1$2#${prefix}`),
+  );
+}
+
 export interface PixelSize {
   width: number;
   height: number;
@@ -75,7 +105,8 @@ export function exportFileName(tableName: string, date: string, extension: strin
 /**
  * A self-contained copy of the table drawing as SVG text: controls removed, styles from the
  * page written onto the elements, a pixel size set, and the physics note added. The drawing's
- * gradients (the realistic look) are in its own `<defs>`, so they travel with the copy.
+ * gradients (the realistic look) are in its own `<defs>`, so they travel with the copy, under
+ * ids of their own (`scopeIds`).
  */
 export function svgText(svg: SVGSVGElement, longSidePx = PNG_LONG_SIDE_PX, tuned = false): string {
   const copy = svg.cloneNode(true) as SVGSVGElement;
@@ -126,7 +157,8 @@ export function svgText(svg: SVGSVGElement, longSidePx = PNG_LONG_SIDE_PX, tuned
   note.textContent = tuned ? EXPORT_NOTE + EXPORT_TUNED_NOTE : EXPORT_NOTE;
   copy.appendChild(note);
 
-  return `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(copy)}`;
+  const markup = scopeIds(new XMLSerializer().serializeToString(copy));
+  return `<?xml version="1.0" encoding="UTF-8"?>\n${markup}`;
 }
 
 /** Renders SVG text to a PNG. Rejects if the browser cannot draw it. */

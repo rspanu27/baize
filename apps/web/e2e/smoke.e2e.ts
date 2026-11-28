@@ -101,6 +101,17 @@ test("custom table, diagram, play, share, reopen identical", async ({ page, brow
   // Ten balls, each with its outline, and the measuring label keeps its halo.
   expect(svg.match(/data-ball-id=/g)).toHaveLength(10);
   expect(svg).toMatch(/<text[^>]*stroke-width: 3\.5/);
+  // The "table" theme's gradients travel with the file: no reference leaves it, and every
+  // url(#x) and href="#x" has its id="x" in the same file.
+  expect(svg).toContain("<radialGradient");
+  expect(svg).not.toMatch(/url\((?!\s*(?:&quot;|"|')?#)/);
+  const ids = new Set([...svg.matchAll(/\sid="([^"]*)"/g)].map((m) => m[1]));
+  const refs = [
+    ...[...svg.matchAll(/url\(\s*(?:&quot;|"|')?#([^"'&)\s]+)/g)].map((m) => m[1]),
+    ...[...svg.matchAll(/\s(?:xlink:)?href="#([^"]+)"/g)].map((m) => m[1]),
+  ];
+  expect(refs.length).toBeGreaterThan(0);
+  expect(refs.filter((ref) => !ids.has(ref))).toEqual([]);
 
   // Share, and open the link in a fresh browser context.
   // Share makes the link, copies it and shows it in its popover.
