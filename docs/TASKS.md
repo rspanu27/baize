@@ -180,3 +180,14 @@ SPEC section 11, ARCHITECTURE section 11. Tasks after 7.1 are refined when 7.1 i
 | 7.10 | Video screen: load, calibrate, pick shot and overlays, preview, save; "Open in editor" | U | 7.4, 7.8, 7.9 | Interaction tests; e2e on a synthetic clip | done (2026-11-23): "Track the balls" with progress and Stop; results (time, speed, fit word), overlay and theme choices, whole clip or one shot (1 s either side), canvas preview with scrubber and Play, "Save video", "Open in editor" as one undo step (`source: photo`, the schema has no video source); `e2e/video-screen.e2e.ts` |
 | 7.11 | Measurement on the labelled clips | L | 7.3, 7.7 | Metrics table in PROGRESS; shortfalls stated | todo |
 | 7.12 | Independent review, fixes, PROGRESS entry | R, L | all | Findings closed; `pnpm check` passes | review done 2026-11-26: 3 high, 6 medium and 6 low findings, all fixed; the phase closes after 7.11 (measurement on the owner's clips) |
+
+## Phase 8: interface and table graphics
+
+docs/DESIGN.md. Asked for by the owner on 2026-11-28. Tokens in `apps/web/src/tokens.css`.
+
+| ID | Task | Owner | Deps | Done-check | Status |
+|---|---|---|---|---|---|
+| 8.1 | Design direction, tokens and DESIGN.md | L | - | Tokens pass 4.5:1 on every surface; doc committed | done (2026-11-28) |
+| 8.2 | Table and ball graphics in the "table" theme: wood rail, shaded cushions, lamp-lit cloth, deep pockets, pearl sights, shaded balls with contact shadows; print and dark unchanged | U | 8.1 | Style tests updated with reasons; drag stays smooth; exports from print and dark unchanged | in progress |
+| 8.3 | App shell: top bar, tabbed side panel, one button system, segmented controls, Lucide icons, Geist font; photo review and video screen on the same tokens | U | 8.1 | All unit and e2e tests pass; checked at 1440, 1024, 768 and 390 | in progress |
+| 8.4 | Independent review, fixes | R, L | 8.2, 8.3 | Findings closed; `pnpm check` and e2e pass | todo |

@@ -1,0 +1,87 @@
+/*
+ * Design tokens for the whole app (docs/DESIGN.md). Components use these custom properties,
+ * never raw colours, so the shell stays one system. The table drawing has its own colours
+ * (src/view/theme.ts): it is a picture of a real table, not part of the interface.
+ *
+ * Every text colour is at least 4.5:1 against every surface (checked 2026-11-28):
+ * --text 12.8+, --text-muted 6.7+, --text-faint 4.8+, --accent 6.3+, --danger 6.7+.
+ */
+:root {
+  color-scheme: dark;
+
+  /* Grounds, darkest first. The shell is near-black and almost neutral so the cloth is the
+     only saturated colour on the screen, like a table under its lamp. */
+  --bg: #0b0e0d;
+  --surface-1: #121715;
+  --surface-2: #19201d;
+  --surface-3: #212925;
+  --overlay: rgb(6 9 8 / 0.72);
+
+  --border: #2b3430;
+  --border-strong: #46524c;
+
+  --text: #eceeed;
+  --text-muted: #a6b0ab;
+  --text-faint: #8a9590;
+
+  /* One accent: cue-chalk blue. Primary actions, selection, focus, the active tab. */
+  --accent: #5fb0ec;
+  --accent-hover: #7cc0f2;
+  --accent-press: #4a9bd8;
+  --accent-soft: rgb(95 176 236 / 0.14);
+  --on-accent: #061420;
+  --focus: #8cc8ff;
+
+  --danger: #ff8f80;
+  --danger-soft: rgb(255 143 128 / 0.12);
+  --warning: #f0b45e;
+  --warning-soft: rgb(240 180 94 / 0.12);
+  --success: #6fcf97;
+
+  --font-sans: "Geist Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* Type scale (rem at a 16 px root). Body text in panels is --text-sm. */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --leading: 1.5;
+
+  /* Spacing, a 4 px grid. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 999px;
+
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.4);
+
+  /* Controls: 36 px with a mouse, 44 px on touch screens. */
+  --control-h: 2.25rem;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-fast: 120ms;
+  --dur-med: 180ms;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --control-h: 2.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-med: 0ms;
+  }
+}
