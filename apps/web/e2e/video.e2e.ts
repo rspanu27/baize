@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { loadFonts } from "./fonts";
+
 /**
  * Task 7.1: a video is written and read back in the browser through the editor's own video
  * interface (`src/video/media.ts`, the only user of Mediabunny), and nothing leaves the page.
@@ -10,6 +12,7 @@ test("a clip is written and read back in the page, and nothing is sent", async (
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
+  await loadFonts(page);
   const requests: { url: string; method: string; body: boolean; type: string }[] = [];
   const framesSent: number[] = [];
   page.on("request", (r) =>

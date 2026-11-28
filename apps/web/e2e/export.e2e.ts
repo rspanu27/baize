@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { loadFonts } from "./fonts";
+
 /**
  * Task 7.9: the finished video is written in the page (`src/video/export.ts`) and nothing leaves
  * it. A 1 s clip of a white ball crossing a green cloth is written, then exported at a smaller
@@ -14,6 +16,7 @@ test("a clip is exported with a slow-motion stretch and overlays, and nothing is
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
+  await loadFonts(page);
   const requests: { url: string; method: string; body: boolean; type: string }[] = [];
   const framesSent: number[] = [];
   page.on("request", (r) =>
