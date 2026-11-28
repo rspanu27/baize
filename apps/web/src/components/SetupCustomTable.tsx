@@ -7,6 +7,7 @@ import type {
   TableTexts,
 } from "../setup/customTable";
 import { FIELD_OF_TEXT } from "../setup/customTable";
+import { Segmented } from "./ui/Segmented";
 
 const GAMES: readonly { value: GameType; label: string }[] = [
   { value: "snooker", label: "Snooker" },
@@ -89,20 +90,15 @@ export function SetupCustomTable({ texts, result, onText, onGame, onJaw, onCommi
     <fieldset className="setup-group">
       <legend>Custom table</legend>
       <div className="setup-field">
-        <label htmlFor={`${base}-game`}>Game</label>
-        <select
-          id={`${base}-game`}
+        <span className="setup-label" id={`${base}-game`}>
+          Game
+        </span>
+        <Segmented
+          labelledBy={`${base}-game`}
+          options={GAMES}
           value={texts.game}
-          onChange={(e) => {
-            onGame(e.target.value as GameType);
-          }}
-        >
-          {GAMES.map((g) => (
-            <option key={g.value} value={g.value}>
-              {g.label}
-            </option>
-          ))}
-        </select>
+          onChange={onGame}
+        />
       </div>
       {LENGTH_FIELDS.map(({ key, label }) => {
         const field = FIELD_OF_TEXT[key];

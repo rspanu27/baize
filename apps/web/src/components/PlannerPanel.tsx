@@ -1,5 +1,6 @@
 import { PLAYER_LEVELS } from "@baize/planner";
 import type { FoulReason, GameState, PlannedShot } from "@baize/planner";
+import { Search, Square } from "lucide-react";
 import { useCallback, useEffect, useId, useRef } from "react";
 import type { Scene } from "../doc/resolve";
 import type { DiagramDoc } from "../doc/types";
@@ -20,6 +21,8 @@ import { useDoc } from "../store/store";
 import { ballName } from "../view/ballLook";
 import { EDITOR_ORIENTATION } from "../view/transform";
 import type { Orientation } from "../view/transform";
+import { Segmented } from "./ui/Segmented";
+import { ICON } from "./ui/icons";
 import "./PlannerPanel.css";
 
 export interface PlannerPanelActions {
@@ -60,6 +63,8 @@ const POOL_GAMES: readonly { value: "nine-ball" | "eight-ball" | "straight"; lab
   { value: "eight-ball", label: "8-ball" },
   { value: "straight", label: "Straight pool" },
 ];
+
+const DEPTH_OPTIONS = DEPTHS.map((d) => ({ value: d as number, label: String(d) }));
 
 const FOULS: Record<FoulReason, string> = {
   "no-contact": "the cue ball hits no ball",
@@ -209,7 +214,7 @@ function RatingView({
   if (!r.potted) return <p className="planner-rating">Pots nothing.</p>;
   const ball = ballName(kindOf.get(r.potted.targetId) ?? r.potted.targetId);
   return (
-    <dl className="planner-rating shot-result">
+    <dl className="planner-rating readout">
       <dt>Pots</dt>
       <dd>
         the {ball} in the {pocketWords(r.potted.pocketId, orientation)}
@@ -245,7 +250,7 @@ export function PlannerPanelView({
   if (!scene || !state || !hasCue) {
     return (
       <section className="planner-panel">
-        <h2>Plan</h2>
+        <h2 className="sr-only">Plan</h2>
         <p className="shot-hint">Add a cue ball and some object balls to plan a route.</p>
       </section>
     );
@@ -261,7 +266,9 @@ export function PlannerPanelView({
 
   return (
     <section className="planner-panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>Plan</h2>
+      <h2 id={`${id}-title`} className="sr-only">
+        Plan
+      </h2>
 
       <div className="planner-settings">
         <GameFields id={id} scene={scene} state={state} onChange={actions.setState} />
@@ -281,37 +288,34 @@ export function PlannerPanelView({
             ))}
           </select>
         </div>
-        <div className="planner-field">
-          <label htmlFor={`${id}-depth`}>Shots ahead</label>
-          <select
-            id={`${id}-depth`}
+        <div className="planner-field planner-wide">
+          <span className="planner-label" id={`${id}-depth`}>
+            Shots ahead
+          </span>
+          <Segmented
+            labelledBy={`${id}-depth`}
+            options={DEPTH_OPTIONS}
             value={maxDepth}
-            onChange={(e) => {
-              actions.setDepth(Number(e.target.value));
-            }}
-          >
-            {DEPTHS.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
+            onChange={actions.setDepth}
+          />
         </div>
       </div>
 
       <div className="planner-row">
         {plan?.running ? (
-          <button type="button" onClick={actions.stop}>
+          <button type="button" className="btn-block" onClick={actions.stop}>
+            <Square {...ICON} />
             Stop
           </button>
         ) : (
-          <button type="button" className="shot-primary" onClick={actions.find}>
+          <button type="button" className="btn-block" onClick={actions.find}>
+            <Search {...ICON} />
             Find a route
           </button>
         )}
       </div>
 
-      <p className="planner-status" aria-live="polite">
+      <p className="planner-status mono" aria-live="polite">
         {plan?.running
           ? `Searching: ${String(plan.depth)} of ${String(maxDepth)} shots deep done` +
             (route ? `, best so far ${expectedWords(route.expectedValue, planState)}.` : ".")

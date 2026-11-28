@@ -194,7 +194,12 @@ describe("playback polish", () => {
       />,
     );
     expect(markup).toContain("Tenth speed");
-    expect(markup).toMatch(/<input type="checkbox" checked=""[^>]*\/>Repeat/);
+    // The speeds are a named group of toggles, the chosen one pressed.
+    expect(markup).toContain('role="group" aria-label="Playback speed"');
+    expect(markup).toMatch(/aria-pressed="true" aria-label="Tenth speed"[^>]*>0\.1×</);
+    expect(markup).toMatch(/aria-pressed="false" aria-label="Full speed"[^>]*>1×</);
+    // Repeat is a toggle button that says it is on.
+    expect(markup).toMatch(/aria-label="Repeat"[^>]*aria-pressed="true"/);
     expect(markup).toContain('aria-keyshortcuts="Space"');
   });
 

@@ -1,6 +1,7 @@
 import { useId } from "react";
 import type { ReactNode, Ref } from "react";
 import type { DiagramTheme } from "../doc/types";
+import { sliderFill } from "../components/ui/icons";
 import type { UnitSystem } from "../units/units";
 import { THEME_LABELS } from "../view/theme";
 import {
@@ -159,6 +160,7 @@ export function ResultsView({ canvasRef, ...props }: ResultsViewProps) {
           max={last}
           step={1}
           value={Math.min(props.frameIndex, last)}
+          style={sliderFill(Math.min(props.frameIndex, last), 0, last)}
           disabled={saving || props.frameCount === 0}
           aria-label="Preview time"
           aria-valuetext={`${clipTimeText(props.timeS)} of ${clipTimeText(props.lengthS)}`}
@@ -166,7 +168,7 @@ export function ResultsView({ canvasRef, ...props }: ResultsViewProps) {
             props.onScrub(Number(e.target.value));
           }}
         />
-        <span className="clip-time" aria-hidden="true">
+        <span className="clip-time mono" aria-hidden="true">
           {clipTimeText(props.timeS)} / {clipTimeText(props.lengthS)}
         </span>
       </div>
@@ -182,7 +184,7 @@ export function ResultsView({ canvasRef, ...props }: ResultsViewProps) {
       onClose={props.onClose}
       actions={
         <>
-          <button type="button" className="photo-primary" onClick={props.onSave} disabled={saving}>
+          <button type="button" className="btn-primary" onClick={props.onSave} disabled={saving}>
             Save video
           </button>
           <button

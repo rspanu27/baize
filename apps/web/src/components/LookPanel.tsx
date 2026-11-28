@@ -4,6 +4,7 @@ import type { DiagramStyle, DiagramTheme, PathLine, PathWeight } from "../doc/ty
 import { useDoc, useEditor } from "../store/store";
 import type { ChangeMode } from "../store/store";
 import { THEME_LABELS } from "../view/theme";
+import { Segmented } from "./ui/Segmented";
 import "./LookPanel.css";
 
 const LINES: readonly { value: PathLine; label: string }[] = [
@@ -36,52 +37,43 @@ export function LookPanelView({ style, onChange, onCaptionDone }: LookPanelViewP
     <section className="look-panel">
       <h2>Look</h2>
       <div className="look-field">
-        <label htmlFor={`${id}-theme`}>Theme</label>
-        <select
-          id={`${id}-theme`}
+        <span className="look-label" id={`${id}-theme`}>
+          Theme
+        </span>
+        <Segmented<DiagramTheme>
+          labelledBy={`${id}-theme`}
+          options={THEME_LABELS}
           value={style?.theme ?? "table"}
-          onChange={(e) => {
-            onChange({ theme: e.target.value as DiagramTheme });
+          onChange={(theme) => {
+            onChange({ theme });
           }}
-        >
-          {THEME_LABELS.map((t) => (
-            <option key={t.value} value={t.value}>
-              {t.label}
-            </option>
-          ))}
-        </select>
+        />
       </div>
       <div className="look-field">
-        <label htmlFor={`${id}-line`}>Path line</label>
-        <select
-          id={`${id}-line`}
+        <span className="look-label" id={`${id}-line`}>
+          Path line
+        </span>
+        <Segmented<PathLine>
+          labelledBy={`${id}-line`}
+          options={LINES}
           value={style?.pathLine ?? "solid"}
-          onChange={(e) => {
-            onChange({ pathLine: e.target.value as PathLine });
+          onChange={(pathLine) => {
+            onChange({ pathLine });
           }}
-        >
-          {LINES.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
+        />
       </div>
       <div className="look-field">
-        <label htmlFor={`${id}-weight`}>Path weight</label>
-        <select
-          id={`${id}-weight`}
+        <span className="look-label" id={`${id}-weight`}>
+          Path weight
+        </span>
+        <Segmented<PathWeight>
+          labelledBy={`${id}-weight`}
+          options={WEIGHTS}
           value={style?.pathWeight ?? "normal"}
-          onChange={(e) => {
-            onChange({ pathWeight: e.target.value as PathWeight });
+          onChange={(pathWeight) => {
+            onChange({ pathWeight });
           }}
-        >
-          {WEIGHTS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
+        />
       </div>
       <div className="look-check">
         <input
@@ -109,7 +101,7 @@ export function LookPanelView({ style, onChange, onCaptionDone }: LookPanelViewP
           }}
           onBlur={onCaptionDone}
         />
-        <p id={`${id}-count`} className="look-count">
+        <p id={`${id}-count`} className="look-count mono">
           <span aria-hidden="true">
             {length} / {CAPTION_MAX_LENGTH}
           </span>

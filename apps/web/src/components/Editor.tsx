@@ -12,23 +12,26 @@ import { ExportPanel } from "./ExportPanel";
 import { LookPanel } from "./LookPanel";
 import { MeasureLayer } from "./MeasureLayer";
 import { MeasurePanel } from "./MeasurePanel";
+import { usePanelTab } from "./panelTabs";
 import { PathsLayer } from "./PathsLayer";
 import { PlayBar } from "./PlayBar";
 import { PlaybackLayer } from "./PlaybackLayer";
 import { PlannerPanel } from "./PlannerPanel";
 import { RouteLayer } from "./RouteLayer";
 import { SetupPanel } from "./SetupPanel";
-import { SharePanel } from "./SharePanel";
 import { ShotPanel } from "./ShotPanel";
+import { SidePanelView } from "./SidePanel";
 import { TableView } from "./TableView";
 import { Toolbar } from "./Toolbar";
+import { TopBar } from "./TopBar";
 
 /**
- * The editor shell: the play bar and the table on one side, panels on the other. The page
- * itself never scrolls: the table stays in view and the panels scroll on their own.
+ * The editor shell (docs/DESIGN.md, section 2): the top bar with the playback controls, the
+ * table, and the side panel in tabs. The page itself never scrolls: the table stays in view and
+ * the panel scrolls on its own.
  *
  * The table is always drawn lengthways. On a phone held upright that is also the larger
- * drawing, because the table has the full width and the panels need the height below it.
+ * drawing, because the table has the full width and the panel needs the height below it.
  */
 export function Editor() {
   const doc = useDoc();
@@ -40,77 +43,98 @@ export function Editor() {
   const playback = usePlayback(doc, result?.durationS ?? 0);
   const playingAt = result ? playback.t : undefined;
   usePlayKey(playback, result !== undefined);
+  const [tab, setTab] = usePanelTab();
 
   return (
     <div className="editor">
+      <TopBar
+        playBar={
+          <PlayBar
+            hasCueBall={scene?.balls.some((b) => b.kind === "cue") === true}
+            hasShot={scene?.shot !== undefined}
+            durationS={result?.durationS}
+            playback={playback}
+            onAddShot={() => {
+              setShot({});
+              // The shot's controls are where the next step is.
+              setTab("shot");
+            }}
+            onContinue={() => {
+              if (paths) continueFromShot(paths.finals);
+            }}
+          />
+        }
+      />
       <main className="editor-table">
-        <PlayBar
-          hasCueBall={scene?.balls.some((b) => b.kind === "cue") === true}
-          hasShot={scene?.shot !== undefined}
-          durationS={result?.durationS}
-          playback={playback}
-          onAddShot={() => {
-            setShot({});
-          }}
-          onContinue={() => {
-            if (paths) continueFromShot(paths.finals);
-          }}
-        />
         {scene ? (
-          <TableView scene={scene} orientation={EDITOR_ORIENTATION} style={doc.style}>
-            {result && playingAt !== undefined ? (
-              <>
-                <PathsLayer paths={paths} />
-                <PlaybackLayer scene={scene} result={result} t={playingAt} />
-                <MeasureLayer scene={scene} interactive={false} />
-              </>
-            ) : (
-              <>
-                <AimSurface scene={scene} />
-                <PathsLayer paths={paths} />
-                <BallsLayer scene={scene} />
-                <RouteLayer scene={scene} />
-                <AimLayer scene={scene} />
-                <MeasureLayer scene={scene} interactive />
-              </>
-            )}
-          </TableView>
+          <div className="table-stage">
+            <TableView scene={scene} orientation={EDITOR_ORIENTATION} style={doc.style}>
+              {result && playingAt !== undefined ? (
+                <>
+                  <PathsLayer paths={paths} />
+                  <PlaybackLayer scene={scene} result={result} t={playingAt} />
+                  <MeasureLayer scene={scene} interactive={false} />
+                </>
+              ) : (
+                <>
+                  <AimSurface scene={scene} />
+                  <PathsLayer paths={paths} />
+                  <BallsLayer scene={scene} />
+                  <RouteLayer scene={scene} />
+                  <AimLayer scene={scene} />
+                  <MeasureLayer scene={scene} interactive />
+                </>
+              )}
+            </TableView>
+          </div>
         ) : (
           <p className="editor-problem">This diagram cannot be shown.</p>
         )}
       </main>
-      <aside className="editor-panels">
-        <h1 className="editor-title">Baize</h1>
-        <Toolbar />
-        <PhotoImport />
-        <ClipImport />
-        {problems.length > 0 ? (
-          <ul className="editor-problems" role="alert">
-            {problems.map((p) => (
-              <li key={p}>{p}</li>
-            ))}
-          </ul>
-        ) : null}
-        <SetupPanel />
-        <ShotPanel />
-        <PlannerPanel />
-        <MeasurePanel />
-        <LookPanel />
-        <SharePanel />
-        <ExportPanel />
-        <DebugPanel />
-        <p className="editor-note">
-          Physics v2: throw, squirt and nap are modelled; swerve is not. The dashed yellow line is
-          where the cue points; with side the ball leaves slightly off it, and the ghost ball shows
-          where it really arrives.
-        </p>
-        <p className="editor-note">
-          Baize is open source (MIT).{" "}
-          <a href="./third-party-notices.txt" target="_blank" rel="noreferrer">
-            Third-party notices
-          </a>
-        </p>
-      </aside>
+      <SidePanelView
+        tab={tab}
+        onTab={setTab}
+        problems={problems}
+        panels={{
+          balls: <Toolbar />,
+          shot: (
+            <>
+              <ShotPanel />
+              <MeasurePanel />
+            </>
+          ),
+          plan: <PlannerPanel />,
+          table: <SetupPanel />,
+          import: (
+            <>
+              <PhotoImport />
+              <ClipImport />
+            </>
+          ),
+          export: (
+            <>
+              <LookPanel />
+              <ExportPanel />
+              <DebugPanel />
+            </>
+          ),
+        }}
+        footer={
+          <>
+            <p>
+              Physics v2: throw, squirt and nap are modelled; swerve is not. The dashed yellow line
+              is where the cue points; with side the ball leaves slightly off it, and the ghost ball
+              shows where it really arrives.
+            </p>
+            <p>
+              Baize is open source (MIT).{" "}
+              <a href="./third-party-notices.txt" target="_blank" rel="noreferrer">
+                Third-party notices
+              </a>
+            </p>
+          </>
+        }
+      />
     </div>
   );
 }

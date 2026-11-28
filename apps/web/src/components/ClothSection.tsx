@@ -12,12 +12,18 @@ import {
 } from "../setup/cloth";
 import type { CoefficientKey, NapLevel } from "../setup/cloth";
 import { useEditor } from "../store/store";
+import { Segmented } from "./ui/Segmented";
 
-const SPEEDS: readonly { value: ClothSpeed; label: string }[] = [
-  { value: "slow", label: "Slow" },
-  { value: "medium", label: "Medium" },
-  { value: "fast", label: "Fast" },
-];
+const SPEEDS = (
+  [
+    { value: "slow", label: "Slow" },
+    { value: "medium", label: "Medium" },
+    { value: "fast", label: "Fast" },
+  ] as const satisfies readonly { value: ClothSpeed; label: string }[]
+).map((s) => ({
+  ...s,
+  title: `Sliding ${String(CLOTH_SPEEDS[s.value].slidingFriction)}, rolling ${String(CLOTH_SPEEDS[s.value].rollingResistance)}`,
+}));
 
 const COEFFICIENTS: readonly { key: CoefficientKey; label: string }[] = [
   { key: "slidingFriction", label: "Sliding friction" },
@@ -151,21 +157,14 @@ export function ClothSection({ cloth }: { cloth: ClothSpec }) {
         <span className="setup-label" id={`${napId}-speed`}>
           Speed
         </span>
-        <div className="setup-segmented" role="group" aria-labelledby={`${napId}-speed`}>
-          {SPEEDS.map((s) => (
-            <button
-              key={s.value}
-              type="button"
-              aria-pressed={cloth.speedPreset === s.value}
-              title={`Sliding ${String(CLOTH_SPEEDS[s.value].slidingFriction)}, rolling ${String(CLOTH_SPEEDS[s.value].rollingResistance)}`}
-              onClick={() => {
-                setCloth(withSpeed(cloth, s.value));
-              }}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          labelledBy={`${napId}-speed`}
+          options={SPEEDS}
+          value={SPEEDS.find((s) => s.value === cloth.speedPreset)?.value}
+          onChange={(speed) => {
+            setCloth(withSpeed(cloth, speed));
+          }}
+        />
       </div>
       <details className="setup-advanced">
         <summary>Advanced</summary>
@@ -174,20 +173,17 @@ export function ClothSection({ cloth }: { cloth: ClothSpec }) {
         ))}
       </details>
       <div className="setup-field">
-        <label htmlFor={`${napId}-nap`}>Nap</label>
-        <select
-          id={`${napId}-nap`}
+        <span className="setup-label" id={`${napId}-nap`}>
+          Nap
+        </span>
+        <Segmented
+          labelledBy={`${napId}-nap`}
+          options={NAPS}
           value={napLevelOf(cloth)}
-          onChange={(e) => {
-            setCloth(withNap(cloth, e.target.value as NapLevel));
+          onChange={(nap) => {
+            setCloth(withNap(cloth, nap));
           }}
-        >
-          {NAPS.map((n) => (
-            <option key={n.value} value={n.value}>
-              {n.label}
-            </option>
-          ))}
-        </select>
+        />
         <p className="setup-note">
           Nap runs from the baulk end to the top. Slow balls drift with it and run further that way.
         </p>

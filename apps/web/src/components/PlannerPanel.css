@@ -1,86 +1,128 @@
-.planner-panel h2 {
-  margin: 1rem 0 0.4rem;
+.planner-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 
 .planner-panel h3 {
-  margin: 0.75rem 0 0.3rem;
-  font-size: 0.95rem;
+  margin: var(--space-2) 0 0;
 }
 
 .planner-settings {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
-  gap: 0.5rem 0.75rem;
-  margin: 0.5rem 0;
+  gap: var(--space-3);
 }
 
-.planner-field > label {
-  display: block;
-  margin-bottom: 0.2rem;
+.planner-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
 }
 
-.editor-panels .planner-field select {
-  min-height: 2.5rem;
+.planner-wide {
+  grid-column: 1 / -1;
+}
+
+.planner-field > label,
+.planner-label {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.planner-field > select {
+  width: 100%;
 }
 
 .planner-fixed {
   margin: 0;
   align-self: end;
-  min-height: 2.5rem;
+  min-height: var(--control-h);
   display: flex;
   align-items: center;
+  color: var(--text-muted);
 }
 
 .planner-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
-  margin: 0.5rem 0;
+  gap: var(--space-2);
 }
 
-.editor-panels .planner-row button,
-.editor-panels .planner-group > button {
-  min-height: 2.5rem;
+.planner-row > button {
+  flex: 1 1 auto;
+}
+
+.planner-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
 }
 
 .planner-status {
-  margin: 0.3rem 0;
-  min-height: 1.2em;
-  color: #c9d6ce;
-  font-size: 0.85rem;
-  font-variant-numeric: tabular-nums;
+  margin: 0;
+  min-height: 1.45em;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.planner-status:empty {
+  display: none;
 }
 
 .planner-error {
-  margin: 0.4rem 0;
-  padding: 0.4rem 0.5rem;
-  border-left: 3px solid #e0b040;
-  background: #2f2a17;
-  color: #f1dfa6;
-  font-size: 0.85rem;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--warning);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--warning-soft);
+  color: var(--text);
+  font-size: var(--text-xs);
+  line-height: 1.45;
 }
 
+/* The route: numbered steps, the chosen one in the selection colour. */
 .planner-route,
 .planner-safeties {
-  margin: 0.3rem 0;
-  padding-left: 1.6rem;
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
 }
 
 .planner-route li,
 .planner-safeties li {
-  margin: 0.3rem 0;
+  margin: var(--space-1) 0;
+  padding-left: var(--space-1);
 }
 
-.editor-panels .planner-route button {
+.planner-route button {
   width: 100%;
-  min-height: 2.5rem;
-  text-align: left;
+  justify-content: flex-start;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
+  text-align: left;
+  white-space: normal;
 }
 
-.editor-panels .planner-route button[aria-pressed="true"] {
-  background: #2f7d5b;
-  border-color: #3f9a72;
+.planner-route button:not(:disabled):hover {
+  border-color: var(--border);
+  background: var(--surface-2);
+}
+
+.planner-route button[aria-pressed="true"],
+.planner-route button[aria-pressed="true"]:not(:disabled):hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .planner-safeties li {
@@ -88,13 +130,12 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.4rem;
-}
-
-.editor-panels .planner-safeties button {
-  min-height: 2.5rem;
+  gap: var(--space-2);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
 }
 
 .planner-rating {
-  margin: 0.5rem 0;
+  margin: 0;
 }

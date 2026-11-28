@@ -29,6 +29,7 @@ test("find a route, use its first shot, play it: the intended ball drops", async
   await page.goto(`/${await docToHash(nineBallEnding())}`);
   await expect(page.locator("[data-ball-id]")).toHaveCount(3);
 
+  await page.getByRole("tab", { name: "Plan" }).click();
   const panel = page.locator("section.planner-panel");
   await expect(panel.getByLabel("Game")).toHaveValue("nine-ball");
   await expect(panel.getByLabel("Player level")).toHaveValue("club");
@@ -47,6 +48,8 @@ test("find a route, use its first shot, play it: the intended ball drops", async
   expect(ball, `step 1 reads "${first}"`).toBeDefined();
 
   await panel.getByRole("button", { name: "Use this shot" }).first().click();
+  // The shot is in the diagram: its controls are in the Shot tab.
+  await page.getByRole("tab", { name: "Shot" }).click();
   await expect(page.locator("#shot-angle")).toBeVisible();
 
   // The editor's own readout of the shot: the planned ball is potted.
@@ -63,6 +66,7 @@ test("find a route, use its first shot, play it: the intended ball drops", async
   await page.getByRole("button", { name: "Back to setup" }).click();
 
   // Rate the shot now in the diagram: the planner's own shot pots the same ball.
+  await page.getByRole("tab", { name: "Plan" }).click();
   await panel.getByRole("button", { name: "Rate my shot" }).click();
   await expect(panel.locator(".planner-rating")).toContainText(`the ${String(ball)} ball in the`);
 

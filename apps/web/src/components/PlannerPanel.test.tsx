@@ -21,6 +21,7 @@ import { makeViewTransform } from "../view/transform";
 import { ViewTransformContext } from "../view/viewContext";
 import { PlannerPanelView } from "./PlannerPanel";
 import { RouteLayerView, routeArt } from "./RouteLayer";
+import { pressed, segmentedFor } from "./ui/testMarkup";
 
 type Placed = readonly [string, DocBall["kind"], number, number];
 
@@ -207,7 +208,7 @@ describe("the game the planner plays", () => {
     expect(pool).not.toContain("Your group");
     expect(pool).toContain(">Player level</label>");
     expect(pool).toMatch(/<option value="club" selected="">Club player<\/option>/);
-    expect(pool).toMatch(/<option value="3" selected="">3<\/option>/);
+    expect(pressed(segmentedFor(pool, "Shots ahead"))).toBe("3");
 
     usePlanner.getState().setChosenState({ game: "eight-ball", group: "solids" });
     const eight = panelMarkup();

@@ -3,7 +3,9 @@ import { describe, expect, test } from "vitest";
 import { newDoc, resolveDoc } from "../doc/resolve";
 import type { Scene } from "../doc/resolve";
 import type { DiagramDoc } from "../doc/types";
+import { HistoryButtonsView } from "./HistoryButtons";
 import { Toolbar, ToolbarView } from "./Toolbar";
+import { withoutIcons } from "./ui/testMarkup";
 import type { ToolbarViewProps } from "./Toolbar";
 
 function sceneFor(doc: DiagramDoc): Scene {
@@ -16,11 +18,7 @@ const noop = () => undefined;
 function props(scene: Scene, over: Partial<ToolbarViewProps> = {}): ToolbarViewProps {
   return {
     scene,
-    canUndo: false,
-    canRedo: false,
     hasSelection: false,
-    onUndo: noop,
-    onRedo: noop,
     onAddBall: noop,
     onRemoveSelected: noop,
     onClear: noop,
@@ -30,10 +28,10 @@ function props(scene: Scene, over: Partial<ToolbarViewProps> = {}): ToolbarViewP
   };
 }
 
-/** The opening tag of the button with this text or aria-label. */
+/** The opening tag of the button with this text (its icon left out) or aria-label. */
 function button(markup: string, name: string): string {
   const re = new RegExp(`<button[^>]*(?:aria-label="${name}"[^>]*>|>${name}<)`);
-  const m = re.exec(markup);
+  const m = re.exec(withoutIcons(markup));
   if (!m) throw new Error(`no button ${name}`);
   return m[0];
 }
@@ -82,22 +80,31 @@ describe("ToolbarView", () => {
     expect(button(on, "Remove ball")).not.toContain("disabled");
     expect(button(on, "Clear table")).not.toContain("disabled");
   });
+});
 
-  test("undo and redo follow the history flags", () => {
-    const scene = sceneFor(newDoc("pool-9@1"));
-    const off = renderToStaticMarkup(<ToolbarView {...props(scene)} />);
+describe("HistoryButtonsView", () => {
+  test("undo and redo follow the history flags, as named icon buttons", () => {
+    const view = (canUndo: boolean, canRedo: boolean) =>
+      renderToStaticMarkup(
+        <HistoryButtonsView canUndo={canUndo} canRedo={canRedo} onUndo={noop} onRedo={noop} />,
+      );
+    const off = view(false, false);
     expect(button(off, "Undo")).toContain("disabled");
     expect(button(off, "Redo")).toContain("disabled");
-    const on = renderToStaticMarkup(<ToolbarView {...props(scene, { canUndo: true })} />);
+    const on = view(true, false);
     expect(button(on, "Undo")).not.toContain("disabled");
+    expect(button(on, "Redo")).toContain("disabled");
+    // Icons only: the name is on the button, the icon is hidden from screen readers.
+    expect(on).toMatch(/<svg[^>]*aria-hidden="true"/);
+    expect(on).toContain('aria-keyshortcuts="Control+Z Meta+Z"');
   });
 });
 
 describe("Toolbar", () => {
-  test("on a fresh document undo is disabled and the palette is there", () => {
+  test("on a fresh document the palette is there and nothing can be removed", () => {
     const markup = renderToStaticMarkup(<Toolbar />);
-    expect(button(markup, "Undo")).toContain("disabled");
     expect(markup).toContain("Add cue ball");
+    expect(button(markup, "Remove ball")).toContain("disabled");
   });
 });
 

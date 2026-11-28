@@ -1,3 +1,4 @@
+import { Download } from "lucide-react";
 import { useState } from "react";
 import {
   PNG_LONG_SIDE_PX,
@@ -10,6 +11,8 @@ import {
 import { isTuned, useTuning } from "../sim/tuning";
 import { simulationFor } from "../sim/useSimulation";
 import { useDoc } from "../store/store";
+import { ICON } from "./ui/icons";
+import "./ExportPanel.css";
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);
@@ -49,13 +52,14 @@ export function ExportPanel() {
   return (
     <section className="export-panel">
       <h2>Save as a picture</h2>
-      <div className="measure-row">
+      <div className="export-row">
         <button
           type="button"
           onClick={() => {
             save("png");
           }}
         >
+          <Download {...ICON} />
           Download PNG
         </button>
         <button
@@ -64,11 +68,15 @@ export function ExportPanel() {
             save("svg");
           }}
         >
+          <Download {...ICON} />
           Download SVG
         </button>
       </div>
+      <p className="hint">
+        PNG for chat and documents, SVG for print and editing. Made on this device.
+      </p>
       {problem ? (
-        <p className="editor-problem" role="alert">
+        <p className="error export-problem" role="alert">
           {problem}
         </p>
       ) : null}

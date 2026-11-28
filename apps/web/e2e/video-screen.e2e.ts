@@ -1,6 +1,7 @@
 import { mkdir, stat } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { loadFonts } from "./fonts";
 
 /**
  * Task 7.10: the whole video screen on a clip made in the page. The table is calibrated, the
@@ -93,7 +94,9 @@ test("a clip is tracked, saved as a video and opened in the editor, and nothing 
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
+  await page.getByRole("tab", { name: "Import" }).click();
   const clip = await rollingClip(page);
+  await loadFonts(page);
 
   const requests: { url: string; method: string; body: boolean; type: string }[] = [];
   const framesSent: number[] = [];
