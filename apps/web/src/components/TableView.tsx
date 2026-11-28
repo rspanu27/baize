@@ -19,6 +19,7 @@ import { DrawStyleContext } from "../view/drawStyleContext";
 import { shade } from "../view/shade";
 import { svgIdPrefix } from "../view/svgIds";
 import {
+  bedCorners,
   cushionShapes,
   markingShapes,
   pocketCircles,
@@ -121,6 +122,8 @@ export function TableView({ scene, orientation, style, children }: TableViewProp
   const ballIds = useMemo(() => ballGradientIds(prefix), [prefix]);
   const strips = realistic ? railStrips(rails, bed, RAIL_CORNER_RADIUS_M) : [];
   const sightEdge = shade(colours.rail, -0.5);
+  // The rail's darkest wood, where it meets the rubber (the last stop of `railStops`).
+  const railInner = sightEdge;
 
   return (
     <ViewTransformContext.Provider value={transform}>
@@ -128,7 +131,7 @@ export function TableView({ scene, orientation, style, children }: TableViewProp
         <svg
           className="table-view"
           viewBox={`${String(box.x)} ${String(box.y)} ${String(box.width)} ${String(box.height)}`}
-          preserveAspectRatio="xMidYMin meet"
+          preserveAspectRatio="xMidYMid meet"
           role="group"
           aria-label={`${table.name}, seen from above`}
           data-theme={draw.theme === "table" ? undefined : draw.theme}
@@ -175,6 +178,12 @@ export function TableView({ scene, orientation, style, children }: TableViewProp
               strips={strips}
             />
           ) : null}
+          {realistic
+            ? // Behind each corner pocket the rail is cut away: no cloth shows past the jaws.
+              bedCorners(bed, CUSHION_DEPTH_M).map((c, i) => (
+                <rect key={i} data-pocket-cut="" {...c} fill={railInner} />
+              ))
+            : null}
           {pockets.map((p) =>
             realistic ? (
               <RealisticPocket key={p.id} pocket={p} ids={ids} />

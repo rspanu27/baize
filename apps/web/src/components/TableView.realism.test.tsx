@@ -46,6 +46,20 @@ describe("the realistic table look", () => {
     }
   });
 
+  test("behind each corner pocket the rail is cut away, so no cloth shows past the jaws", () => {
+    const table = render(pool);
+    const cuts = [...table.matchAll(/<rect data-pocket-cut=""[^>]*fill="([^"]+)"/g)];
+    expect(cuts).toHaveLength(4);
+    for (const c of cuts) expect(c[1]).toBe(shade(THEMES.table.rail, -0.5));
+    // Cut-outs come before the pockets and cushions, which are drawn over them.
+    const firstPocket = table.search(/fill="url\(#[^)]*-pocket\)"/);
+    expect(firstPocket).toBeGreaterThan(0);
+    expect(table.lastIndexOf("data-pocket-cut")).toBeLessThan(firstPocket);
+    for (const theme of ["print", "dark"] as const) {
+      expect(render(pool, { theme })).not.toContain("data-pocket-cut");
+    }
+  });
+
   test("no filters: dragging must stay smooth", () => {
     expect(render(pool)).not.toMatch(/<filter|filter=/);
   });

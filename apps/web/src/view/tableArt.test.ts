@@ -2,7 +2,14 @@ import { buildTableGeometry } from "@baize/physics";
 import { TABLE_PRESETS, getTablePreset, markingsFor, spotsFor } from "@baize/tables";
 import { describe, expect, test } from "vitest";
 import { CUSHION_DEPTH_M } from "./constants";
-import { cushionPaths, cushionShapes, markingShapes, pocketCircles } from "./tableArt";
+import {
+  bedCorners,
+  cushionPaths,
+  cushionShapes,
+  markingShapes,
+  pocketCircles,
+  tableRect,
+} from "./tableArt";
 import { makeViewTransform } from "./transform";
 import type { Orientation } from "./transform";
 
@@ -99,4 +106,57 @@ describe("the snooker D", () => {
     expect(bulge.y).toBeLessThan(baulkY);
     expect(bulge.y).toBeCloseTo(baulkY - arc.r, 3);
   });
+});
+
+describe("bed corners", () => {
+  test.each(TABLE_PRESETS.map((t) => [t.id, t] as const))(
+    "%s: four squares inside the cloth, outside the nose rectangle, one at each corner",
+    (_id, table) => {
+      for (const orientation of orientations) {
+        const t = makeViewTransform(
+          { widthM: table.playingArea.widthM, lengthM: table.playingArea.lengthM },
+          orientation,
+        );
+        const bed = tableRect(t, CUSHION_DEPTH_M);
+        const nose = tableRect(t, 0);
+        const squares = bedCorners(bed, CUSHION_DEPTH_M);
+        expect(squares).toHaveLength(4);
+        const eps = 1e-9;
+        for (const s of squares) {
+          expect(s.width).toBeCloseTo(CUSHION_DEPTH_M, 12);
+          expect(s.height).toBeCloseTo(CUSHION_DEPTH_M, 12);
+          // Inside the cloth rectangle.
+          expect(s.x).toBeGreaterThanOrEqual(bed.x - eps);
+          expect(s.y).toBeGreaterThanOrEqual(bed.y - eps);
+          expect(s.x + s.width).toBeLessThanOrEqual(bed.x + bed.width + eps);
+          expect(s.y + s.height).toBeLessThanOrEqual(bed.y + bed.height + eps);
+          // No overlap with the playing area.
+          const ox = Math.min(s.x + s.width, nose.x + nose.width) - Math.max(s.x, nose.x);
+          const oy = Math.min(s.y + s.height, nose.y + nose.height) - Math.max(s.y, nose.y);
+          expect(Math.min(ox, oy)).toBeLessThanOrEqual(eps);
+        }
+        // Each corner of the nose rectangle is the inner corner of one square.
+        const noseCorners = [
+          [nose.x, nose.y],
+          [nose.x + nose.width, nose.y],
+          [nose.x + nose.width, nose.y + nose.height],
+          [nose.x, nose.y + nose.height],
+        ] as const;
+        for (const [cx, cy] of noseCorners) {
+          const touching = squares.filter((s) =>
+            [
+              [s.x, s.y],
+              [s.x + s.width, s.y],
+              [s.x + s.width, s.y + s.height],
+              [s.x, s.y + s.height],
+            ].some(
+              ([x, y]) =>
+                Math.abs((x as number) - cx) < 1e-9 && Math.abs((y as number) - cy) < 1e-9,
+            ),
+          );
+          expect(touching).toHaveLength(1);
+        }
+      }
+    },
+  );
 });

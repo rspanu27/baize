@@ -254,6 +254,23 @@ export function tableRect(transform: ViewTransform, outsetM: number): Box {
   return transform.viewBox(outsetM);
 }
 
+/**
+ * The four squares where the cloth rectangle (`bed`, grown `depthM` past the nose) reaches past
+ * the nose rectangle at both ends, i.e. behind the corner pockets. No cushion covers them, so
+ * the realistic look paints them as the rail's cut-out instead of cloth.
+ */
+export function bedCorners(bed: Box, depthM: number): Box[] {
+  const d = Math.min(depthM, bed.width / 2, bed.height / 2);
+  const right = bed.x + bed.width - d;
+  const bottom = bed.y + bed.height - d;
+  return [
+    { x: bed.x, y: bed.y, width: d, height: d },
+    { x: right, y: bed.y, width: d, height: d },
+    { x: right, y: bottom, width: d, height: d },
+    { x: bed.x, y: bottom, width: d, height: d },
+  ];
+}
+
 export type MarkingShape =
   | { kind: "line"; name: string; x1: number; y1: number; x2: number; y2: number }
   | { kind: "arc"; name: string; d: string }
