@@ -10,6 +10,7 @@ import { snapDistanceFor, snapPoint } from "../view/snap";
 import type { Point, ViewTransform } from "../view/transform";
 import { useViewTransform } from "../view/viewContext";
 import { BallBody, LABEL_UNITS } from "./BallBody";
+import { BallShadows } from "./BallShadows";
 import "./BallsLayer.css";
 
 /** The area that picks a ball up, as a multiple of its radius. */
@@ -184,6 +185,9 @@ export function BallsLayerView({
 
   return (
     <g ref={anchor} className="balls-layer">
+      <BallShadows
+        balls={scene.balls.map((b) => ({ id: b.id, at: view.toScreen(b), r: b.radiusM }))}
+      />
       {scene.balls.map((b) => (
         <BallItem
           key={b.id}

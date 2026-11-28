@@ -2,7 +2,7 @@ import { buildTableGeometry } from "@baize/physics";
 import { TABLE_PRESETS, getTablePreset, markingsFor, spotsFor } from "@baize/tables";
 import { describe, expect, test } from "vitest";
 import { CUSHION_DEPTH_M } from "./constants";
-import { cushionPaths, markingShapes, pocketCircles } from "./tableArt";
+import { cushionPaths, cushionShapes, markingShapes, pocketCircles } from "./tableArt";
 import { makeViewTransform } from "./transform";
 import type { Orientation } from "./transform";
 
@@ -23,6 +23,24 @@ describe.each(TABLE_PRESETS.map((t) => [t.id, t] as const))("%s", (_id, table) =
       expect(pockets).toHaveLength(6);
       const shapes = markingShapes(markingsFor(table), t);
       expect(JSON.stringify([paths, pockets, shapes])).not.toMatch(/NaN|null/);
+    });
+
+    test("each cushion is shaded straight back from its nose, one cushion depth deep", () => {
+      const shapes = cushionShapes(geometry, CUSHION_DEPTH_M, t);
+      expect(shapes.map((c) => c.d)).toEqual(cushionPaths(geometry, CUSHION_DEPTH_M, t));
+      const rails = geometry.segments.filter((s) => s.id.startsWith("rail-"));
+      shapes.forEach((c, i) => {
+        const rail = rails[i];
+        if (!rail) throw new Error("rail");
+        const { x1, y1, x2, y2 } = c.shading;
+        expect(Math.hypot(x2 - x1, y2 - y1)).toBeCloseTo(CUSHION_DEPTH_M, 9);
+        // At right angles to the nose line, on screen.
+        const a = t.toScreen(rail.a);
+        const b = t.toScreen(rail.b);
+        expect((x2 - x1) * (b.x - a.x) + (y2 - y1) * (b.y - a.y)).toBeCloseTo(0, 9);
+        expect(c.nose.startsWith("M ")).toBe(true);
+        expect(c.nose).not.toContain("Z");
+      });
     });
   });
 });

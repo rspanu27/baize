@@ -9,6 +9,7 @@ import { makeViewTransform } from "../view/transform";
 import { ViewTransformContext } from "../view/viewContext";
 import { BallBody } from "./BallBody";
 import { BallsLayerView } from "./BallsLayer";
+import { TableView } from "./TableView";
 
 const resolved = resolveDoc({
   ...newDoc("pool-9@1"),
@@ -79,5 +80,56 @@ describe("BallsLayer style", () => {
     const html = renderBall("cue", { theme: "print" });
     expect(html).toContain(`stroke="${THEMES.print.ballOutline}"`);
     expect(html).toContain('stroke-opacity="1"');
+  });
+
+  test("the table look shades balls as spheres; print and dark keep the flat highlight", () => {
+    const table = renderBall("9", undefined);
+    expect(table).toContain("data-ball-shade");
+    expect(table).toContain("<radialGradient");
+    for (const theme of ["print", "dark"] as const) {
+      const flat = renderBall("9", { theme });
+      expect(flat).not.toContain("Gradient");
+      expect(flat).not.toContain("url(#");
+      expect(flat).toContain('fill-opacity="0.22"');
+    }
+  });
+
+  test("a ball on its own (a palette button) defines the gradient it paints with", () => {
+    const html = renderBall("cue", undefined);
+    const id = /<radialGradient id="([^"]+-ball-shade)"/.exec(html)?.[1];
+    expect(id).toBeDefined();
+    expect(id).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(html).toContain(`fill="url(#${String(id)})"`);
+  });
+
+  test("balls on a table share the table's gradients instead of defining their own", () => {
+    const html = renderToStaticMarkup(
+      <TableView scene={scene} orientation="landscape">
+        <BallsLayerView scene={scene} selectedBallId={undefined} />
+      </TableView>,
+    );
+    expect([...html.matchAll(/-ball-shade"/g)]).toHaveLength(1);
+    expect([...html.matchAll(/-ball-shadow"/g)]).toHaveLength(1);
+    expect([...html.matchAll(/data-ball-shade=""/g)]).toHaveLength(scene.balls.length);
+  });
+
+  test("the contact shadows are one layer under all the balls, only in the table look", () => {
+    const html = renderLayer(undefined);
+    const layer = html.indexOf("data-ball-shadows");
+    expect(layer).toBeGreaterThan(-1);
+    expect(layer).toBeLessThan(html.indexOf("data-ball-id"));
+    const shadows = html.slice(layer, html.indexOf("</g>", layer));
+    expect([...shadows.matchAll(/<ellipse /g)]).toHaveLength(scene.balls.length);
+    expect(shadows).toMatch(/pointer-events="none"/);
+    // Each shadow is offset down and to the right of its ball.
+    const view = makeViewTransform(scene.table.playingArea, "landscape");
+    const first = scene.balls[0];
+    if (!first) throw new Error("no ball");
+    const c = view.toScreen(first);
+    const m = /<ellipse cx="([^"]+)" cy="([^"]+)"/.exec(shadows);
+    expect(Number(m?.[1])).toBeGreaterThan(c.x);
+    expect(Number(m?.[2])).toBeGreaterThan(c.y);
+    expect(renderLayer({ theme: "print" })).not.toContain("data-ball-shadows");
+    expect(renderLayer({ theme: "dark" })).not.toContain("data-ball-shadows");
   });
 });

@@ -1,6 +1,6 @@
 import { buildTableGeometry } from "@baize/physics";
 import { markingsFor } from "@baize/tables";
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import type { ReactNode } from "react";
 import type { Scene } from "../doc/resolve";
 import type { DiagramStyle } from "../doc/types";
@@ -17,12 +17,28 @@ import {
 } from "../view/constants";
 import { DrawStyleContext } from "../view/drawStyleContext";
 import { shade } from "../view/shade";
-import { cushionPaths, markingShapes, pocketCircles, tableRect } from "../view/tableArt";
+import { svgIdPrefix } from "../view/svgIds";
+import {
+  cushionShapes,
+  markingShapes,
+  pocketCircles,
+  railStrips,
+  tableRect,
+} from "../view/tableArt";
 import { resolveDrawStyle, themeCssVars } from "../view/theme";
 import type { ThemeColours } from "../view/theme";
 import { makeViewTransform } from "../view/transform";
 import type { Orientation } from "../view/transform";
 import { ViewTransformContext } from "../view/viewContext";
+import { BallGradientContext, BallGradientDefs, ballGradientIds } from "./BallShading";
+import {
+  RailAndLamp,
+  RealisticCushion,
+  RealisticPocket,
+  RealisticSight,
+  TableGradients,
+  tableGradientIds,
+} from "./TableRealism";
 import "./TableView.css";
 
 /** Width of the thin outline themes may draw around the rails. */
@@ -94,10 +110,17 @@ export function TableView({ scene, orientation, style, children }: TableViewProp
   const clothColour = colours.cloth ?? cloth.colour;
   const cushionColour = colours.cushion ?? shade(clothColour, -CUSHION_DARKEN);
   const cushionEdge = colours.cushionEdge ?? shade(clothColour, -CUSHION_DARKEN - 0.15);
-  const cushions = cushionPaths(geometry, CUSHION_DEPTH_M, transform);
+  const cushions = cushionShapes(geometry, CUSHION_DEPTH_M, transform);
   const pockets = pocketCircles(geometry, transform);
   const markings = markingShapes(markingsFor(table), transform);
   const cssVars = themeCssVars(colours);
+  // The realistic look's gradients, with ids of this drawing's own.
+  const realistic = colours.realistic === true;
+  const prefix = svgIdPrefix(useId());
+  const ids = tableGradientIds(prefix);
+  const ballIds = useMemo(() => ballGradientIds(prefix), [prefix]);
+  const strips = realistic ? railStrips(rails, bed, RAIL_CORNER_RADIUS_M) : [];
+  const sightEdge = shade(colours.rail, -0.5);
 
   return (
     <ViewTransformContext.Provider value={transform}>
@@ -112,6 +135,18 @@ export function TableView({ scene, orientation, style, children }: TableViewProp
           data-caption-band={caption ? caption.band.height : undefined}
           style={cssVars}
         >
+          {realistic ? (
+            <>
+              <TableGradients
+                ids={ids}
+                colours={colours}
+                cloth={clothColour}
+                strips={strips}
+                cushions={cushions}
+              />
+              <BallGradientDefs ids={ballIds} />
+            </>
+          ) : null}
           {colours.sheet ? (
             <rect
               data-sheet=""
@@ -130,12 +165,37 @@ export function TableView({ scene, orientation, style, children }: TableViewProp
             strokeWidth={colours.railOutline ? OUTLINE_WIDTH_M : undefined}
           />
           <rect {...bed} fill={clothColour} />
-          {pockets.map((p) => (
-            <circle key={p.id} cx={p.cx} cy={p.cy} r={p.r} fill={colours.pocket} />
-          ))}
-          {cushions.map((d, i) => (
-            <path key={i} d={d} fill={cushionColour} stroke={cushionEdge} strokeWidth={0.003} />
-          ))}
+          {realistic ? (
+            <RailAndLamp
+              ids={ids}
+              colours={colours}
+              rails={rails}
+              bed={bed}
+              cornerRadius={RAIL_CORNER_RADIUS_M}
+              strips={strips}
+            />
+          ) : null}
+          {pockets.map((p) =>
+            realistic ? (
+              <RealisticPocket key={p.id} pocket={p} ids={ids} />
+            ) : (
+              <circle key={p.id} cx={p.cx} cy={p.cy} r={p.r} fill={colours.pocket} />
+            ),
+          )}
+          {cushions.map((c, i) =>
+            realistic ? (
+              <RealisticCushion
+                key={i}
+                cushion={c}
+                index={i}
+                ids={ids}
+                cloth={clothColour}
+                edge={cushionEdge}
+              />
+            ) : (
+              <path key={i} d={c.d} fill={cushionColour} stroke={cushionEdge} strokeWidth={0.003} />
+            ),
+          )}
           {markings.map((m) => {
             switch (m.kind) {
               case "line":
@@ -174,7 +234,17 @@ export function TableView({ scene, orientation, style, children }: TableViewProp
                   />
                 );
               case "sight":
-                return (
+                return realistic ? (
+                  <RealisticSight
+                    key={m.name}
+                    name={m.name}
+                    cx={m.cx}
+                    cy={m.cy}
+                    game={table.game}
+                    ids={ids}
+                    edge={sightEdge}
+                  />
+                ) : (
                   <circle
                     key={m.name}
                     cx={m.cx}
@@ -188,7 +258,9 @@ export function TableView({ scene, orientation, style, children }: TableViewProp
           {caption && draw.caption !== undefined ? (
             <CaptionBand text={draw.caption} layout={caption} colours={colours} />
           ) : null}
-          {children}
+          <BallGradientContext.Provider value={realistic ? ballIds : undefined}>
+            {children}
+          </BallGradientContext.Provider>
         </svg>
       </DrawStyleContext.Provider>
     </ViewTransformContext.Provider>

@@ -43,7 +43,10 @@ describe("TableView style", () => {
     const markup = render(sceneFor("pool-9@1", "#336699"));
     expect(markup).toContain('fill="#336699"');
     expect(markup).toContain(`fill="${THEMES.table.rail}"`);
-    expect(markup).toContain(`fill="${THEMES.table.pocket}"`);
+    // The table theme now paints pockets with a gradient into black (task 8.2); the flat
+    // pocket colour lives on in the themes that are drawn flat.
+    expect(markup).toMatch(/<circle [^>]*fill="url\(#[^)]*-pocket\)"/);
+    expect(render(scene, { theme: "dark" })).toContain(`fill="${THEMES.dark.pocket}"`);
   });
 
   test("each theme changes the cloth; print is white; the document is untouched", () => {

@@ -25,6 +25,11 @@ function viewBox(markup: string): number[] {
 
 const orientations: Orientation[] = ["landscape", "portrait"];
 
+// The table theme draws pockets with a gradient and sights as shaded inlays (task 8.2), so
+// they are counted by what they are rather than by the flat colours they used to have.
+const POCKETS = /fill="url\(#[^)]*-pocket\)"/g;
+const SIGHTS = /data-sight="/g;
+
 describe.each(TABLE_PRESETS.map((t) => [t.id, t.game] as const))("%s", (id, game) => {
   describe.each(orientations)("%s", (orientation) => {
     const scene = sceneFor(id);
@@ -44,13 +49,14 @@ describe.each(TABLE_PRESETS.map((t) => [t.id, t.game] as const))("%s", (id, game
     });
 
     test("six pockets and six cushions", () => {
-      expect(markup.match(/fill="#0d0d0d"/g)).toHaveLength(6);
+      expect(markup.match(POCKETS)).toHaveLength(6);
       expect(markup.match(/<path /g)?.length ?? 0).toBeGreaterThanOrEqual(6);
     });
 
     test("markings for the game", () => {
-      const sights = markup.match(/fill="#e9dcc3"/g)?.length ?? 0;
-      const arcs = markup.match(/ A /g)?.length ?? 0;
+      const sights = markup.match(SIGHTS)?.length ?? 0;
+      // Arcs among the markings (the rail's rounded corners are arcs too, but filled).
+      const arcs = markup.match(/<path d="[^"]* A [^"]*" fill="none"/g)?.length ?? 0;
       if (game === "pool") expect(sights).toBe(18);
       else expect(sights).toBe(0);
       if (game === "snooker") {
@@ -79,8 +85,8 @@ describe("custom tables", () => {
     if (!r.ok) throw new Error(r.problems.join(" "));
     const markup = render(r.scene, "portrait");
     expect(markup).not.toContain("NaN");
-    expect(markup.match(/fill="#0d0d0d"/g)).toHaveLength(6);
-    expect(markup.match(/fill="#e9dcc3"/g)).toHaveLength(18);
+    expect(markup.match(POCKETS)).toHaveLength(6);
+    expect(markup.match(SIGHTS)).toHaveLength(18);
   });
 });
 

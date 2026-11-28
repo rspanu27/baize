@@ -57,15 +57,32 @@ function jawFrom(point: Vec2, geometry: TableGeometry): Vec2[] {
   return pts;
 }
 
+/** A gradient line in screen space, for a `userSpaceOnUse` gradient. */
+export interface GradientLine {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export interface CushionShape {
+  /** The cushion: its nose line with the two jaws, closed along its back. */
+  d: string;
+  /** The nose line with the jaws, as an open line: where the lamp catches the cushion. */
+  nose: string;
+  /** From the nose (start) straight back to the line `depthM` behind it (end). */
+  shading: GradientLine;
+}
+
 /**
- * SVG path data for the six cushions. Each is the nose line with its two jaws, closed along a
- * line `depthM` behind the nose.
+ * The six cushions. Each is the nose line with its two jaws, closed along a line `depthM`
+ * behind the nose, with the line along which it is shaded from nose to back.
  */
-export function cushionPaths(
+export function cushionShapes(
   geometry: TableGeometry,
   depthM: number,
   transform: ViewTransform,
-): string[] {
+): CushionShape[] {
   const rails = geometry.segments.filter((s) => s.id.startsWith("rail-"));
   return rails.map((rail: CushionSegment) => {
     const jawA = jawFrom(rail.a, geometry).reverse();
@@ -81,8 +98,137 @@ export function cushionPaths(
     const first = chain[0] as Vec2;
     const last = chain[chain.length - 1] as Vec2;
     const all = [...chain, back(last), back(first)];
-    return `M ${all.map((p) => pt(transform, p)).join(" L ")} Z`;
+    const from = transform.toScreen(rail.a);
+    const to = transform.toScreen(back(rail.a));
+    return {
+      d: `M ${all.map((p) => pt(transform, p)).join(" L ")} Z`,
+      nose: `M ${chain.map((p) => pt(transform, p)).join(" L ")}`,
+      shading: { x1: from.x, y1: from.y, x2: to.x, y2: to.y },
+    };
   });
+}
+
+/** SVG path data for the six cushions (see `cushionShapes`). */
+export function cushionPaths(
+  geometry: TableGeometry,
+  depthM: number,
+  transform: ViewTransform,
+): string[] {
+  return cushionShapes(geometry, depthM, transform).map((c) => c.d);
+}
+
+export interface RailStrip {
+  side: "top" | "right" | "bottom" | "left";
+  d: string;
+  /** From the outer edge of the rail (start) to its inner edge (end). */
+  shading: GradientLine;
+}
+
+/**
+ * The wooden rail as four mitred strips between the outer rounded rectangle and the inner
+ * one, so each can be shaded across its width. The mitres run from the middle of each outer
+ * corner's arc to the inner corner, which is on the same 45° line when the rail is equally
+ * wide on every side. Together the strips cover exactly the ring between the two rectangles.
+ */
+export function railStrips(outer: Box, inner: Box, cornerRadius: number): RailStrip[] {
+  const x0 = outer.x;
+  const y0 = outer.y;
+  const x1 = outer.x + outer.width;
+  const y1 = outer.y + outer.height;
+  const ix0 = inner.x;
+  const iy0 = inner.y;
+  const ix1 = inner.x + inner.width;
+  const iy1 = inner.y + inner.height;
+  const r = Math.max(0, Math.min(cornerRadius, outer.width / 2, outer.height / 2));
+  const k = r * (1 - Math.SQRT1_2);
+  const p = (x: number, y: number): string => `${fmt(x)} ${fmt(y)}`;
+  const arc = (x: number, y: number): string => `A ${fmt(r)} ${fmt(r)} 0 0 1 ${p(x, y)}`;
+  const strip = (
+    side: RailStrip["side"],
+    start: [number, number],
+    edgeA: [number, number],
+    edgeB: [number, number],
+    end: [number, number],
+    innerB: [number, number],
+    innerA: [number, number],
+    shading: GradientLine,
+  ): RailStrip => ({
+    side,
+    d:
+      `M ${p(...start)} ${arc(...edgeA)} L ${p(...edgeB)} ${arc(...end)} ` +
+      `L ${p(...innerB)} L ${p(...innerA)} Z`,
+    shading,
+  });
+  return [
+    strip(
+      "top",
+      [x0 + k, y0 + k],
+      [x0 + r, y0],
+      [x1 - r, y0],
+      [x1 - k, y0 + k],
+      [ix1, iy0],
+      [ix0, iy0],
+      {
+        x1: 0,
+        y1: y0,
+        x2: 0,
+        y2: iy0,
+      },
+    ),
+    strip(
+      "right",
+      [x1 - k, y0 + k],
+      [x1, y0 + r],
+      [x1, y1 - r],
+      [x1 - k, y1 - k],
+      [ix1, iy1],
+      [ix1, iy0],
+      {
+        x1: x1,
+        y1: 0,
+        x2: ix1,
+        y2: 0,
+      },
+    ),
+    strip(
+      "bottom",
+      [x1 - k, y1 - k],
+      [x1 - r, y1],
+      [x0 + r, y1],
+      [x0 + k, y1 - k],
+      [ix0, iy1],
+      [ix1, iy1],
+      {
+        x1: 0,
+        y1: y1,
+        x2: 0,
+        y2: iy1,
+      },
+    ),
+    strip(
+      "left",
+      [x0 + k, y1 - k],
+      [x0, y1 - r],
+      [x0, y0 + r],
+      [x0 + k, y0 + k],
+      [ix0, iy0],
+      [ix0, iy1],
+      {
+        x1: x0,
+        y1: 0,
+        x2: ix0,
+        y2: 0,
+      },
+    ),
+  ];
+}
+
+/** A diamond (a square standing on a corner) centred on a point, `half` from centre to tip. */
+export function diamondPath(cx: number, cy: number, half: number): string {
+  return (
+    `M ${fmt(cx)} ${fmt(cy - half)} L ${fmt(cx + half)} ${fmt(cy)} ` +
+    `L ${fmt(cx)} ${fmt(cy + half)} L ${fmt(cx - half)} ${fmt(cy)} Z`
+  );
 }
 
 export interface PocketCircle {

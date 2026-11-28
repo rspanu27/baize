@@ -41,6 +41,16 @@ const COPIED_STYLES = [
   "paint-order",
 ] as const;
 
+/**
+ * A paint value with every `url(...)` turned into a bare fragment, `url(#id)`. Some browsers
+ * give a gradient reference read from the page as an absolute address (the page's own, plus
+ * `#id`), which in a saved file would point at the web page instead of the file's own
+ * gradient.
+ */
+export function localPaint(value: string): string {
+  return value.replace(/url\(\s*(["']?)[^"')#]*(#[^"')]+)\1\s*\)/g, "url($2)");
+}
+
 export interface PixelSize {
   width: number;
   height: number;
@@ -64,7 +74,8 @@ export function exportFileName(tableName: string, date: string, extension: strin
 
 /**
  * A self-contained copy of the table drawing as SVG text: controls removed, styles from the
- * page written onto the elements, a pixel size set, and the physics note added.
+ * page written onto the elements, a pixel size set, and the physics note added. The drawing's
+ * gradients (the realistic look) are in its own `<defs>`, so they travel with the copy.
  */
 export function svgText(svg: SVGSVGElement, longSidePx = PNG_LONG_SIDE_PX, tuned = false): string {
   const copy = svg.cloneNode(true) as SVGSVGElement;
@@ -77,7 +88,7 @@ export function svgText(svg: SVGSVGElement, longSidePx = PNG_LONG_SIDE_PX, tuned
     const style = getComputedStyle(source);
     for (const property of COPIED_STYLES) {
       const value = style.getPropertyValue(property);
-      if (value) (el as SVGElement).style.setProperty(property, value);
+      if (value) (el as SVGElement).style.setProperty(property, localPaint(value));
     }
     el.removeAttribute("class");
     el.removeAttribute("tabindex");

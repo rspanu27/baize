@@ -21,6 +21,12 @@ import { CUE_PATH_COLOUR, DARK_BALL_PATH_COLOUR, MARK_COLOUR } from "./pathArt";
  */
 
 export interface ThemeColours {
+  /**
+   * Draw the table as a real one under a lamp: wood rails, shaded cushions and cloth, sphere
+   * shading and contact shadows on balls. All of it is gradients (no filters), and every
+   * dimension stays the geometry's. Absent: everything is drawn flat.
+   */
+  realistic?: boolean;
   /** Paper or slide behind the whole drawing, rails included. Absent: transparent. */
   sheet?: string;
   /** Cloth. Absent: the document's own colour. */
@@ -74,6 +80,7 @@ export interface ThemeColours {
 }
 
 const TABLE: ThemeColours = {
+  realistic: true,
   rail: RAIL_COLOUR,
   pocket: POCKET_COLOUR,
   marking: MARKING_COLOUR,
