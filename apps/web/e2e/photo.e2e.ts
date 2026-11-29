@@ -250,3 +250,17 @@ test("on a small phone the two closing buttons stay in view while the controls s
     await expect(dialog.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
   }
 });
+
+test("on a laptop at 200% zoom the photo stays beside the controls", async ({ page }) => {
+  await page.setViewportSize({ width: 683, height: 330 });
+  const dialog = await openReview(page);
+  const frame = await dialog.locator(".photo-frame").boundingBox();
+  const controls = await dialog.locator(".photo-controls").boundingBox();
+  if (!frame || !controls) throw new Error("missing part of the review");
+  expect(frame.x + frame.width).toBeLessThanOrEqual(controls.x + 0.5);
+  expect(frame.height).toBeGreaterThan(200);
+  for (const name of ["Use these balls", "Cancel"]) {
+    await dialog.getByRole("button", { name }).scrollIntoViewIfNeeded();
+    await expect(dialog.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+  }
+});

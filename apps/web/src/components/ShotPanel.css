@@ -67,6 +67,20 @@
   border-radius: var(--radius-sm) var(--radius-md) var(--radius-md) var(--radius-sm);
 }
 
+/* A narrow panel (a phone on its side, a zoomed-in laptop): two rows of three, so "-0.01°"
+   still fits on its button. The container is .side-panel-body. */
+@container (max-width: 20rem) {
+  .shot-nudges {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .shot-nudges > button,
+  .shot-nudges > button:first-child,
+  .shot-nudges > button:last-child {
+    border-radius: var(--radius-sm);
+  }
+}
+
 .shot-speeds > button {
   font-size: var(--text-xs);
 }

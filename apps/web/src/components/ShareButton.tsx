@@ -164,7 +164,7 @@ export function ShareButton() {
         }}
       >
         <Share2 {...ICON} />
-        Share
+        <span className="share-label">Share</span>
       </button>
       <ShareStatusAnnouncer status={status} />
       {open ? <SharePopoverView id={id} status={status} url={url} onCopy={copy} /> : null}

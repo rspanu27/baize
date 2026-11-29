@@ -10,7 +10,8 @@
 
 .export-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* Side by side when both fit, one above the other in a narrow panel. */
+  grid-template-columns: repeat(auto-fit, minmax(9.75rem, 1fr));
   gap: var(--space-2);
 }
 

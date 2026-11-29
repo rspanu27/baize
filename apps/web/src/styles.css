@@ -191,7 +191,11 @@ button[aria-pressed="true"]:not(:disabled):hover {
   flex: 1 1 0;
   min-width: 0;
   min-height: calc(var(--control-h) - 6px);
-  padding: 0 var(--space-2);
+  padding: 2px var(--space-2);
+  /* In a narrow panel a long choice wraps onto a second line instead of being cut off. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;

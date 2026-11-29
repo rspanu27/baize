@@ -1,17 +1,23 @@
 /*
  * The shell: the top bar across, the table on the left and the side panel on the right. The
  * page never scrolls: the table stays in view and the panel scrolls on its own.
+ *
+ * Which layout is chosen by the window's shape, not its width alone: a phone on its side or a
+ * laptop at 200% zoom is narrow and short, and stacking there leaves no room for the panel
+ * (docs/DESIGN.md, "Short screens"). The panel gets at least 12rem; on a window too small even
+ * for that the shell scrolls rather than hiding the controls.
  */
 .editor {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 22rem;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) clamp(16rem, 42vw, 22rem);
+  grid-template-rows: auto minmax(12rem, 1fr);
   grid-template-areas:
     "top top"
     "table panel";
   height: 100vh;
   height: 100dvh;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   background: var(--bg);
 }
 
@@ -60,11 +66,12 @@
   }
 }
 
-/* A phone: the table at the full width on top, the tabs and the panel under it. */
-@media (max-width: 800px) {
+/* A phone held upright (or any very narrow window): the table at the full width on top, the
+   tabs and the panel under it. Keep this query in step with SidePanel.css. */
+@media (max-width: 800px) and (orientation: portrait), (max-width: 520px) {
   .editor {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(16rem, 1fr);
     grid-template-areas:
       "top"
       "table"
@@ -84,5 +91,13 @@
   .table-stage .table-view {
     max-height: 45vh;
     max-height: 45dvh;
+  }
+}
+
+/* A short, wide window (a phone on its side, a laptop zoomed in): side by side, tighter. Keep
+   this query in step with TopBar.css and SidePanel.css. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .editor-table {
+    padding: var(--space-2);
   }
 }

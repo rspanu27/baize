@@ -23,8 +23,10 @@ describe("top bar", () => {
     expect(markup).toContain('<div class="top-play"><div data-testid="play">play</div></div>');
     // Share is the one primary button; it opens a popover, closed at first.
     expect(markup.match(/btn-primary/g)).toHaveLength(1);
+    // The label is in its own span so a short screen can hide it visually (TopBar.css); it
+    // stays the button's accessible name.
     expect(markup).toMatch(
-      /<button type="button" class="btn-primary" aria-expanded="false">Share</,
+      /<button type="button" class="btn-primary" aria-expanded="false"><span class="share-label">Share<\/span><\/button>/,
     );
   });
 

@@ -119,3 +119,24 @@
     padding: 0 var(--space-1);
   }
 }
+
+/* A short, wide window, where the transport shares one line of the top bar with the brand,
+   Undo/Redo and Share: it wraps rather than running under Share, and Continue is short. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .play-bar {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+
+  .play-bar .play-main {
+    min-width: 7.5rem;
+  }
+
+  .play-continue-more {
+    display: none;
+  }
+
+  .play-options > :last-child {
+    margin-left: auto;
+  }
+}

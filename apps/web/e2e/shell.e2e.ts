@@ -7,7 +7,7 @@ import { newDoc } from "../src/doc/resolve";
 /**
  * The editor's shell (task 8.3, docs/DESIGN.md section 2): the side panel's tabs with the
  * keyboard, the remembered tab, the problems in every tab, the Share popover, and the layout at
- * the four checked sizes.
+ * the checked sizes, short ones included: a phone on its side and a laptop at 200% zoom.
  */
 
 const TABS = ["Balls", "Shot", "Plan", "Table", "Import", "Export"] as const;
@@ -193,11 +193,86 @@ test.describe("on a phone with a touch screen", () => {
   });
 });
 
+/** Checks one open tab at a short size: the panel has room and nothing sticks out of it. */
+async function shortScreenProblems(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const problems: string[] = [];
+    const body = document.querySelector(".side-panel-body")?.getBoundingClientRect();
+    if (!body || body.height < 150) problems.push(`panel body ${String(body?.height)} px tall`);
+    const panel = document.querySelector(".side-panel")?.getBoundingClientRect();
+    if (!panel) return ["no panel"];
+    const name = (e: Element) => (e.getAttribute("aria-label") ?? e.textContent ?? "").trim();
+    for (const e of document.querySelectorAll(
+      ".tab-strip button, .tab-panel:not([hidden]) :is(button, input, select, textarea)",
+    )) {
+      const r = e.getBoundingClientRect();
+      if (r.width <= 1) continue;
+      if (r.left < panel.left - 0.5 || r.right > panel.right + 0.5) {
+        problems.push(`outside the panel: ${name(e)}`);
+      }
+      // A label cut off inside its button (the tab strip's labels are checked by position).
+      if (e instanceof HTMLButtonElement && e.scrollWidth > e.clientWidth + 1) {
+        problems.push(`cut off: ${name(e)}`);
+      }
+    }
+    // The top bar's controls never overlap one another (playback running under Share).
+    const bar = [...document.querySelectorAll(".top-bar button, .top-bar input")]
+      .map((e) => ({ e, r: e.getBoundingClientRect() }))
+      .filter(({ r }) => r.width > 0);
+    for (const [i, a] of bar.entries()) {
+      for (const b of bar.slice(i + 1)) {
+        if (a.e.contains(b.e) || b.e.contains(a.e)) continue;
+        const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+        const y = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+        if (x > 0.5 && y > 0.5) problems.push(`overlap: ${name(a.e)} / ${name(b.e)}`);
+      }
+    }
+    return problems;
+  });
+}
+
+test.describe("on a phone on its side", () => {
+  test.use({ viewport: { width: 667, height: 375 }, hasTouch: true, isMobile: true });
+
+  test("the panel is beside the table, every tab fits and is a 44 px target", async ({ page }) => {
+    await page.goto("/");
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+    await page.getByRole("tab", { name: "Balls" }).tap();
+    await page.getByRole("button", { name: "9-ball rack" }).tap();
+    await page.getByRole("banner").getByRole("button", { name: "Add a shot" }).tap();
+    for (const name of TABS) {
+      await page.getByRole("tab", { name }).tap();
+      await expect(page.getByRole("tabpanel", { name, exact: true })).toBeVisible();
+      expect(await shortScreenProblems(page), name).toEqual([]);
+    }
+    const small = await page.evaluate(() =>
+      [...document.querySelectorAll(".top-bar button, .tab-strip button")]
+        .map((e) => ({
+          name: e.getAttribute("aria-label") ?? e.textContent,
+          r: e.getBoundingClientRect(),
+        }))
+        .filter(({ r }) => r.width > 0 && (r.height < 43.5 || r.width < 43.5))
+        .map(({ name }) => name),
+    );
+    expect(small).toEqual([]);
+    // Share is an icon here and keeps its name.
+    await expect(page.getByRole("banner").getByRole("button", { name: "Share" })).toBeVisible();
+    // The page itself does not scroll: the table stays in view.
+    await expect(page.locator("svg.table-view")).toBeInViewport({ ratio: 1 });
+  });
+});
+
 for (const [width, height] of [
   [1440, 900],
   [1024, 768],
   [768, 1024],
   [390, 844],
+  // A phone on its side, and a small one.
+  [844, 390],
+  [667, 375],
+  // Laptops at 200% zoom: 1366 by 768 and 1920 by 1080 screens, less the browser's own bars.
+  [683, 330],
+  [960, 470],
 ] as const) {
   test(`at ${String(width)} by ${String(height)} nothing scrolls sideways or overlaps`, async ({
     page,
@@ -239,14 +314,15 @@ for (const [width, height] of [
       expect(table.top).toBeGreaterThanOrEqual(bar.bottom - 0.5);
       expect(panel.top).toBeGreaterThanOrEqual(bar.bottom - 0.5);
       expect(panel.right).toBeLessThanOrEqual(width + 0.5);
-      if (width < 800) {
-        // A phone: the table on top at the full width, the tabs under it.
+      if (width < 800 && height > width) {
+        // A phone held upright: the table on top at the full width, the tabs under it.
         expect(table.right - table.left).toBeGreaterThan(width - 40);
         expect(tabs.top).toBeGreaterThanOrEqual(table.bottom - 0.5);
       } else {
-        // The table beside the panel.
+        // The table beside the panel, even when the window is narrow but short.
         expect(table.right).toBeLessThanOrEqual(panel.left + 0.5);
       }
+      if (height < 600) expect(await shortScreenProblems(page), name).toEqual([]);
     }
   });
 }

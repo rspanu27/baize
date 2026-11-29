@@ -29,7 +29,12 @@ How Baize looks and feels. Tokens live in `apps/web/src/tokens.css`. The table d
   - Each tab has an icon and a visible label.
   - Each tab is a `role="tablist"` with arrow-key movement, and its panel scrolls on its own.
   - The physics note and the licence line sit at the foot of the panel.
-- **Phone (under 800 px):** the table on top at full width and the tabs below it. The tab strip scrolls sideways if needed, and the panel takes the rest of the height.
+- **Phone held upright (under 800 px and portrait, or under 520 px):** the table on top at full width and the tabs below it. The tab strip scrolls sideways if needed, and the panel takes the rest of the height (at least 16rem; on a smaller window the shell scrolls).
+- **Short screens (landscape, 560 px tall or less):** a phone on its side or a laptop at 200% zoom. The layout is picked by the window's shape, not its width: stacking a narrow, short window leaves no height for the panel. So the table stays beside the panel, and:
+  - The top bar is one line: the mark without the wordmark, Undo/Redo, the playback controls (they wrap inside their cell only when they must, with "Continue" short), and Share as an icon. The wordmark and Share's label stay as accessible names.
+  - The tabs are lower and share the panel's width, so none is cut off.
+  - The table area and the panel have tighter padding.
+- **Panel width:** `clamp(16rem, 42vw, 22rem)`, beside the table and in the photo/video dialog. Panels lay themselves out by the panel's own width (`.side-panel-body` is a size container). In a narrow panel the aim nudges go to two rows, the export buttons stack, and segmented choices wrap instead of being cut off.
 
 ## 3. Components
 

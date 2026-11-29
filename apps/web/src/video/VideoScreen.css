@@ -183,7 +183,7 @@
   flex: 1 0 100%;
 }
 
-@media (max-width: 800px) {
+@media (max-width: 800px) and (orientation: portrait), (max-width: 520px) {
   .clip-transport button {
     min-width: 4rem;
   }
