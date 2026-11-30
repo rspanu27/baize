@@ -158,7 +158,7 @@ describe("PhotoReviewView", () => {
 });
 
 describe("PhotoImportView", () => {
-  test("a button, a hidden camera-or-file input and the guidance", () => {
+  test("a button, a hidden input for a new or saved photo, and the guidance", () => {
     const markup = renderToStaticMarkup(
       <PhotoImportView
         disabled={false}
@@ -169,9 +169,9 @@ describe("PhotoImportView", () => {
       />,
     );
     expect(markup).toContain(">Import from photo</button>");
-    expect(markup).toMatch(
-      /<input[^>]*type="file"[^>]*accept="image\/\*"[^>]*capture="environment"/,
-    );
+    expect(markup).toMatch(/<input[^>]*type="file"[^>]*accept="image\/\*"/);
+    // No `capture`: on a phone it allows the camera only, never a photo from the gallery.
+    expect(markup).not.toContain("capture");
     expect(markup).toContain(PHOTO_GUIDANCE);
     expect(PHOTO_GUIDANCE).toContain("The photo stays on this device.");
   });

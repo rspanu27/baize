@@ -56,7 +56,8 @@ export function PhotoImportView(props: PhotoImportViewProps) {
         ref={inputRef}
         type="file"
         accept="image/*"
-        capture="environment"
+        // No `capture`: it makes a phone open the camera only. Without it the phone's own
+        // chooser offers the camera, the photo library and files.
         hidden
         aria-label="Photo of the table"
         tabIndex={-1}
