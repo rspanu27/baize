@@ -1,5 +1,6 @@
 // Writes the synthetic scenes (scenes.ts) as JSON for render.py.
-// Usage: node scripts/synth/export.mjs <out.json>
+// Usage: node scripts/synth/export.mjs <out.json> [--random <count> --seed <seed>]
+// Without --random it writes the hand-picked examples.
 // scenes.ts imports the workspace packages and the editor's drawing helpers, so it is loaded
 // through the editor's Vite setup, which resolves them.
 import { writeFileSync } from "node:fs";
@@ -32,8 +33,13 @@ const server = await createServer({
   },
 });
 try {
-  const { buildScenes } = await server.ssrLoadModule(resolve(here, "scenes.ts"));
-  const scenes = buildScenes();
+  const { buildScenes, randomPlans } = await server.ssrLoadModule(resolve(here, "scenes.ts"));
+  const arg = (name) => {
+    const i = process.argv.indexOf(name);
+    return i > 0 ? Number(process.argv[i + 1]) : undefined;
+  };
+  const count = arg("--random");
+  const scenes = count ? buildScenes(randomPlans(count, arg("--seed") ?? 1)) : buildScenes();
   writeFileSync(out, JSON.stringify(scenes, null, 1));
   console.log(`${scenes.length} scenes -> ${out}`);
 } finally {

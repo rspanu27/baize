@@ -19,6 +19,7 @@ import math
 import os
 import random
 import sys
+import time
 
 import bmesh
 import bpy
@@ -1114,12 +1115,50 @@ def main():
     samples = int(argv[argv.index("--samples") + 1]) if "--samples" in argv else 96
     only = argv[argv.index("--only") + 1] if "--only" in argv else None
     assets = os.path.abspath(argv[argv.index("--assets") + 1]) if "--assets" in argv else None
+    # --batch: a training run. Skips scenes already rendered (so a stopped run resumes),
+    # carries on past a scene that fails, writes YOLO labels and no checking pictures.
+    batch = "--batch" in argv
     os.makedirs(out_dir, exist_ok=True)
     with open(scenes_path, encoding="utf-8") as f:
         scenes = json.load(f)
+    started = time.time()
+    done = 0
     for spec in scenes:
         if only and spec["id"] != only:
             continue
+        if batch and all(os.path.exists(os.path.join(out_dir, spec["id"] + ext)) for ext in (".jpg", ".json", ".txt")):
+            continue
+        try:
+            render_one(spec, out_dir, samples, assets, batch)
+        except Exception as e:  # noqa: BLE001 - one bad scene must not stop a night's run
+            print(f"FAILED {spec['id']}: {e!r}", flush=True)
+            if not batch:
+                raise
+            continue
+        done += 1
+        if batch:
+            each = (time.time() - started) / done
+            print(f"progress {done} rendered, {each:.1f} s each", flush=True)
+
+
+def yolo_lines(info, min_visible=0.3, min_px=4.0):
+    """One line per ball that can be seen well enough: class 0 ("ball"), centre and size of
+    its visible box, as fractions of the picture."""
+    W, H = info["width"], info["height"]
+    lines = []
+    for b in info["balls"]:
+        vb = b.get("visibleBox")
+        if not vb or b["visible"] < min_visible:
+            continue
+        x0, y0, x1, y1 = vb
+        if x1 - x0 < min_px or y1 - y0 < min_px:
+            continue
+        lines.append(f"0 {(x0 + x1) / 2 / W:.6f} {(y0 + y1) / 2 / H:.6f} {(x1 - x0) / W:.6f} {(y1 - y0) / H:.6f}")
+    return lines
+
+
+def render_one(spec, out_dir, samples, assets, batch):
+    if True:
         rnd = random.Random(spec["room"]["seed"])
         reset()
         device = setup_render(spec, samples)
@@ -1141,8 +1180,11 @@ def main():
             info["assets"] = used
         with open(os.path.join(out_dir, spec["id"] + ".json"), "w", encoding="utf-8") as f:
             json.dump(info, f, indent=1)
-        draw_boxes(jpg, info, os.path.join(out_dir, spec["id"] + "-boxes.png"))
-        print(f"rendered {spec['id']} on {device}: {len(info['balls'])} balls labelled")
+        with open(os.path.join(out_dir, spec["id"] + ".txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(yolo_lines(info)) + "\n")
+        if not batch:
+            draw_boxes(jpg, info, os.path.join(out_dir, spec["id"] + "-boxes.png"))
+        print(f"rendered {spec['id']} on {device}: {len(info['balls'])} balls labelled", flush=True)
 
 
 main()

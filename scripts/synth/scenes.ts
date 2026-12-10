@@ -20,11 +20,13 @@ import {
   getBallSet,
   getTablePreset,
   markingsFor,
+  rackFits,
   rackLayout,
+  racksFor,
   sanitizeLayout,
   spotsFor,
 } from "@baize/tables";
-import type { BallKind, BallSetSpec, Layout, LayoutBall, RackKind, TableSpec } from "@baize/tables";
+import type { BallKind, BallSetSpec, Layout, LayoutBall, TableSpec } from "@baize/tables";
 import { RAIL_WOOD_M } from "../../apps/web/src/view/constants";
 import { cushionShapes } from "../../apps/web/src/view/tableArt";
 import type { ViewTransform } from "../../apps/web/src/view/transform";
@@ -275,14 +277,16 @@ type LayoutPlan = "mid-game" | "rack" | "snooker-frame";
 
 function layoutFor(r: Rand, table: TableSpec, ballSet: BallSetSpec, plan: LayoutPlan): Layout {
   if (plan === "rack") {
-    const rack: RackKind =
-      table.game === "snooker"
-        ? "snooker-15"
-        : table.game === "blackball"
-          ? "blackball"
-          : pick(r, ["pool-8ball", "pool-9ball"] as const);
-    const racked = rackLayout(table, ballSet, rack);
-    return racked;
+    // A rack that fits this table (a 15-red pack does not fit every small snooker table).
+    const racks = racksFor(table.game).filter((k) => rackFits(table, ballSet, k));
+    if (racks.length > 0) {
+      const racked = rackLayout(table, ballSet, pick(r, racks));
+      // Racked balls with the cue ball somewhere behind the head string or in the D.
+      const cue = scatter(r, table, ballSet, ["cue"]).balls.filter(
+        (b) => b.y < table.playingArea.lengthM * 0.3,
+      );
+      return { balls: [...racked.balls.filter((b) => b.kind !== "cue"), ...cue] };
+    }
   }
   if (plan === "snooker-frame") {
     // Colours on their spots (a few off), the reds a broken pack near the pink and black plus
@@ -574,6 +578,118 @@ export const EXAMPLE_PLANS: Plan[] = [
     seed: 606,
   },
 ];
+
+const weighted = <T>(r: Rand, items: readonly (readonly [T, number])[]): T => {
+  const total = items.reduce((s, [, w]) => s + w, 0);
+  let x = r() * total;
+  for (const [item, w] of items) {
+    x -= w;
+    if (x < 0) return item;
+  }
+  return (items[items.length - 1] as readonly [T, number])[0];
+};
+
+/** Teal and turquoise cloths, common on UK pub tables and not among Baize's presets. */
+const PUB_CLOTHS = ["#17aebf", "#19b3c4", "#0f8fa3"];
+
+/**
+ * `count` random plans for a training set, drawn from `seed`: every table preset, weighted
+ * towards the tables people photograph most (pub and bar tables), with the room, light,
+ * stance and phone orientation that go with each.
+ */
+export function randomPlans(count: number, seed: number): Plan[] {
+  const r = rng(seed);
+  const plans: Plan[] = [];
+  for (let i = 0; i < count; i++) {
+    const presetId = weighted(r, [
+      ["blackball-7@1", 20],
+      ["blackball-6@1", 5],
+      ["pool-7@1", 14],
+      ["pool-7-valley@1", 5],
+      ["pool-8@1", 9],
+      ["pool-8-pro@1", 4],
+      ["pool-9@1", 14],
+      ["chinese8-9@1", 4],
+      ["snooker-12@1", 12],
+      ["snooker-10@1", 7],
+      ["snooker-6@1", 6],
+    ] as const);
+    const game = presetId.startsWith("snooker")
+      ? "snooker"
+      : presetId.startsWith("blackball")
+        ? "blackball"
+        : "pool";
+    const pub =
+      game === "blackball" ? r() < 0.7 : presetId.startsWith("pool-7") ? r() < 0.4 : false;
+    const cloth =
+      game === "snooker"
+        ? weighted(r, [
+            ["green", 9],
+            ["blue", 1],
+          ] as const)
+        : pub && r() < 0.5
+          ? pick(r, PUB_CLOTHS)
+          : pick(r, [
+              "green",
+              "blue",
+              "tournament-blue",
+              "red",
+              "grey",
+              "black",
+              "purple",
+            ] as const);
+    const lighting: Lighting =
+      game === "snooker"
+        ? weighted(r, [
+            ["canopy", 5],
+            ["hall", 2],
+            ["home", 3],
+          ] as const)
+        : pub
+          ? weighted(r, [
+              ["bar", 4],
+              ["bright", 5],
+              ["home", 1],
+            ] as const)
+          : weighted(r, [
+              ["hall", 4],
+              ["bar", 3],
+              ["bright", 2],
+              ["home", 3],
+            ] as const);
+    const layout: LayoutPlan =
+      game === "snooker"
+        ? r() < 0.8
+          ? "snooker-frame"
+          : "rack"
+        : r() < 0.82
+          ? "mid-game"
+          : "rack";
+    plans.push({
+      id: `s${String(seed)}-${String(i).padStart(5, "0")}`,
+      about: `${presetId}, ${lighting}`,
+      presetId,
+      cloth,
+      layout,
+      lighting,
+      stand: weighted(r, [
+        ["end", 5],
+        ["corner", 3],
+        ["side", 2],
+      ] as const),
+      pose: weighted(r, [
+        ["standing", 75],
+        ["crouching", 15],
+        ["sitting", 10],
+      ] as const),
+      portrait: r() < 0.55,
+      pub,
+      ballStyle: pub && game === "blackball" && r() < 0.5 ? "spots-stripes" : "standard",
+      seed: Math.floor(r() * 2 ** 31),
+    });
+  }
+  return plans;
+}
 
 export function buildScenes(plans: Plan[] = EXAMPLE_PLANS): Scene[] {
   return plans.map(sceneFor);
