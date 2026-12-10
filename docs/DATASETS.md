@@ -239,3 +239,46 @@ models are under Roboflow's own licence), D-FINE (Apache-2.0),
 MultimediaTechLab YOLO (MIT), LibreYOLO (MIT). ONNX Runtime Web, which would run the model
 in the page, is MIT.
 
+## Synthetic photos (2026-12-10)
+
+The public sets are mostly broadcast and overhead pictures, which is not what the import
+receives. So the detector's training pictures are rendered: `scripts/synth/` builds scenes
+from Baize's own table, ball-set and rack data (`scenes.ts`, run with `export.mjs`) and
+renders them with Blender's path tracer (`render.py`, Blender 4.3) as a phone would take
+them. Because every scene comes from Baize's data, the label of every ball (kind, table
+position, box in the picture, share visible) and the table's corners in the picture are
+exact.
+
+What each picture varies:
+
+- **Camera:** a phone's main lens (24 to 28 mm equivalent), upright or sideways; standing,
+  sitting or crouching at the end, side or corner of the table, never higher than 1.70 m;
+  a slight roll, phone-like depth of field.
+- **Table and balls:** every preset; cloth colours; wooden or pub-table (grey rail, black
+  cabinet) finishes; Baize's ball colours with stripes and printed numbers, or the UK
+  "spots and stripes" set; red-spot cue balls; mid-game layouts, racks and snooker frames.
+- **Wear:** chalk smudges, a chalk cube on the rail, worn cloth, a cue lying on the table.
+- **Room:** a 360-degree photograph of a real venue as background and light, projected onto
+  the floor at the right height (or a textured floor), with chairs, stools and tables, other
+  pool tables, and people standing round the table, some holding cues; lamps over the table,
+  a snooker canopy, or bright ceiling light.
+- **Phone processing:** tone mapping that clips or rolls off highlights, glare, sensor
+  noise, the phone's smoothing and sharpening, hand shake, vignetting, JPEG quality.
+
+The assets are kept with the photos, outside the repository (`baize-data/synth/assets`),
+with a record of where each came from (`polyhaven-record.json`, `mint-record.json`). All are
+CC0 (public domain), so the pictures and a model trained on them carry no conditions:
+
+| Assets | Source | Licence |
+|---|---|---|
+| 18 venue photographs (HDRI, 2k): billiard hall, bars, saloon, cafes, restaurants, halls, games room, lounges, garage | [Poly Haven](https://polyhaven.com/hdris) | CC0 |
+| 8 floor textures (1k): carpet, laminate, wood, parquet, tiles, linoleum, rubber | [Poly Haven](https://polyhaven.com/textures) | CC0 |
+| 7 furniture models: bar chair, chairs, stool, table, dartboard, hanging lamp | [Poly Haven](https://polyhaven.com/models) | CC0 |
+| 39 people (35 used; hikers, a runner and a basketball player left out) | [Mint, "everyday people"](https://mint.gg/free-3d-models/collection/everyday-people) | CC0 |
+
+A picture takes about 25 seconds on the project's GPU at 1008 by 756.
+
+Not yet like a real photo: the people stand still and never lean over the table, the
+venue photographs are soft where they are projected close to the camera, and there are no
+players' hands or cues in the foreground. The project's own photos remain the test.
+
