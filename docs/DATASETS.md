@@ -184,3 +184,58 @@ blackball black were not in the set.
   public set has: ordinary rooms, low phone angles, snooker and blackball tables from the
   player's side, coloured light, corners out of frame.
 - Task 5.12 (training) has material for naming numbered pool balls and snooker colours.
+
+## Second survey, for training the detector (2026-12-10)
+
+Made at the start of task 5.12, to find training data beyond the first survey. Every set
+below was opened and a sample of twelve pictures looked at. Nothing has been downloaded.
+
+| Set | Pictures | Labels | Licence shown | What the pictures are | Use here |
+|---|---|---|---|---|---|
+| [Billiard Pool](https://universe.roboflow.com/billiard-ball-data-set/billiard-pool) | 746 | 1 to 9, white ball, pool table, rack | CC BY 4.0 | Streams from a pool hall (grey and blue tables seen from the end at about head height, players in view) and some broadcast frames | **Training.** The closest to a player's view of any public set |
+| [Pool Ball Detection V3](https://universe.roboflow.com/billiard-acbcc/pool-ball-detection-v3-sguyh) | 995 | 0 (cue) to 15 | CC BY 4.0 | Frames from a few videos with a fixed camera above the table; blue and grey cloths | Training the naming of numbered balls; top-down only |
+| [billiards ball detection](https://universe.roboflow.com/billiards-dj5yt/billiards-ball-detection) | 302 | "objects" (every ball) and "stick" | CC BY 4.0 | UK blackball broadcasts (Ultimate Pool): reds and yellows on grey and other cloths, angled views | **Training finding balls on blackball tables**, which no other set has; no naming |
+| [Billiards (object-detection-dq8xz)](https://universe.roboflow.com/object-detection-dq8xz/billiards-hfrjd) | 45 | Ball, Hole | CC BY 4.0 | **Phone photos of one home table, taken standing at it** | Training, and a small test of the real case |
+| [Snooker Ball Finetuning](https://universe.roboflow.com/snooker-acvs8/snooker-ball-finetuning-emuw4) | 529 | Snooker colours | CC BY 4.0 | Television, the end camera | Naming snooker colours |
+| [snooker ball detector](https://universe.roboflow.com/snooker-ball-detection/snooker-ball-detector-gzeiw) | 348 | Snooker colours | CC BY 4.0 | Stream of an amateur event, one fixed camera at the end of one table | Naming snooker colours; one view |
+| [Snooker (test-2rbgh)](https://universe.roboflow.com/test-2rbgh/snooker-4acib-huzce) | 544 | Colours and pockets | Public Domain | Fixed camera straight above one snooker table | Naming snooker colours; top-down only |
+| [Snooker balls (snooker-yuabl)](https://universe.roboflow.com/snooker-yuabl/snooker-balls-hfcp3) | 50 | Snooker colours | CC BY 4.0 | Television | Little: small |
+| [Billiard Balls (PSEBilliard)](https://universe.roboflow.com/psebilliard/billiard-balls-4zdm3) | 1,492 | Pool balls | CC BY 4.0 | One fixed camera above one table with a projected white bed | Little: one table, unusual cloth |
+| [pool ball detector (edual almal)](https://universe.roboflow.com/edual-almal-zuynd/pool-ball-detector) | 100 | Pool balls | CC BY 4.0 | Camera above one dark-green table | Little: one table |
+| [pool-balls (Pool Ball)](https://universe.roboflow.com/pool-ball/pool-balls-n3yoz) | 93 | Pool balls | CC BY 4.0 | One fixed camera high in the corner of one room | Little: one view |
+| [Pool Balls Detection (Mark)](https://universe.roboflow.com/mark-dj0yk/pool-balls-detection-srlqi) | 131 | 0 to 15 | CC BY 4.0 | Camera above one table | Little; a copy is on Hugging Face as `nhantu2107/pool-detection` (262 pictures after augmentation; its card says MIT, its Roboflow readme CC BY 4.0) |
+| [billiardballdetection (taiqiubaoyolo)](https://universe.roboflow.com/taiqiubaoyolo/billiardballdetection) | 0 | | CC BY 4.0 | Empty | None |
+| [Billiard-dataset](https://github.com/FJ-Rodriguez-Lozano/Billiard-dataset) ([paper](https://doi.org/10.1007/s10489-023-04542-3)) | 300 recordings, 190 GB | Hand-marked paths for 53 of them | CC BY-SA 4.0 | Blackball, carom and snooker shots filmed from above a laboratory table | Not for the photo detector. Possibly for testing the video tracker (Phase 7); ShareAlike |
+
+Also listed and not opened: several small snooker sets by one author (`any-doggo`:
+snookerv2, snooker2, SnookerBallv3), `kpdproject/snooker_balls1` (28 classes),
+`letsthriveio/snooker-ball-detection`, `hongzhibin-vtzcc/snooker`,
+`snooker-detection/ball8`, `project-oyrx2/billiards`.
+
+### What this means for training
+
+- Still no public set of phone photos of whole tables, apart from the 45 pictures of one
+  home table. The project's own photos remain the real test (task 5.10).
+- **pix2pockets must stay out of training.** It is the set the import is measured on; a
+  model trained on it would be measured on what it has seen. The same holds for Pool
+  Doublecam (the same tables).
+- The sets label balls differently (every number, groups, colours, or just "ball"). The
+  one label they all share is "a ball is here", which is also what the import most needs:
+  most of its remaining faults are balls missed and balls invented, while naming by colour
+  already reaches about 90 %.
+- The same cautions as in the first survey: most pictures are frames from broadcasts or
+  streams whose footage the set's publisher probably does not own. Use them to train only,
+  never copy them into the repository or the site, and name every set in the model's
+  training record (CC BY 4.0 asks for attribution in any case).
+- Roboflow needs a free account to download a set.
+
+### Training code: licences
+
+The best-known detector code, Ultralytics YOLO, is AGPL-3.0, and Ultralytics states that
+models trained with it fall under the same licence. That does not fit an MIT project whose
+model ships in the page. Code bases with permissive licences (checked 2026-12-10):
+YOLOX (Apache-2.0), RF-DETR (Apache-2.0 for Nano to Large; its smallest and largest
+models are under Roboflow's own licence), D-FINE (Apache-2.0),
+MultimediaTechLab YOLO (MIT), LibreYOLO (MIT). ONNX Runtime Web, which would run the model
+in the page, is MIT.
+
