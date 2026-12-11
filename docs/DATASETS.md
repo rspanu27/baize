@@ -282,3 +282,35 @@ Not yet like a real photo: the people stand still and never lean over the table,
 venue photographs are soft where they are projected close to the camera, and there are no
 players' hands or cues in the foreground. The project's own photos remain the test.
 
+
+## First trained detector (2026-12-11)
+
+YOLOX-Nano, one class ("ball"), 640 input, trained on the CPU for 40 epochs (5.8 hours) on the
+2,000 rendered pictures of `train-v1` (`scripts/synth/train_yolox.py`). Exported to ONNX (3.9 MB;
+largest difference from PyTorch 0.002). Model and run outside the repository, in
+`baize-data/synth/runs/nano-v1`.
+
+| Measured on                                                                   | Balls found | False balls per picture |
+| ----------------------------------------------------------------------------- | ----------- | ----------------------- |
+| Held-out rendered pictures (100), score ≥ 0.25                                | 92.6 %      | (precision 93.1 %)      |
+| pix2pockets, 247 real pictures, whole picture, score ≥ 0.4                    | 80.5 %      | 2.04                    |
+| the same, only detections inside the table (hull of the labelled sights)      | 78.7 %      | 0.66                    |
+| the same, picture cropped to the table first, detections inside the table     | 85.3 %      | 0.68                    |
+| for comparison: the current hand-written finder, nothing given (2026-11-15)   | 92.6 %      | 0.37                    |
+
+A ball counts as found when a detection's centre is inside its labelled box; the hand-written
+finder's figure is matched in table coordinates, so the rows are close but not identical tests.
+
+What the pictures show:
+
+- Most false balls on whole pictures are off the table: logos, the shot clock, rails, pockets.
+  The app finds the table first, so these would be dropped. Some "false" balls inside the table
+  are real balls the labels leave out (balls in the jaws, a cue ball).
+- Missed balls are small: median 31 px wide in a 3,360 px picture, about 6 px at 640. Cropping
+  to the table first finds 5 to 7 points more. Dark balls on blue cloth are missed most.
+- pix2pockets is overhead broadcast footage. Every training picture is a phone photo from
+  standing height or lower, so this is a test away from the intended use. There is still no
+  set of real phone photos to measure on.
+
+Verdict: on these pictures the model is below the hand-written finder (85 % against 93 %), so it
+does not replace it yet.
