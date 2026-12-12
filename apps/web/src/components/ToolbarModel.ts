@@ -39,9 +39,9 @@ export interface RackEntry {
   reason?: string;
 }
 
-/** One entry per rack of the table's game. */
+/** One entry per rack of the table's game that can be made with balls of this style. */
 export function rackEntries(scene: Scene): RackEntry[] {
-  return racksFor(scene.table.game).map((rack) => {
+  return racksFor(scene.table.game, scene.ballSet.style).map((rack) => {
     const fits = rackFits(scene.table, scene.ballSet, rack);
     return {
       rack,

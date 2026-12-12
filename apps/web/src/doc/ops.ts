@@ -1,5 +1,5 @@
-import { sanitizeLayout } from "@baize/tables";
-import type { BallKind, ClothSpec, Layout } from "@baize/tables";
+import { getBallSet, restyleBalls, sanitizeLayout } from "@baize/tables";
+import type { BallKind, BallStyle, ClothSpec, Layout } from "@baize/tables";
 import { resolveDoc } from "./resolve";
 import type {
   Annotation,
@@ -259,7 +259,9 @@ export function continueFromShot(doc: DiagramDoc, finals: readonly ShotFinal[]):
 
 /**
  * Changes the table. Ball positions are scaled with the playing area, so a layout keeps its
- * shape on a table of another size; balls that do not exist in the new ball set are dropped.
+ * shape on a table of another size. Between pool-type ball sets of different styles the balls
+ * are converted (reds to solids and so on, see `restyleBalls`); balls that do not exist in the
+ * new ball set are dropped.
  */
 export function setTable(doc: DiagramDoc, table: DocTable, ballSet?: DocBallSet): DiagramDoc {
   const before = resolveDoc(doc);
@@ -269,7 +271,13 @@ export function setTable(doc: DiagramDoc, table: DocTable, ballSet?: DocBallSet)
   if (!before.ok) return settle(candidate);
   const from = before.scene.table.playingArea;
   const to = after.scene.table.playingArea;
-  const balls = doc.balls.map((b) => ({
+  const fromStyle = before.scene.ballSet.style;
+  const toStyle = after.scene.ballSet.style;
+  const kept =
+    fromStyle !== undefined && toStyle !== undefined && fromStyle !== toStyle
+      ? restyleBalls(doc.balls, toStyle)
+      : doc.balls;
+  const balls = kept.map((b) => ({
     ...b,
     x: (b.x * to.widthM) / from.widthM,
     y: (b.y * to.lengthM) / from.lengthM,
@@ -285,6 +293,25 @@ export function setTable(doc: DiagramDoc, table: DocTable, ballSet?: DocBallSet)
 export function setBallSet(doc: DiagramDoc, ballSet: DocBallSet): DiagramDoc {
   const candidate = { ...doc, ballSet };
   return resolveDoc(candidate).ok ? settle(candidate) : doc;
+}
+
+/**
+ * Plays the table with another style of balls: reds and yellows or spots and stripes. The balls
+ * on the table become their counterparts in the new style, in place (solids and reds, stripes and
+ * yellows, the 8 and the black; see `restyleBalls`), so the layout, the shot and the history step
+ * stay one. The style is stored only when it is not the ball set's own. Snooker sets have no
+ * style: the document is returned unchanged.
+ */
+export function setBallStyle(doc: DiagramDoc, style: BallStyle): DiagramDoc {
+  const resolved = resolveDoc(doc);
+  if (!resolved.ok) return doc;
+  const current = resolved.scene.ballSet.style;
+  if (current === undefined || current === style) return doc;
+  const { style: _old, ...rest } = doc.ballSet;
+  void _old;
+  const ballSet: DocBallSet =
+    getBallSet(doc.ballSet.preset)?.style === style ? rest : { ...rest, style };
+  return settle({ ...doc, ballSet, balls: restyleBalls(doc.balls, style) });
 }
 
 export function setCloth(doc: DiagramDoc, cloth: ClothSpec): DiagramDoc {

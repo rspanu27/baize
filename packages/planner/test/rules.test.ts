@@ -1,6 +1,13 @@
 import { prepareTable, sampleAt, simulate } from "@baize/physics";
 import type { PocketId, SimEvent, SimResult } from "@baize/physics";
-import { ballSizeOf, getBallSet, getTablePreset, makeCloth, spotsFor } from "@baize/tables";
+import {
+  ballSizeOf,
+  getBallSet,
+  getTablePreset,
+  makeCloth,
+  spotsFor,
+  withBallStyle,
+} from "@baize/tables";
 import type { BallKind, BallSetSpec, TableSpec } from "@baize/tables";
 import { describe, expect, test } from "vitest";
 import { afterShot, ballsOn, defaultGameState, judgeShot, potValue } from "../src/index";
@@ -201,6 +208,14 @@ describe("defaultGameState", () => {
     expect(defaultGameState(blackballSet, [])).toEqual(REDS_GROUP);
     expect(defaultGameState(poolSet, poolBalls("1", "5", "9"))).toEqual(NINE);
     expect(defaultGameState(poolSet, poolBalls("1", "5", "10"))).toEqual(SOLIDS);
+  });
+
+  test("the ball style decides, not the table: either style on either table", () => {
+    const numberedBlackball = withBallStyle(blackballSet, "spots-stripes");
+    const redsYellowsPool = withBallStyle(poolSet, "reds-yellows");
+    expect(defaultGameState(numberedBlackball, poolBalls("1", "5", "10"))).toEqual(SOLIDS);
+    expect(defaultGameState(numberedBlackball, poolBalls("1", "5", "9"))).toEqual(NINE);
+    expect(defaultGameState(redsYellowsPool, [])).toEqual(REDS_GROUP);
   });
 });
 

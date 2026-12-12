@@ -116,7 +116,7 @@ test("custom table, diagram, play, share, reopen identical", async ({ page, brow
   // Share, and open the link in a fresh browser context.
   // Share makes the link, copies it and shows it in its popover.
   await page.getByRole("button", { name: "Share" }).click();
-  await expect.poll(() => page.url()).toContain("#v2.");
+  await expect.poll(() => page.url()).toContain("#v3.");
   await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
   const original = await snapshot(page);
 
@@ -128,6 +128,128 @@ test("custom table, diagram, play, share, reopen identical", async ({ page, brow
   await expect(reopened.locator("[data-measure]")).toHaveCount(1);
   expect(await snapshot(reopened)).toEqual(original);
   await context.close();
+
+  expect(errors).toEqual([]);
+});
+
+/** How many balls of each kind are on the table. */
+async function kindCounts(page: Page): Promise<Record<string, number>> {
+  return page.evaluate(() => {
+    const out: Record<string, number> = {};
+    for (const b of document.querySelectorAll("svg.table-view [data-ball-id]")) {
+      const k = b.getAttribute("data-kind") ?? "";
+      out[k] = (out[k] ?? 0) + 1;
+    }
+    return out;
+  });
+}
+
+const NUMBERED = Object.fromEntries([
+  ["cue", 1],
+  ...Array.from({ length: 15 }, (_, i) => [String(i + 1), 1]),
+]) as Record<string, number>;
+
+test("ball style: either style on any pool table, one undo step, kept in links", async ({
+  page,
+  browser,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const style = (p: Page) => p.getByRole("group", { name: "Ball style" });
+
+  // A UK table starts with reds and yellows.
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Table" }).click();
+  await page.getByRole("combobox", { name: "Table", exact: true }).selectOption("blackball-7@1");
+  await expect(style(page).getByRole("button", { name: "Reds and yellows" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("tab", { name: "Balls" }).click();
+  await page.getByRole("button", { name: "Blackball rack" }).click();
+  await expect(page.locator("svg.table-view [data-ball-id]")).toHaveCount(16);
+  expect(await kindCounts(page)).toEqual({ cue: 1, red: 7, yellow: 7, black: 1 });
+  const places = await page
+    .locator("svg.table-view [data-ball-id]")
+    .evaluateAll((bs) => bs.map((b) => b.getAttribute("transform")));
+
+  // Spots and stripes: the same rack, numbered, in the same places.
+  await page.getByRole("tab", { name: "Table" }).click();
+  await style(page).getByRole("button", { name: "Spots and stripes" }).click();
+  await expect(style(page).getByRole("button", { name: "Spots and stripes" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByText("This table usually has reds and yellows.")).toBeVisible();
+  await expect.poll(() => kindCounts(page)).toEqual(NUMBERED);
+  expect(
+    await page
+      .locator("svg.table-view [data-ball-id]")
+      .evaluateAll((bs) => bs.map((b) => b.getAttribute("transform"))),
+  ).toEqual(places);
+
+  // One undo step back to reds and yellows, and redo again.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => kindCounts(page)).toEqual({ cue: 1, red: 7, yellow: 7, black: 1 });
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect.poll(() => kindCounts(page)).toEqual(NUMBERED);
+
+  // The link keeps the choice.
+  await page.getByRole("button", { name: "Share" }).click();
+  await expect.poll(() => page.url()).toContain("#v3.");
+  const context = await browser.newContext();
+  const reopened = await context.newPage();
+  reopened.on("pageerror", (e) => errors.push(e.message));
+  await reopened.goto(page.url());
+  await expect(reopened.locator("svg.table-view [data-ball-id]")).toHaveCount(16);
+  expect(await kindCounts(reopened)).toEqual(NUMBERED);
+  await reopened.getByRole("tab", { name: "Table" }).click();
+  await expect(style(reopened).getByRole("button", { name: "Spots and stripes" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // A link made before ball styles existed opens as it always did.
+  const v2 = {
+    t: "blackball-7@1",
+    s: "blackball-51@1",
+    k: { c: "#1f6b3a", k: "medium" },
+    b: [
+      ["b1", "cue", 45720, 40000],
+      ["b2", "red", 40000, 120000],
+      ["b3", "yellow", 55000, 125000],
+    ],
+  };
+  const v2Link = `v2.u.${Buffer.from(JSON.stringify(v2)).toString("base64url")}`;
+  await reopened.goto(`/#${v2Link}`);
+  await reopened.reload();
+  await expect(reopened.locator("svg.table-view [data-ball-id]")).toHaveCount(3);
+  expect(await kindCounts(reopened)).toEqual({ cue: 1, red: 1, yellow: 1 });
+  await reopened.getByRole("tab", { name: "Table" }).click();
+  await expect(style(reopened).getByRole("button", { name: "Reds and yellows" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await context.close();
+
+  // A 9 ft pool table starts with spots and stripes and can take reds and yellows; the racks
+  // follow, and the exported picture has the reds.
+  await page.getByRole("combobox", { name: "Table", exact: true }).selectOption("pool-9@1");
+  await expect(style(page).getByRole("button", { name: "Spots and stripes" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await style(page).getByRole("button", { name: "Reds and yellows" }).click();
+  await page.getByRole("tab", { name: "Balls" }).click();
+  await expect(page.getByRole("button", { name: "9-ball rack" })).toHaveCount(0);
+  await page.getByRole("button", { name: "8-ball rack" }).click();
+  await expect.poll(() => kindCounts(page)).toEqual({ cue: 1, red: 7, yellow: 7, black: 1 });
+  await page.getByRole("tab", { name: "Export" }).click();
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download SVG" }).click();
+  const svg = await readFile(await (await downloading).path(), "utf8");
+  expect(svg.match(/data-kind="red"/g)).toHaveLength(7);
+  expect(svg.match(/data-kind="yellow"/g)).toHaveLength(7);
 
   expect(errors).toEqual([]);
 });

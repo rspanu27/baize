@@ -20,6 +20,12 @@ export type MigrationTable = Readonly<Record<number, (compact: unknown) => unkno
  */
 export const MIGRATIONS: MigrationTable = {
   1: (compact) => compact,
+  /**
+   * 2 -> 3: version 3 added an optional ball style to the ball set (`y` in the object form of
+   * `s`). A version 2 payload has none, which means the ball set's own style: the reds and
+   * yellows or numbered balls it always had. It passes through unchanged.
+   */
+  2: (compact) => compact,
 };
 
 const NEWER = "This link was made by a newer version of Baize.";

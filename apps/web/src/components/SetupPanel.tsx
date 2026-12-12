@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
-import { BALL_SETS, TABLE_PRESETS, getTablePreset } from "@baize/tables";
-import type { GameType, JawStyle } from "@baize/tables";
+import { BALL_SETS, BALL_STYLES, TABLE_PRESETS, getBallSet, getTablePreset } from "@baize/tables";
+import type { BallStyle, GameType, JawStyle } from "@baize/tables";
 import { resolveBallSet } from "../doc/resolve";
 import {
   ballSetForGame,
@@ -16,9 +16,21 @@ import { useUnitSystem } from "../units/usePreference";
 import { ClothSection } from "./ClothSection";
 import { FieldMessages, SetupCustomTable } from "./SetupCustomTable";
 import { UnitsToggle } from "./UnitsToggle";
+import { Segmented } from "./ui/Segmented";
 import "./SetupPanel.css";
 
 const CUSTOM = "custom";
+
+/** Short labels so both fit side by side in the narrowest panel; the full name is read out. */
+const STYLE_OPTIONS = BALL_STYLES.map((s) => ({
+  value: s.id,
+  label: s.id === "reds-yellows" ? "Reds & yellows" : "Spots & stripes",
+  name: s.name,
+}));
+
+function styleName(style: BallStyle): string {
+  return (BALL_STYLES.find((s) => s.id === style)?.name ?? style).toLowerCase();
+}
 
 function playingAreaText(lengthM: number, widthM: number, system: UnitSystem): string {
   return `Playing area ${formatLength(lengthM, system)} by ${formatLength(widthM, system)}`;
@@ -29,6 +41,7 @@ export function SetupPanel() {
   const doc = useDoc();
   const setTable = useEditor((s) => s.setTable);
   const setBallSet = useEditor((s) => s.setBallSet);
+  const setBallStyle = useEditor((s) => s.setBallStyle);
   const [system, setSystem] = useUnitSystem();
   const id = useId();
 
@@ -96,6 +109,8 @@ export function SetupPanel() {
   };
 
   const ballSets = BALL_SETS.filter((b) => b.game === game || b.id === doc.ballSet.preset);
+  // The style the table starts with: its ball set's own.
+  const usualStyle = getBallSet(doc.ballSet.preset)?.style;
 
   return (
     <div className="setup-panel">
@@ -154,7 +169,13 @@ export function SetupPanel() {
             id={`${id}-balls`}
             value={doc.ballSet.preset}
             onChange={(e) => {
-              setBallSet({ preset: e.target.value });
+              // Another size of the same balls keeps the chosen style.
+              const next = getBallSet(e.target.value);
+              const keep = doc.ballSet.style !== undefined && next?.style !== undefined;
+              setBallSet({
+                preset: e.target.value,
+                ...(keep && next.style !== doc.ballSet.style ? { style: doc.ballSet.style } : {}),
+              });
             }}
           >
             {ballSets.map((b) => (
@@ -172,6 +193,24 @@ export function SetupPanel() {
             <FieldMessages id={`${id}-ball-msg`} field="ballDiameterM" result={result} />
           )}
         </div>
+        {ballSet?.style && (
+          <div className="setup-field">
+            <span className="setup-label" id={`${id}-style`}>
+              Ball style
+            </span>
+            <Segmented
+              labelledBy={`${id}-style`}
+              options={STYLE_OPTIONS}
+              value={ballSet.style}
+              onChange={setBallStyle}
+            />
+            <p className="setup-note">
+              {usualStyle === undefined || usualStyle === ballSet.style
+                ? "The usual balls for this table. Switching changes the balls on the table too."
+                : `This table usually has ${styleName(usualStyle)}.`}
+            </p>
+          </div>
+        )}
       </fieldset>
 
       <ClothSection cloth={doc.cloth} />

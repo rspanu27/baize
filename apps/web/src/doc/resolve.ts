@@ -5,6 +5,7 @@ import {
   makeCloth,
   resolveCustomTable,
   validateTable,
+  withBallStyle,
 } from "@baize/tables";
 import type { BallKind, BallSetSpec, ClothSpec, TableSpec } from "@baize/tables";
 import { SCHEMA_VERSION } from "./types";
@@ -33,10 +34,12 @@ export type ResolveResult =
   /** Plain-words problems, for example an unknown preset or impossible custom table. */
   | { ok: false; problems: string[] };
 
-/** The ball set a document asks for, with any size overrides applied. */
+/** The ball set a document asks for, with its ball style and any size overrides applied. */
 export function resolveBallSet(spec: DocBallSet): BallSetSpec | undefined {
-  const base = getBallSet(spec.preset);
-  if (!base) return undefined;
+  const preset = getBallSet(spec.preset);
+  if (!preset) return undefined;
+  // The style changes which balls the set holds, never their sizes.
+  const base = spec.style === undefined ? preset : withBallStyle(preset, spec.style);
   if (spec.diameterM === undefined && spec.cueDiameterM === undefined) return base;
   // A ball of another size is taken to be made of the same material: mass goes with volume.
   const scaled = (size: { diameterM: number; massKg: number }, diameterM: number) => {

@@ -120,9 +120,9 @@ test("Share copies the link and opens a popover; Escape closes it", async ({ pag
   await expect(share).toHaveAttribute("aria-expanded", "false");
   await share.click();
   await expect(share).toHaveAttribute("aria-expanded", "true");
-  await expect.poll(() => page.url()).toContain("#v2.");
+  await expect.poll(() => page.url()).toContain("#v3.");
   await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
-  await expect(page.getByLabel("Link")).toHaveValue(/#v2\./);
+  await expect(page.getByLabel("Link")).toHaveValue(/#v3\./);
   await page.getByRole("button", { name: "Copy link" }).focus();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Copy link" })).toHaveCount(0);

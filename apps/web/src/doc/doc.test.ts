@@ -9,6 +9,7 @@ import {
   placeBall,
   removeBall,
   setBallSet,
+  setBallStyle,
   setShot,
   setStyle,
   setTable,
@@ -44,7 +45,7 @@ describe("newDoc and resolveDoc", () => {
   test("a new document is empty, versioned, and resolves to its preset", () => {
     const doc = newDoc("pool-9@1");
     expect(doc).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       table: { preset: "pool-9@1" },
       ballSet: { preset: "pool-57@1" },
       balls: [],
@@ -307,6 +308,89 @@ describe("setTable and setBallSet", () => {
     expect(snooker.balls.map((b) => b.kind)).toEqual(["cue"]);
     expect(setTable(doc, { preset: "nope@1" })).toBe(doc);
     expect(setBallSet(doc, { preset: "nope@1" })).toBe(doc);
+  });
+});
+
+describe("setBallStyle", () => {
+  const blackball7 = must(getTablePreset("blackball-7@1"), "blackball-7");
+  const blackballSet = must(getBallSet("blackball-51@1"), "blackball set");
+  const ukRack = (): DiagramDoc =>
+    setShot(
+      loadLayout(newDoc("blackball-7@1"), rackLayout(blackball7, blackballSet, "blackball"), {
+        source: "rack",
+        mode: "replace",
+      }),
+      { aimAngleRad: 1.5, speedMps: 4 },
+    );
+
+  test("each table starts with its own style", () => {
+    expect(scene(newDoc("blackball-7@1")).ballSet.style).toBe("reds-yellows");
+    expect(scene(newDoc("blackball-6@1")).ballSet.style).toBe("reds-yellows");
+    expect(scene(newDoc("pool-9@1")).ballSet.style).toBe("spots-stripes");
+    expect(scene(newDoc("chinese8-9@1")).ballSet.style).toBe("spots-stripes");
+    expect(scene(newDoc("snooker-12@1")).ballSet.style).toBeUndefined();
+  });
+
+  test("spots and stripes on a UK table: balls converted in place, ids and shot kept", () => {
+    const doc = ukRack();
+    const next = setBallStyle(doc, "spots-stripes");
+    expect(next.ballSet).toEqual({ preset: "blackball-51@1", style: "spots-stripes" });
+    expect(next.balls.map((b) => [b.id, b.x, b.y])).toEqual(doc.balls.map((b) => [b.id, b.x, b.y]));
+    const kinds = next.balls.map((b) => b.kind);
+    expect(new Set(kinds).size).toBe(16);
+    expect(kinds.filter((k) => Number(k) >= 1 && Number(k) <= 7)).toHaveLength(7);
+    expect(kinds.filter((k) => Number(k) >= 9)).toHaveLength(7);
+    expect(next.balls.find((b) => b.kind === "8")?.id).toBe(
+      doc.balls.find((b) => b.kind === "black")?.id,
+    );
+    expect(next.shot).toEqual(doc.shot);
+    // Sizes are the table's own: the 2 in balls with the 1 7/8 in cue ball.
+    const s = scene(next);
+    expect(s.ballSet.object).toEqual(blackballSet.object);
+    expect(s.ballSet.cue).toEqual(blackballSet.cue);
+    expect(s.ballSet.kinds).toEqual(poolSet.kinds);
+  });
+
+  test("switching back restores the groups and stores no style", () => {
+    const doc = ukRack();
+    const back = setBallStyle(setBallStyle(doc, "spots-stripes"), "reds-yellows");
+    expect(back.ballSet).toEqual({ preset: "blackball-51@1" });
+    expect(back.balls).toEqual(doc.balls);
+  });
+
+  test("reds and yellows on a 9 ft pool table", () => {
+    const doc = loadLayout(newDoc("pool-9@1"), rackLayout(pool9, poolSet, "pool-8ball"), {
+      source: "rack",
+      mode: "replace",
+    });
+    const next = setBallStyle(doc, "reds-yellows");
+    expect(next.ballSet).toEqual({ preset: "pool-57@1", style: "reds-yellows" });
+    const kinds = next.balls.map((b) => b.kind);
+    expect(kinds.filter((k) => k === "red")).toHaveLength(7);
+    expect(kinds.filter((k) => k === "yellow")).toHaveLength(7);
+    expect(kinds.filter((k) => k === "black")).toHaveLength(1);
+    expect(scene(next).ballSet.object).toEqual(poolSet.object);
+  });
+
+  test("the same style, snooker, and a broken document are left as they are", () => {
+    const doc = ukRack();
+    expect(setBallStyle(doc, "reds-yellows")).toBe(doc);
+    const snooker = newDoc("snooker-12@1");
+    expect(setBallStyle(snooker, "spots-stripes")).toBe(snooker);
+    const broken = { ...doc, ballSet: { preset: "nope@1" } };
+    expect(setBallStyle(broken, "spots-stripes")).toBe(broken);
+  });
+
+  test("a table change between pool and UK tables converts the balls to the new table's style", () => {
+    const uk = setTable(racked(), { preset: "blackball-7@1" }, { preset: "blackball-51@1" });
+    const kinds = uk.balls.map((b) => b.kind);
+    expect(kinds).toHaveLength(10);
+    expect(kinds.every((k) => ["cue", "red", "yellow", "black"].includes(k))).toBe(true);
+    // A chosen style is kept when the table changes size within the same game.
+    const numbered = setBallStyle(ukRack(), "spots-stripes");
+    const smaller = setTable(numbered, { preset: "blackball-6@1" });
+    expect(smaller.ballSet.style).toBe("spots-stripes");
+    expect(smaller.balls.map((b) => b.kind)).toEqual(numbered.balls.map((b) => b.kind));
   });
 });
 

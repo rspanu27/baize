@@ -1,4 +1,4 @@
-import { getTablePreset, spotsFor } from "@baize/tables";
+import { getTablePreset, restyleBalls, spotsFor } from "@baize/tables";
 import type { BallKind, TableSpec } from "@baize/tables";
 import type { GameState, PlanBall } from "../src/index";
 import { TABLES, ball, must } from "./helpers";
@@ -27,6 +27,20 @@ function at(
 const custom = must(TABLES[2], "custom pool table");
 const smallest = must(TABLES[0], "smallest preset");
 const snooker = must(getTablePreset("snooker-12@1"), "snooker 12 ft");
+const blackball7 = must(getTablePreset("blackball-7@1"), "UK pool 7 ft");
+
+/** Three of the player's group, two of the opponent's and the game ball, in numbered style. */
+function eightBallEnding(table: TableSpec): PlanBall[] {
+  return at(table, [
+    ["cue", "cue", 0.5, 0.25],
+    ["s1", "1", 0.3, 0.5],
+    ["s2", "2", 0.7, 0.65],
+    ["s3", "3", 0.45, 0.8],
+    ["t1", "9", 0.2, 0.3],
+    ["t2", "10", 0.8, 0.4],
+    ["8", "8", 0.6, 0.9],
+  ]);
+}
 
 function colours(table: TableSpec): PlanBall[] {
   const kinds = ["yellow", "green", "brown", "blue", "pink", "black"] as const;
@@ -77,6 +91,20 @@ export const BENCHMARKS: readonly Benchmark[] = [
       ["y2", smallest.game === "blackball" ? "yellow" : "10", 0.8, 0.4],
       ["8", smallest.game === "blackball" ? "black" : "8", 0.6, 0.9],
     ]),
+  },
+  // The same eight-ball ending in the other ball style: numbered balls on a UK blackball table,
+  // reds and yellows on a pool table. Either style can be played on either table.
+  {
+    name: "eight-ball, spots and stripes on a blackball table",
+    table: blackball7,
+    state: { game: "eight-ball", group: "solids" },
+    balls: restyleBalls(eightBallEnding(blackball7), "spots-stripes"),
+  },
+  {
+    name: "eight-ball, reds and yellows on a pool table",
+    table: custom,
+    state: { game: "eight-ball", group: "reds" },
+    balls: restyleBalls(eightBallEnding(custom), "reds-yellows"),
   },
   {
     name: "snooker, the colours on their spots",

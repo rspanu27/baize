@@ -1,5 +1,12 @@
 import { CLOTH_SPEEDS } from "@baize/tables";
-import type { BallKind, ClothSpec, ClothSpeed, CustomTableFields, GameType } from "@baize/tables";
+import type {
+  BallKind,
+  BallStyle,
+  ClothSpec,
+  ClothSpeed,
+  CustomTableFields,
+  GameType,
+} from "@baize/tables";
 import { migrate } from "./migrations";
 import { SCHEMA_VERSION, cleanCaption } from "./types";
 import type { Annotation, DiagramDoc, DocBall, DocBallSet, DocShot, DocTable } from "./types";
@@ -7,15 +14,16 @@ import type { Annotation, DiagramDoc, DocBall, DocBallSet, DocShot, DocTable } f
 /**
  * The shareable link: a document as text, small enough for a URL.
  *
- *   v2.<c|u>.<payload>
+ *   v3.<c|u>.<payload>
  *
- * `v2` is the schema version of the payload. `c` means the payload is deflate-raw compressed,
+ * `v3` is the schema version of the payload. `c` means the payload is deflate-raw compressed,
  * `u` that it is not. The payload is base64url (no padding) of the UTF-8 bytes of compact JSON.
  *
- * Compact JSON (version 2), default values omitted:
+ * Compact JSON (version 3), default values omitted:
  *   t  table: preset id string, or { g: game, l: length, w: width, c: corner mouth,
  *      m: middle mouth, j?: jaw style }
- *   s  ball set: preset id string, or { p: preset, d?: diameter, c?: cue diameter }
+ *   s  ball set: preset id string, or { p: preset, d?: diameter, c?: cue diameter,
+ *      y?: ball style "r" reds and yellows | "s" spots and stripes }
  *   k  cloth: { c: colour, k: speed name | [sliding, rolling, spinning], p?: preset label of
  *      odd coefficients, n?: [nap direction, nap strength] }
  *   b  balls: [id, kind, x, y, confidence?], x and y as integers in units of 0.01 mm
@@ -26,7 +34,8 @@ import type { Annotation, DiagramDoc, DocBall, DocBallSet, DocShot, DocTable } f
  *      | "o" dotted, w?: path weight "n" thin | "k" thick, n?: 0 when ball labels are off,
  *      c?: caption }
  *
- * Version 1 was the same without t, l, w, n and c in the style.
+ * Version 2 was the same without y in the ball set; version 1 also without t, l, w, n and c in
+ * the style.
  */
 
 export type DecodeResult = { ok: true; doc: DiagramDoc } | { ok: false; problem: string };
@@ -155,12 +164,17 @@ function compactTable(table: DocTable): unknown {
   };
 }
 
+const STYLE_CODE: Record<BallStyle, string> = { "reds-yellows": "r", "spots-stripes": "s" };
+
 function compactBallSet(set: DocBallSet): unknown {
-  if (set.diameterM === undefined && set.cueDiameterM === undefined) return set.preset;
+  if (set.diameterM === undefined && set.cueDiameterM === undefined && set.style === undefined) {
+    return set.preset;
+  }
   return {
     p: set.preset,
     ...(set.diameterM === undefined ? {} : { d: set.diameterM }),
     ...(set.cueDiameterM === undefined ? {} : { c: set.cueDiameterM }),
+    ...(set.style === undefined ? {} : { y: STYLE_CODE[set.style] }),
   };
 }
 
@@ -292,6 +306,9 @@ function readBallSet(v: unknown): DocBallSet {
     preset: str(v.p),
     ...(v.d === undefined ? {} : { diameterM: positive(v.d) }),
     ...(v.c === undefined ? {} : { cueDiameterM: positive(v.c) }),
+    ...(v.y === undefined
+      ? {}
+      : { style: v.y === "r" ? "reds-yellows" : v.y === "s" ? "spots-stripes" : fail() }),
   };
 }
 

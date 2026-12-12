@@ -1,4 +1,5 @@
 import { PLAYER_LEVELS } from "@baize/planner";
+import { defaultBallStyle } from "@baize/tables";
 import type { FoulReason, GameState, PlannedShot } from "@baize/planner";
 import { Search, Square } from "lucide-react";
 import { useCallback, useEffect, useId, useRef } from "react";
@@ -91,8 +92,8 @@ function GameFields({
   state: GameState;
   onChange: (state: GameState) => void;
 }) {
-  const game = scene.ballSet.game;
-  if (game === "snooker") {
+  const set = scene.ballSet;
+  if (set.game === "snooker") {
     const phase = state.game === "snooker" ? state.phase : "red";
     return (
       <div className="planner-field">
@@ -114,20 +115,21 @@ function GameFields({
       </div>
     );
   }
-  const groups =
-    game === "blackball"
-      ? ([
-          ["reds", "Reds"],
-          ["yellows", "Yellows"],
-        ] as const)
-      : ([
-          ["solids", "Solids (1 to 7)"],
-          ["stripes", "Stripes (9 to 15)"],
-        ] as const);
+  // The groups follow the balls, not the table: reds and yellows or numbered balls.
+  const redsYellows = (set.style ?? defaultBallStyle(set.game)) === "reds-yellows";
+  const groups = redsYellows
+    ? ([
+        ["reds", "Reds"],
+        ["yellows", "Yellows"],
+      ] as const)
+    : ([
+        ["solids", "Solids (1 to 7)"],
+        ["stripes", "Stripes (9 to 15)"],
+      ] as const);
   const group = state.game === "eight-ball" ? state.group : groups[0][0];
   return (
     <>
-      {game === "pool" ? (
+      {!redsYellows ? (
         <div className="planner-field">
           <label htmlFor={`${id}-game`}>Game</label>
           <select

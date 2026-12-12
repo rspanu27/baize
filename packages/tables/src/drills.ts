@@ -1,3 +1,4 @@
+import { restyleBalls } from "./ballStyle";
 import { ballSizeOf, noseContactDistanceM } from "./layout";
 import { spotsFor } from "./markings";
 import { pocketDropCircles } from "./validate";
@@ -419,7 +420,7 @@ function layoutFits(table: TableSpec, ballSet: BallSetSpec, layout: Layout): boo
 
 /**
  * The drill's balls on this table, or undefined if the id is unknown, the game does not match the
- * table's, the ball set lacks the balls, or the drill does not fit (a ball would be off the
+ * table's, the ball set lacks the balls (after mapping them to the set's ball style), or the drill does not fit (a ball would be off the
  * table, over a pocket, or closer than 1 mm to another). Balls are never moved to make it fit.
  */
 export function drillLayout(
@@ -434,6 +435,10 @@ export function drillLayout(
     layout = buildDrill(table, ballSet, drillId);
   } catch {
     return undefined;
+  }
+  // Drills are written in their game's own style; the set may use the other.
+  if (layout && ballSet.style !== undefined) {
+    layout = { balls: restyleBalls(layout.balls, ballSet.style) };
   }
   if (!layout || !layoutFits(table, ballSet, layout)) return undefined;
   return layout;

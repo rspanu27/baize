@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { ballSizeOf, noseContactDistanceM, sanitizeLayout, TOUCH_TOLERANCE_M } from "../src/layout";
 import { spotsFor } from "../src/markings";
+import { withBallStyle } from "../src/ballStyle";
 import { getBallSet } from "../src/presets/balls";
 import fc from "fast-check";
 import { rackFits, racksFor, rackLayout } from "../src/racks";
 import { pocketDropCircles, resolveCustomTable } from "../src/validate";
-import type { BallKind, BallSetSpec, GameType, RackKind, TableSpec } from "../src/types";
+import type { BallKind, BallSetSpec, BallStyle, GameType, RackKind, TableSpec } from "../src/types";
 
 interface Case {
   name: string;
@@ -20,13 +21,16 @@ function make(
   corner: number,
   middle: number,
   setId: string,
+  style?: BallStyle,
 ): Case {
-  const set = getBallSet(setId) as BallSetSpec;
+  const base = getBallSet(setId) as BallSetSpec;
+  const set = style ? withBallStyle(base, style) : base;
   const table = resolveCustomTable(
     { game, lengthM, widthM, cornerMouthM: corner, middleMouthM: middle },
     set.object.diameterM,
   );
-  return { name: `${game} ${String(lengthM)}x${String(widthM)} ${setId}`, table, set };
+  const name = `${game} ${String(lengthM)}x${String(widthM)} ${setId} ${style ?? ""}`;
+  return { name, table, set };
 }
 
 const CASES: Case[] = [
@@ -35,6 +39,9 @@ const CASES: Case[] = [
   make("pool", 2.54, 1.27, 0.12, 0.13, "pool-57@1"),
   make("pool", 1.98, 0.99, 0.12, 0.13, "pool-57@1"),
   make("blackball", 1.829, 0.914, 0.09, 0.1, "blackball-51@1"),
+  // Either ball style on either pool-type table.
+  make("pool", 2.54, 1.27, 0.12, 0.13, "pool-57@1", "reds-yellows"),
+  make("blackball", 1.829, 0.914, 0.09, 0.1, "blackball-51@1", "spots-stripes"),
 ];
 
 const COUNTS: Record<RackKind, number> = {
@@ -57,6 +64,14 @@ describe("racksFor", () => {
     expect(racksFor("pool")).toEqual(["pool-8ball", "pool-9ball", "pool-15"]);
     expect(racksFor("blackball")).toEqual(["blackball"]);
   });
+
+  it("offers only the racks a ball style can make", () => {
+    expect(racksFor("pool", "spots-stripes")).toEqual(["pool-8ball", "pool-9ball", "pool-15"]);
+    expect(racksFor("pool", "reds-yellows")).toEqual(["pool-8ball"]);
+    expect(racksFor("blackball", "spots-stripes")).toEqual(["blackball"]);
+    expect(racksFor("blackball", "reds-yellows")).toEqual(["blackball"]);
+    expect(racksFor("snooker", "reds-yellows")).toEqual(["snooker-15", "snooker-10", "snooker-6"]);
+  });
 });
 
 describe.each(CASES)("racks on $name", ({ table, set }) => {
@@ -64,7 +79,7 @@ describe.each(CASES)("racks on $name", ({ table, set }) => {
   const spot = (n: string) => spotsFor(table).find((s) => s.name === n)!;
   const d = set.object.diameterM;
 
-  describe.each(racksFor(table.game))("%s", (rack) => {
+  describe.each(racksFor(table.game, set.style))("%s", (rack) => {
     const layout = rackLayout(table, set, rack);
     const balls = layout.balls;
 
@@ -143,7 +158,7 @@ describe.each(CASES)("racks on $name", ({ table, set }) => {
     }
   });
 
-  if (table.game === "pool") {
+  if (table.game === "pool" && set.style === "spots-stripes") {
     const rackOf = (rack: RackKind) => rackLayout(table, set, rack).balls;
     const at = (balls: ReturnType<typeof rackOf>, k: BallKind) => balls.find((b) => b.kind === k)!;
     it("8-ball: apex on foot spot, 8 in the middle of the third row, mixed back corners", () => {
@@ -179,7 +194,7 @@ describe.each(CASES)("racks on $name", ({ table, set }) => {
     });
   }
 
-  if (table.game === "blackball") {
+  if (table.game === "blackball" && set.style === "reds-yellows") {
     it("black on the black spot in the middle of the third row; 7 reds, 7 yellows", () => {
       const balls = rackLayout(table, set, "blackball").balls;
       const black = balls.find((b) => b.kind === "black")!;

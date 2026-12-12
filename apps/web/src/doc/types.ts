@@ -1,4 +1,4 @@
-import type { BallKind, ClothSpec, CustomTableFields } from "@baize/tables";
+import type { BallKind, BallStyle, ClothSpec, CustomTableFields } from "@baize/tables";
 
 /**
  * The diagram document: everything a shared link contains, and nothing else.
@@ -9,7 +9,7 @@ import type { BallKind, ClothSpec, CustomTableFields } from "@baize/tables";
  * The format is versioned. Any change to it needs a new `schemaVersion` and a migration in
  * `migrations.ts`, so that old links keep opening.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** A table preset by id (for example "pool-9@1"), or the measurements of a custom table. */
 export type DocTable = { preset: string } | { custom: CustomTableFields };
@@ -21,6 +21,12 @@ export interface DocBallSet {
   diameterM?: number;
   /** Cue-ball diameter override, where the cue ball differs from the object balls. */
   cueDiameterM?: number;
+  /**
+   * Pool-type sets: reds and yellows or spots and stripes. Absent = the preset's own style,
+   * which is the table's default; stored only when the user chose the other one. Ignored for
+   * snooker sets. (Since schema version 3.)
+   */
+  style?: BallStyle;
 }
 
 export interface DocBall {

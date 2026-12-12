@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { setBallStyle } from "../doc/ops";
 import { newDoc, resolveDoc } from "../doc/resolve";
 import type { Scene } from "../doc/resolve";
 import {
@@ -11,8 +12,12 @@ import {
   tableCentre,
 } from "./ToolbarModel";
 
-function sceneFor(id: string, balls: { kind: string; n: number }[] = []): Scene {
-  const doc = newDoc(id);
+function sceneFor(
+  id: string,
+  balls: { kind: string; n: number }[] = [],
+  style?: "reds-yellows" | "spots-stripes",
+): Scene {
+  const doc = style ? setBallStyle(newDoc(id), style) : newDoc(id);
   let i = 0;
   const withBalls = {
     ...doc,
@@ -64,6 +69,36 @@ describe("racks", () => {
       "6 reds",
     ]);
     expect(rackEntries(sceneFor("blackball-7@1")).map((e) => e.label)).toEqual(["Blackball rack"]);
+  });
+
+  test("racks follow the ball style: reds and yellows on a pool table, numbers on a UK table", () => {
+    const reds = rackEntries(sceneFor("pool-9@1", [], "reds-yellows"));
+    expect(reds.map((e) => e.label)).toEqual(["8-ball rack"]);
+    expect(reds.every((e) => e.fits)).toBe(true);
+    const numbered = rackEntries(sceneFor("blackball-7@1", [], "spots-stripes"));
+    expect(numbered.map((e) => [e.label, e.fits])).toEqual([["Blackball rack", true]]);
+  });
+
+  test("the palette offers the balls of the chosen style", () => {
+    expect(paletteEntries(sceneFor("pool-9@1", [], "reds-yellows")).map((e) => e.kind)).toEqual([
+      "cue",
+      "red",
+      "yellow",
+      "black",
+    ]);
+    const numbered = paletteEntries(sceneFor("blackball-7@1", [], "spots-stripes"));
+    expect(numbered.map((e) => e.kind)).toEqual([
+      "cue",
+      ...Array.from({ length: 15 }, (_, i) => String(i + 1)),
+    ]);
+  });
+
+  test("drills follow the ball style", () => {
+    const ids = (s: Scene) => drillEntries(s).map((d) => d.id);
+    expect(ids(sceneFor("pool-9@1", [], "reds-yellows"))).toEqual(ids(sceneFor("pool-9@1")));
+    expect(ids(sceneFor("blackball-7@1", [], "spots-stripes"))).toEqual(
+      ids(sceneFor("blackball-7@1")),
+    );
   });
 
   test("every rack has a label", () => {

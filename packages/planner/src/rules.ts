@@ -1,6 +1,6 @@
 import { sampleAt } from "@baize/physics";
 import type { PocketId, SimResult } from "@baize/physics";
-import { spotsFor } from "@baize/tables";
+import { defaultBallStyle, spotsFor } from "@baize/tables";
 import type { BallKind, BallSetSpec, TableSpec } from "@baize/tables";
 import type { GameState, PlanBall } from "./types";
 
@@ -421,26 +421,23 @@ function nextState(
 
 /**
  * The default game for a ball set and the balls on the table: snooker sets play snooker (phase
- * "red" if any red is on the table, else "colours"); the blackball set plays eight-ball with the
- * reds; a pool set plays nine-ball if every object ball is numbered 1 to 9, otherwise eight-ball
- * with the solids. The panel lets the user change it.
+ * "red" if any red is on the table, else "colours"); reds and yellows play eight-ball with the
+ * reds, on any table; spots and stripes play nine-ball if every object ball is numbered 1 to 9,
+ * otherwise eight-ball with the solids. The panel lets the user change it.
  */
 export function defaultGameState(ballSet: BallSetSpec, balls: readonly PlanBall[]): GameState {
   const objects = balls.filter((b) => b.kind !== "cue");
-  switch (ballSet.game) {
-    case "snooker":
-      return {
-        game: "snooker",
-        phase: objects.some((b) => b.kind === "red") ? "red" : "colours",
-      };
-    case "blackball":
-      return { game: "eight-ball", group: "reds" };
-    case "pool": {
-      const nineBall = objects.every((b) => {
-        const n = poolNumber(b.kind);
-        return n >= 1 && n <= 9;
-      });
-      return nineBall ? { game: "nine-ball" } : { game: "eight-ball", group: "solids" };
-    }
+  if (ballSet.game === "snooker") {
+    return {
+      game: "snooker",
+      phase: objects.some((b) => b.kind === "red") ? "red" : "colours",
+    };
   }
+  const style = ballSet.style ?? defaultBallStyle(ballSet.game);
+  if (style === "reds-yellows") return { game: "eight-ball", group: "reds" };
+  const nineBall = objects.every((b) => {
+    const n = poolNumber(b.kind);
+    return n >= 1 && n <= 9;
+  });
+  return nineBall ? { game: "nine-ball" } : { game: "eight-ball", group: "solids" };
 }

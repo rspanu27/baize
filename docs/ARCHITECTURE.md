@@ -90,6 +90,7 @@ interface PocketSpec {
 
 interface BallSetSpec {
   id: string;
+  style?: 'reds-yellows' | 'spots-stripes';            // pool-type sets only; agrees with kinds
   kinds: { kind: BallKind; count: number }[];
   object: { diameterM: number; massKg: number };
   cue?: { diameterM: number; massKg: number };         // only when the cue ball differs
@@ -111,9 +112,9 @@ interface Layout {
 
 // apps/web/src/doc
 interface DiagramDoc {
-  schemaVersion: 1;
+  schemaVersion: 3;
   table: { preset: string } | { custom: CustomTableFields };
-  ballSet: { preset: string; diameterM?: number; cueDiameterM?: number };
+  ballSet: { preset: string; diameterM?: number; cueDiameterM?: number; style?: BallStyle };
   cloth: ClothSpec;
   balls: { id: string; kind: BallKind; x: number; y: number; confidence?: number }[];
   shot?: {
@@ -135,7 +136,7 @@ interface DiagramDoc {
 
 ### URL format
 
-`#v1.<c|u>.<payload>`. The doc is written as compact JSON with positions quantised to 0.01 mm, then deflated with the built-in `CompressionStream` (`c`) or left uncompressed (`u`, fallback), then base64url. No dependency. Any change to the format needs a `schemaVersion` bump and a migration in `src/doc/migrations.ts`.
+`#v3.<c|u>.<payload>` (older `v1` and `v2` links are migrated on opening). The doc is written as compact JSON with positions quantised to 0.01 mm, then deflated with the built-in `CompressionStream` (`c`) or left uncompressed (`u`, fallback), then base64url. No dependency. Any change to the format needs a `schemaVersion` bump and a migration in `src/doc/migrations.ts`.
 
 Preset ids are immutable once the project is public. A corrected preset gets a new revision (`pool-9@2`); the old one stays resolvable so old links never change meaning.
 
@@ -492,3 +493,4 @@ Settled now, the rest at the start of the phase (task 7.1):
 | 2026-11-30 | The photo input has no `capture` attribute. With `capture="environment"` a phone opened the camera only, so a photo already in the gallery could not be imported. Without it the phone's own chooser offers the camera, the photo library and files (the clip input already worked this way). The "single photo through the system camera" decision of 2026-11-11 stands; the camera is still one choice. | Owner report: no way to pick from the gallery. |
 | 2026-12-10 | Task 5.12: the ball detector is trained on rendered pictures rather than public sets, which are broadcast and overhead views. `scripts/synth/scenes.ts` builds scenes from Baize's own table, ball-set and rack data (cushion outlines from the editor's `cushionShapes`, the physics' pockets), so labels are exact; `render.py` renders them in Blender 4.3 (Cycles) like a phone photo, in rooms made from CC0 assets (Poly Haven venue photographs projected onto the floor, furniture; Mint people). Assets, renders and labels live outside the repository (`baize-data/synth`); the scripts are not part of any package and nothing in the app depends on them. Training code must be permissive (YOLOX, RF-DETR Nano to Large, D-FINE, or MIT YOLO), not Ultralytics, which is AGPL-3.0 and extends that to trained models. | Owner: public data looked unlike the real use and might hurt the model; owner's reference photos of pub tables. |
 | 2026-12-12 | Detector training v2: every labelled source in one set (2,000 rendered, 247 pix2pockets, 33 Instagram screenshots), real pictures cropped to the table, 3-fold cross-validation over the real pictures split by group (same table or match never on both sides), a fixed number of epochs with the final averaged weights kept (no checkpoint picked by its test score), then a final model on every picture. YOLOX-Nano at 960 input, started from the first model. Trained on a free Kaggle GPU (`scripts/synth/kaggle_run.py`). | The app will crop to the table it finds before detecting, so training on table crops matches its use and doubles to triples the size of far balls. With only 33 pictures of the intended kind, a single held-out set would be a handful of pictures; folds test every real picture once. Picking a checkpoint by its test fold would flatter the figures. The screenshots are creators' content used with their permission: they go only to a private Kaggle dataset and never into the repository. |
+| 2026-12-13 | Ball style is separate from the ball set: `BallSetSpec.style` (`reds-yellows` or `spots-stripes`, pool-type sets only) and an optional `DocBallSet.style`, stored only when it is not the preset's own. `withBallStyle` swaps the kinds and keeps sizes, masses and restitution, so a UK table keeps its 2 in balls and 1 7/8 in cue ball with numbers on them. Racks and drills are written once in their game's own style and mapped with `restyleBalls` (solids and reds, stripes and yellows, the 8 and the black; reds take the lowest free numbers in order); the 9-ball and 15-ball racks need numbered balls and are not offered with reds and yellows. Switching the style, or the table between pool and UK pool, converts the balls in place as one undo step. The planner infers its game from the style, not from `BallSetSpec.game`. `schemaVersion` 3 adds `y` (`r` or `s`) to the ball set's object form; the migration from 2 passes the payload through, as no style means the set's own. | Owner: UK pub tables are often played with spots and stripes, and any pool table may be. Keeping the style apart from the set avoids a preset per size and style, keeps ball size tied to the table, and lets old links (which have no style) open exactly as before. Mapping groups rather than dropping balls keeps a layout when the style or table changes. |

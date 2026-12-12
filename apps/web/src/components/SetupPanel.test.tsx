@@ -6,6 +6,7 @@ import type { DiagramDoc } from "../doc/types";
 import { useEditor } from "../store/store";
 import { setUnitSystem } from "../units/usePreference";
 import { SetupPanel } from "./SetupPanel";
+import { pressed, segmentedFor } from "./ui/testMarkup";
 
 // Server rendering reads zustand's initial state, not what openDoc set. Read the live state
 // instead, so the panel renders the document the test opened.
@@ -93,6 +94,34 @@ describe("SetupPanel", () => {
       expect(opts.map((o) => o.value)).toEqual(expected);
       expect(opts.find((o) => o.selected)?.value).toBe(doc.ballSet.preset);
     }
+  });
+
+  test("ball style: every pool-type table offers both, starting from the table's own", () => {
+    for (const [id, own] of [
+      ["blackball-7@1", "Reds &amp; yellows"],
+      ["blackball-6@1", "Reds &amp; yellows"],
+      ["pool-9@1", "Spots &amp; stripes"],
+      ["pool-7@1", "Spots &amp; stripes"],
+      ["chinese8-9@1", "Spots &amp; stripes"],
+    ] as const) {
+      const markup = render(newDoc(id));
+      const control = segmentedFor(markup, "Ball style");
+      expect(control).toContain('aria-label="Reds and yellows"');
+      expect(control).toContain('aria-label="Spots and stripes"');
+      expect(pressed(control), id).toBe(own);
+      expect(markup).toContain("The usual balls for this table.");
+    }
+    expect(() => segmentedFor(render(newDoc("snooker-12@1")), "Ball style")).toThrow();
+    const custom = render(customDoc());
+    expect(pressed(segmentedFor(custom, "Ball style"))).toBe("Spots &amp; stripes");
+  });
+
+  test("choosing the other style presses it and names the table's usual balls", () => {
+    useEditor.getState().openDoc(newDoc("blackball-7@1"));
+    useEditor.getState().setBallStyle("spots-stripes");
+    const markup = renderToStaticMarkup(<SetupPanel />).replaceAll("<!-- -->", "");
+    expect(pressed(segmentedFor(markup, "Ball style"))).toBe("Spots &amp; stripes");
+    expect(markup).toContain("This table usually has reds and yellows.");
   });
 
   test("shows the ball diameter", () => {

@@ -1,4 +1,4 @@
-import type { BallKind, ClothSpec, Layout } from "@baize/tables";
+import type { BallKind, BallStyle, ClothSpec, Layout } from "@baize/tables";
 import { create } from "zustand";
 import {
   addBall,
@@ -12,6 +12,7 @@ import {
   placeBall,
   removeBall,
   setBallSet,
+  setBallStyle,
   setCloth,
   setShot,
   setStyle,
@@ -61,6 +62,8 @@ export interface EditorState {
   clearShot: () => void;
   setTable: (table: DocTable, ballSet?: DocBallSet) => void;
   setBallSet: (ballSet: DocBallSet) => void;
+  /** Reds and yellows or spots and stripes; converts the balls on the table, one undo step. */
+  setBallStyle: (style: BallStyle) => void;
   setCloth: (cloth: ClothSpec, mode?: ChangeMode) => void;
   setStyle: (patch: DiagramStyle, mode?: ChangeMode) => void;
 
@@ -152,6 +155,9 @@ export const useEditor = create<EditorState>((set) => {
     },
     setBallSet: (ballSet) => {
       change((doc) => setBallSet(doc, ballSet));
+    },
+    setBallStyle: (style) => {
+      change((doc) => setBallStyle(doc, style));
     },
     setCloth: (cloth, mode) => {
       change((doc) => setCloth(doc, cloth), mode);

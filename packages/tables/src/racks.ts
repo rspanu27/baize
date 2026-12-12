@@ -1,9 +1,11 @@
+import { defaultBallStyle, restyleBalls } from "./ballStyle";
 import { ballSizeOf, noseContactDistanceM } from "./layout";
 import { spotsFor } from "./markings";
 import { pocketDropCircles } from "./validate";
 import type {
   BallKind,
   BallSetSpec,
+  BallStyle,
   GameType,
   Layout,
   LayoutBall,
@@ -46,17 +48,28 @@ const SNOOKER_APEX_GAP_M = 0.001;
 
 const ROW_FACTOR = Math.sqrt(3) / 2;
 
-/** Racks available for a game. Task 1.6. */
-export function racksFor(game: GameType): RackKind[] {
+/**
+ * Racks available for a game, with balls of the given style (default: the game's own). Task 1.6.
+ * The 9-ball and 15-ball racks need numbered balls; the 8-ball and blackball racks are played
+ * with either style.
+ */
+export function racksFor(game: GameType, style?: BallStyle): RackKind[] {
+  const s = style ?? defaultBallStyle(game);
   switch (game) {
     case "snooker":
       return ["snooker-15", "snooker-10", "snooker-6"];
     case "pool":
-      return ["pool-8ball", "pool-9ball", "pool-15"];
+      return s === "reds-yellows" ? ["pool-8ball"] : ["pool-8ball", "pool-9ball", "pool-15"];
     case "blackball":
       return ["blackball"];
   }
 }
+
+/** Racks that need a particular style of balls. */
+const RACK_STYLE: Partial<Record<RackKind, BallStyle>> = {
+  "pool-9ball": "spots-stripes",
+  "pool-15": "spots-stripes",
+};
 
 const RACK_GAME: Record<RackKind, GameType> = {
   "snooker-15": "snooker",
@@ -150,10 +163,10 @@ function buildRack(table: TableSpec, ballSet: BallSetSpec, rack: RackKind): Layo
   if (RACK_GAME[rack] !== table.game) {
     throw new Error(`Rack '${rack}' is for ${RACK_GAME[rack]}, but the table is for ${table.game}`);
   }
-  const wanted = new Map<BallKind, number>([["cue", 1]]);
-  const want = (kind: BallKind, n: number): void => {
-    wanted.set(kind, (wanted.get(kind) ?? 0) + n);
-  };
+  const needs = RACK_STYLE[rack];
+  if (needs !== undefined && ballSet.style !== undefined && ballSet.style !== needs) {
+    throw new Error(`Ball set '${ballSet.id}' cannot make rack '${rack}': it needs numbered balls`);
+  }
 
   let balls: LayoutBall[];
   switch (rack) {
@@ -161,9 +174,6 @@ function buildRack(table: TableSpec, ballSet: BallSetSpec, rack: RackKind): Layo
     case "snooker-10":
     case "snooker-6": {
       const rows = rack === "snooker-15" ? 5 : rack === "snooker-10" ? 4 : 3;
-      want("red", (rows * (rows + 1)) / 2);
-      for (const k of ["yellow", "green", "brown", "blue", "pink", "black"] as const) want(k, 1);
-      requireKinds(ballSet, wanted, rack);
       balls = snookerRack(table, ballSet, rows);
       break;
     }
@@ -173,9 +183,6 @@ function buildRack(table: TableSpec, ballSet: BallSetSpec, rack: RackKind): Layo
       const head = spot(table, "head");
       const foot = spot(table, "foot");
       const d = ballSet.object.diameterM;
-      const count = rack === "pool-9ball" ? 9 : 15;
-      for (let n = 1; n <= count; n++) want(poolNumber(n), 1);
-      requireKinds(ballSet, wanted, rack);
       const positions =
         rack === "pool-9ball" ? diamondPositions(foot, d) : trianglePositions(foot, 5, d);
       // Which ball goes in which position, row-major.
@@ -207,10 +214,6 @@ function buildRack(table: TableSpec, ballSet: BallSetSpec, rack: RackKind): Layo
       break;
     }
     case "blackball": {
-      want("red", 7);
-      want("yellow", 7);
-      want("black", 1);
-      requireKinds(ballSet, wanted, rack);
       const d = ballSet.object.diameterM;
       const black = spot(table, "black");
       const baulk = spot(table, "baulk");
@@ -227,6 +230,11 @@ function buildRack(table: TableSpec, ballSet: BallSetSpec, rack: RackKind): Layo
       break;
     }
   }
+  // The racks above are written in their game's own style; the set may use the other.
+  if (ballSet.style !== undefined) balls = restyleBalls(balls, ballSet.style);
+  const wanted = new Map<BallKind, number>();
+  for (const b of balls) wanted.set(b.kind, (wanted.get(b.kind) ?? 0) + 1);
+  requireKinds(ballSet, wanted, rack);
   return { balls };
 }
 

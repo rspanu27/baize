@@ -88,10 +88,19 @@ export interface BallSize {
   massKg: number;
 }
 
+/**
+ * How the object balls of a pool-type set (pool or blackball) are marked: seven reds, seven
+ * yellows and the black, or the numbered balls 1 to 15 (solids 1 to 7, the 8, stripes 9 to 15).
+ * Snooker sets have no style.
+ */
+export type BallStyle = "reds-yellows" | "spots-stripes";
+
 export interface BallSetSpec {
   id: string;
   name: string;
   game: GameType;
+  /** Pool-type sets only: how the object balls are marked. Must agree with `kinds`. */
+  style?: BallStyle;
   /** Kinds that exist in this set, with how many of each. */
   kinds: { kind: BallKind; count: number }[];
   object: BallSize;

@@ -50,12 +50,12 @@ const POOL_NUMBERS: readonly PoolNumber[] = [
   "15",
 ];
 
-const POOL_KINDS: BallSetSpec["kinds"] = [
+export const POOL_KINDS: BallSetSpec["kinds"] = [
   { kind: "cue", count: 1 },
   ...POOL_NUMBERS.map((kind): { kind: BallKind; count: number } => ({ kind, count: 1 })),
 ];
 
-const BLACKBALL_KINDS: BallSetSpec["kinds"] = [
+export const BLACKBALL_KINDS: BallSetSpec["kinds"] = [
   { kind: "cue", count: 1 },
   { kind: "red", count: 7 },
   { kind: "yellow", count: 7 },
@@ -118,6 +118,7 @@ export const BALL_SETS: readonly BallSetSpec[] = [
     id: "pool-57@1",
     name: "Pool 2 1/4 in (57.15 mm)",
     game: "pool",
+    style: "spots-stripes",
     kinds: POOL_KINDS,
     object: {
       // WPA equipment specifications, section 16 (balls): diameter 2 1/4 in = 57.15 mm
@@ -134,6 +135,7 @@ export const BALL_SETS: readonly BallSetSpec[] = [
     id: "blackball-51@1",
     name: "Blackball 2 in (50.8 mm)",
     game: "blackball",
+    style: "reds-yellows",
     kinds: BLACKBALL_KINDS,
     object: {
       // Aramith 2 in red and yellow league pool balls, with a 1 7/8 in white

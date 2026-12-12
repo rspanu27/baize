@@ -4,7 +4,7 @@ import type { PlanProgress, PlannedShot, Route } from "@baize/planner";
 import { spotsFor } from "@baize/tables";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { placeBall, setStyle } from "../doc/ops";
+import { placeBall, setBallStyle, setStyle } from "../doc/ops";
 import { newDoc, resolveDoc } from "../doc/resolve";
 import type { Scene } from "../doc/resolve";
 import type { DiagramDoc, DocBall } from "../doc/types";
@@ -225,6 +225,54 @@ describe("the game the planner plays", () => {
     expect(snooker).toContain(">Ball on</label>");
     expect(snooker).toMatch(/<option value="red" selected="">A red<\/option>/);
     expect(snooker).not.toContain(">Game</label>");
+  });
+
+  test("the groups follow the ball style, not the table", () => {
+    // Spots and stripes on a UK table: numbered games and solids/stripes.
+    const numbered = setBallStyle(
+      docWith("blackball-7@1", [
+        ["cue", "cue", 0.5, 0.2],
+        ["3", "red", 0.3, 0.5],
+        ["12", "yellow", 0.7, 0.6],
+        ["13", "yellow", 0.2, 0.7],
+        ["8", "black", 0.5, 0.8],
+      ]),
+      "spots-stripes",
+    );
+    expect(numbered.balls.map((b) => b.kind)).toEqual(["cue", "1", "9", "10", "8"]);
+    const ukScene = sceneOf(numbered);
+    expect(gameStateFor(ukScene, undefined)).toEqual({ game: "eight-ball", group: "solids" });
+    expect(gameStateFor(ukScene, { game: "eight-ball", group: "reds" })).toEqual({
+      game: "eight-ball",
+      group: "solids",
+    });
+    expect(gameStateFor(ukScene, { game: "eight-ball", group: "stripes" })).toEqual({
+      game: "eight-ball",
+      group: "stripes",
+    });
+    useEditor.getState().openDoc(numbered);
+    const uk = panelMarkup();
+    expect(uk).toContain(">Game</label>");
+    expect(uk).toContain("Solids (1 to 7)");
+    expect(uk).not.toContain(">Reds</option>");
+
+    // Reds and yellows on a 9 ft pool table: blackball, reds or yellows.
+    const reds = setBallStyle(docWith("pool-9@1", NINE_BALL_ENDING), "reds-yellows");
+    const poolScene = sceneOf(reds);
+    expect(gameStateFor(poolScene, undefined)).toEqual({ game: "eight-ball", group: "reds" });
+    expect(gameStateFor(poolScene, { game: "nine-ball" })).toEqual({
+      game: "eight-ball",
+      group: "reds",
+    });
+    expect(gameStateFor(poolScene, { game: "eight-ball", group: "yellows" })).toEqual({
+      game: "eight-ball",
+      group: "yellows",
+    });
+    useEditor.getState().openDoc(reds);
+    const pool = panelMarkup();
+    expect(pool).toContain("Game: blackball");
+    expect(pool).toContain(">Yellows</option>");
+    expect(pool).not.toContain("Stripes (9 to 15)");
   });
 
   test("without a cue ball the panel says what to do", () => {

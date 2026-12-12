@@ -4,8 +4,9 @@ import { describe, expect, test } from "vitest";
 import { decodeDoc, docFromHash, docToHash, encodeDoc } from "./codec";
 import { runMigrations } from "./migrations";
 import type { MigrationTable } from "./migrations";
-import { loadLayout, setShot } from "./ops";
+import { loadLayout, setBallStyle, setShot } from "./ops";
 import { newDoc, resolveDoc } from "./resolve";
+import { SCHEMA_VERSION } from "./types";
 import type { DiagramDoc } from "./types";
 
 function must<T>(value: T | undefined, what: string): T {
@@ -126,7 +127,7 @@ describe("round trip", () => {
   test("an empty document", async () => {
     const doc = newDoc("pool-9@1");
     const text = await roundTrip(doc);
-    expect(text).toMatch(/^v2\.[cu]\.[A-Za-z0-9_-]+$/);
+    expect(text).toMatch(/^v3\.[cu]\.[A-Za-z0-9_-]+$/);
     expect((await decodeDoc(text)).ok && (await decodeDoc(text))).toMatchObject({ doc });
   });
 
@@ -180,12 +181,12 @@ describe("round trip", () => {
   test("the uncompressed fallback round trips and is marked u", async () => {
     for (const doc of [racked(), photoDoc(), customDoc()]) {
       const text = await encodeDoc(doc, { compression: "off" });
-      expect(text.startsWith("v2.u.")).toBe(true);
+      expect(text.startsWith(`v${String(SCHEMA_VERSION)}.u.`)).toBe(true);
       const decoded = await decodeDoc(text);
       if (!decoded.ok) throw new Error(decoded.problem);
       expectRoundTrip(doc, decoded.doc);
     }
-    expect((await encodeDoc(racked())).startsWith("v2.c.")).toBe(true);
+    expect((await encodeDoc(racked())).startsWith(`v${String(SCHEMA_VERSION)}.c.`)).toBe(true);
   });
 
   test("touching balls stay legal for the simulator after quantisation", async () => {
@@ -209,7 +210,7 @@ describe("hash helpers", () => {
   test("docToHash and docFromHash agree; unrelated hashes are ignored", async () => {
     const doc = racked();
     const hash = await docToHash(doc);
-    expect(hash.startsWith("#v2.")).toBe(true);
+    expect(hash.startsWith(`#v${String(SCHEMA_VERSION)}.`)).toBe(true);
     const back = await docFromHash(hash);
     expect(back?.ok).toBe(true);
     expect(await docFromHash("")).toBeUndefined();
@@ -459,7 +460,7 @@ describe("schema version 2", () => {
   const V1_PACKED =
     "v1.c.TY_BasMwEET_ZXqdiN21JMc69T-ED7arUnATg5McSvC_l0gUetmFecxb9ok7Em7XbVvLflJ7VxC3f1Fo0Yr0xIKEN5vi51BalMWZUpyodXWpjsQVKasLvfRD7Cz2gz8PMVJcGA9iRsoZ80u6PAoYRETaHJkxG4i9fIDnCrRxcb7SDsT8PS0rGCswrc2R-EJqXnXW-UBxFngSpzQXRmKqhy8gLgr62m6OQa3z1P7PtCEp8fN6eUK6749yHL8";
   const expected: DiagramDoc = {
-    schemaVersion: 2,
+    schemaVersion: SCHEMA_VERSION,
     table: {
       preset: "snooker-12@1",
     },
@@ -534,7 +535,7 @@ describe("schema version 2", () => {
       const decoded = await decodeDoc(link);
       if (!decoded.ok) throw new Error(decoded.problem);
       expectRoundTrip(expected, decoded.doc);
-      expect(decoded.doc.schemaVersion).toBe(2);
+      expect(decoded.doc.schemaVersion).toBe(SCHEMA_VERSION);
       // Nothing was added to the style: it is drawn as it always was.
       expect(decoded.doc.style).toEqual({ showAllPaths: true });
     }
@@ -592,7 +593,7 @@ describe("schema version 2", () => {
   });
 
   test("a link from a later version is refused in plain words", async () => {
-    const decoded = await decodeDoc("v3.u.e30");
+    const decoded = await decodeDoc(`v${String(SCHEMA_VERSION + 1)}.u.e30`);
     expect(decoded).toEqual({
       ok: false,
       problem: "This link was made by a newer version of Baize.",
@@ -654,5 +655,73 @@ describe("captions in links", () => {
     if (!back.ok) throw new Error(back.problem);
     // 70 whole emoji fit in 140 units; none is cut in half.
     expect(back.doc.style?.caption).toBe("🎱".repeat(70));
+  });
+});
+
+describe("schema version 3: ball style", () => {
+  const blackball7 = must(getTablePreset("blackball-7@1"), "blackball-7");
+  const blackballSet = must(getBallSet("blackball-51@1"), "blackball set");
+  const v2Link = (compact: unknown): string =>
+    `v2.u.${btoa(JSON.stringify(compact)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+  const v2Rack = {
+    t: "blackball-7@1",
+    s: "blackball-51@1",
+    k: { c: "#1f6b3a", k: "medium" },
+    b: [
+      ["b1", "cue", 45720, 40000],
+      ["b2", "red", 40000, 120000],
+      ["b3", "yellow", 50000, 125000],
+      ["b4", "black", 45720, 130000],
+    ],
+  };
+
+  test("a version 2 link opens as before: the set's own reds and yellows, nothing added", async () => {
+    const decoded = await decodeDoc(v2Link(v2Rack));
+    if (!decoded.ok) throw new Error(decoded.problem);
+    expect(decoded.doc.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(decoded.doc.ballSet).toEqual({ preset: "blackball-51@1" });
+    expect(decoded.doc.balls.map((b) => b.kind)).toEqual(["cue", "red", "yellow", "black"]);
+    const r = resolveDoc(decoded.doc);
+    expect(r.ok && r.scene.ballSet.style).toBe("reds-yellows");
+    // Written again, the ball set is still the bare preset id.
+    const text = await encodeDoc(decoded.doc, { compression: "off" });
+    const json = JSON.parse(atob(text.split(".")[2]!.replace(/-/g, "+").replace(/_/g, "/"))) as {
+      s: unknown;
+    };
+    expect(json.s).toBe("blackball-51@1");
+  });
+
+  test("a chosen style round trips, on either kind of pool table", async () => {
+    const numbered = setBallStyle(
+      loadLayout(newDoc("blackball-7@1"), rackLayout(blackball7, blackballSet, "blackball"), {
+        source: "rack",
+        mode: "replace",
+      }),
+      "spots-stripes",
+    );
+    const reds = setBallStyle(racked(), "reds-yellows");
+    expect(numbered.ballSet).toEqual({ preset: "blackball-51@1", style: "spots-stripes" });
+    expect(reds.ballSet).toEqual({ preset: "pool-57@1", style: "reds-yellows" });
+    for (const doc of [numbered, reds]) {
+      for (const compression of ["off", "auto"] as const) {
+        const decoded = await decodeDoc(await encodeDoc(doc, { compression }));
+        if (!decoded.ok) throw new Error(decoded.problem);
+        expectRoundTrip(doc, decoded.doc);
+        expect(decoded.doc.ballSet).toEqual(doc.ballSet);
+      }
+    }
+  });
+
+  test("an unknown style code is refused", async () => {
+    const link = (y: unknown): string =>
+      `v3.u.${btoa(JSON.stringify({ ...v2Rack, s: { p: "blackball-51@1", y } }))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "")}`;
+    expect((await decodeDoc(link("s"))).ok).toBe(true);
+    expect((await decodeDoc(link("r"))).ok).toBe(true);
+    for (const y of ["x", "spots-stripes", 1, null]) {
+      expect((await decodeDoc(link(y))).ok, String(y)).toBe(false);
+    }
   });
 });

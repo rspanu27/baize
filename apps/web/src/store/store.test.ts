@@ -78,6 +78,25 @@ describe("editor store", () => {
     expect(doc().balls).toHaveLength(10);
   });
 
+  test("switching the ball style converts the balls as one undo step", () => {
+    useEditor.getState().loadLayout(rackLayout(table, set, "pool-8ball"), {
+      source: "rack",
+      mode: "replace",
+    });
+    const before = doc();
+    useEditor.getState().setBallStyle("reds-yellows");
+    expect(doc().ballSet.style).toBe("reds-yellows");
+    expect(doc().balls.filter((b) => b.kind === "red")).toHaveLength(7);
+    expect(useEditor.getState().history.past).toHaveLength(2);
+    useEditor.getState().undo();
+    expect(doc()).toBe(before);
+    useEditor.getState().redo();
+    expect(doc().balls.filter((b) => b.kind === "yellow")).toHaveLength(7);
+    // Choosing the style already in use adds no step.
+    useEditor.getState().setBallStyle("reds-yellows");
+    expect(useEditor.getState().history.past).toHaveLength(2);
+  });
+
   test("dragging a ball is one undo step, however many moves it takes", () => {
     const s = useEditor.getState();
     s.loadLayout(rack, { source: "rack", mode: "replace" });

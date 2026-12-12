@@ -1,7 +1,8 @@
 import { defaultGameState, getPlayerLevel } from "@baize/planner";
 import type { GameState, PlannedShot } from "@baize/planner";
 import type { PocketId } from "@baize/physics";
-import type { GameType } from "@baize/tables";
+import { defaultBallStyle } from "@baize/tables";
+import type { BallSetSpec } from "@baize/tables";
 import type { Scene } from "../doc/resolve";
 import { sameExceptStyle } from "../doc/types";
 import type { DiagramDoc, DocShot } from "../doc/types";
@@ -20,25 +21,28 @@ export const DEFAULT_LEVEL_ID = "club";
 export const DEFAULT_DEPTH = 3;
 export const DEPTHS = [1, 2, 3, 4] as const;
 
-/** Whether a game state can be played with a ball set of this game. */
-export function fitsBallSet(state: GameState, game: GameType): boolean {
-  switch (game) {
-    case "snooker":
-      return state.game === "snooker";
-    case "blackball":
-      return state.game === "eight-ball" && (state.group === "reds" || state.group === "yellows");
-    case "pool":
-      return (
-        state.game === "nine-ball" ||
-        state.game === "straight" ||
-        (state.game === "eight-ball" && (state.group === "solids" || state.group === "stripes"))
-      );
+/**
+ * Whether a game state can be played with this ball set: snooker sets play snooker; reds and
+ * yellows play eight-ball with reds or yellows; spots and stripes play nine-ball, straight pool
+ * or eight-ball with solids or stripes. The style decides, not the table: either style can be
+ * on either pool-type table.
+ */
+export function fitsBallSet(state: GameState, ballSet: BallSetSpec): boolean {
+  if (ballSet.game === "snooker") return state.game === "snooker";
+  const style = ballSet.style ?? defaultBallStyle(ballSet.game);
+  if (style === "reds-yellows") {
+    return state.game === "eight-ball" && (state.group === "reds" || state.group === "yellows");
   }
+  return (
+    state.game === "nine-ball" ||
+    state.game === "straight" ||
+    (state.game === "eight-ball" && (state.group === "solids" || state.group === "stripes"))
+  );
 }
 
 /** The game the planner plays: the user's choice if it fits the ball set, else the inferred one. */
 export function gameStateFor(scene: Scene, chosen: GameState | undefined): GameState {
-  if (chosen && fitsBallSet(chosen, scene.ballSet.game)) return chosen;
+  if (chosen && fitsBallSet(chosen, scene.ballSet)) return chosen;
   return defaultGameState(scene.ballSet, scene.balls);
 }
 
