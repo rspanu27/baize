@@ -314,3 +314,22 @@ What the pictures show:
 
 Verdict: on these pictures the model is below the hand-written finder (85 % against 93 %), so it
 does not replace it yet.
+
+## Training set v2 (2026-12-12)
+
+`scripts/synth/build_dataset.py` puts every labelled source into one set with a manifest of
+source, group and cross-validation fold:
+
+| Source | Pictures | How it is used |
+| --- | --- | --- |
+| Rendered (`train-v1`) | 2,000 | 1,897 for training, 103 held out for checking |
+| pix2pockets (CC BY 4.0) | 247 | cropped to the hull of its labelled sights; 12 groups by frame and table look; 3 folds of 82 to 83 |
+| Instagram screenshots | 33 (318 balls) | phone-height pictures from public posts of creators who agreed, used for training only and kept outside the repository; 20 groups by table; 3 folds of 11 |
+
+The screenshots were labelled by checking the first model's boxes (at 1,280 input, score
+0.15 and up) by eye: chalk, diamonds, logos, a hand and a duplicate removed; no missed balls
+were found. Because the labels started from that model, a ball both it and the check missed
+would be absent, so recall on the screenshots may read a little high; pix2pockets' labels are
+independent. Each screenshot is cropped to its main table; other tables in view are painted
+over, and two objects that could not be told apart from a ball (a green chalk cube or ball) are
+painted over too.

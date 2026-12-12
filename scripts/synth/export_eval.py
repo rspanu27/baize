@@ -42,7 +42,10 @@ def load(ckpt_path):
 
 def export(model, size, path):
     dummy = torch.zeros(1, 3, size, size)
-    torch.onnx.export(model, dummy, path, input_names=["images"], output_names=["output"], opset_version=17, dynamo=False)
+    try:  # the classic exporter; `dynamo` exists only from PyTorch 2.5
+        torch.onnx.export(model, dummy, path, input_names=["images"], output_names=["output"], opset_version=17, dynamo=False)
+    except TypeError:
+        torch.onnx.export(model, dummy, path, input_names=["images"], output_names=["output"], opset_version=17)
     import onnxruntime as ort
 
     x = np.random.default_rng(0).normal(0, 1, (1, 3, size, size)).astype(np.float32)
