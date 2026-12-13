@@ -95,6 +95,12 @@ const physicsProperties = [
 const MEDIABUNNY_MSG =
   "Use apps/web/src/video/media.ts; it is the only module that may import Mediabunny (MPL-2.0).";
 
+const ORT_MSG =
+  "Use apps/web/src/photo/detector.ts; it is the only module that may import ONNX Runtime Web, and the only one in the photo import that may fetch (the model, from this site).";
+
+/** Ways to reach the network that the photo import must not use outside detector.ts. */
+const PHOTO_NETWORK = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource"];
+
 /** Browser storage the video screen must not touch (a clip is never stored). */
 const VIDEO_STORAGE = ["indexedDB", "caches", "localStorage", "sessionStorage"];
 
@@ -110,6 +116,65 @@ export default tseslint.config(
     rules: {
       // Mediabunny (MPL-2.0) is reached only through src/video/media.ts, so it can be replaced:
       // no static import of it or of a file inside it, and no dynamic import either.
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            { name: "mediabunny", message: MEDIABUNNY_MSG },
+            { name: "onnxruntime-web", message: ORT_MSG },
+          ],
+          patterns: [
+            { group: ["mediabunny/*"], message: MEDIABUNNY_MSG },
+            { group: ["onnxruntime-web/*"], message: ORT_MSG },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "ImportExpression[source.value=/^mediabunny/]",
+          message: MEDIABUNNY_MSG,
+        },
+        {
+          selector: "ImportExpression > TemplateLiteral.source[quasis.0.value.raw=/^mediabunny/]",
+          message: MEDIABUNNY_MSG,
+        },
+        {
+          selector: "ImportExpression[source.value=/^onnxruntime-web/]",
+          message: ORT_MSG,
+        },
+        {
+          selector:
+            "ImportExpression > TemplateLiteral.source[quasis.0.value.raw=/^onnxruntime-web/]",
+          message: ORT_MSG,
+        },
+      ],
+    },
+  },
+  {
+    files: ["apps/web/src/video/media.ts"],
+    rules: { "no-restricted-imports": "off", "no-restricted-syntax": "off" },
+  },
+  {
+    // The photo import reaches the network only to fetch the ball detector's model from this
+    // site, in detector.ts: nothing else in it may fetch, so the photo cannot be sent.
+    files: ["apps/web/src/photo/**/*.{ts,tsx}"],
+    ignores: ["apps/web/src/photo/detector.ts"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        ...PHOTO_NETWORK.map((name) => ({ name, message: ORT_MSG })),
+      ],
+      "no-restricted-properties": [
+        "error",
+        ...PHOTO_NETWORK.map((property) => ({ property, message: ORT_MSG })),
+        { property: "sendBeacon", message: ORT_MSG },
+      ],
+    },
+  },
+  {
+    files: ["apps/web/src/photo/detector.ts"],
+    rules: {
       "no-restricted-imports": [
         "error",
         {
@@ -129,10 +194,6 @@ export default tseslint.config(
         },
       ],
     },
-  },
-  {
-    files: ["apps/web/src/video/media.ts"],
-    rules: { "no-restricted-imports": "off", "no-restricted-syntax": "off" },
   },
   {
     // A clip and everything made from it stay in memory on this device: the video screen never

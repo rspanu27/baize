@@ -177,3 +177,53 @@ Independent review (8.4): one high finding (two "nothing is sent" e2e tests coul
 
 Known gaps: a faint band can show around the lamp's centre, because Chrome does not dither gradients. The video overlays (canvas) keep the flat table look.
 
+## Phase 5, stage B: the trained detector in the browser (task 5.13, 2026-12-14)
+
+Built, awaiting the independent review (task 5.14): photo import finds the balls with the trained ball detector (YOLOX-Nano v2, task 5.12),
+run with ONNX Runtime Web 1.31.1 in the analysis worker: WebGPU where the browser has it and
+JSPI, otherwise WebAssembly on the CPU. The hand-written finder stays as the fallback when the
+model cannot be loaded or run; the review dialog records which one ran. `packages/vision`
+prepares the model's input and reads its output but still never reaches the network; only
+`apps/web/src/photo/detector.ts` may import ONNX Runtime or fetch, and it fetches the model and
+the runtime's WebAssembly from the site itself. The video screen's first-frame calibration uses
+the same worker, so it gets the detector too.
+
+Figures (pix2pockets, 231 pictures, corners given; docs/DATASETS.md): balls found 92.5 % to
+97.6 %, named 90.4 % to 91.5 %, position error median 0.17 % to 0.09 % and 95th percentile
+0.89 % to 0.37 % of the table length, false balls 0.34 to 0.01 per picture. Optimistic:
+pix2pockets was in the training set.
+
+Speed (`apps/web/scripts/measure-photo-speed.mjs`, production build, Chromium, the project's
+laptop, a 12-megapixel synthetic photo, median of 3 from choosing the file to the review
+shown, model and runtime loaded from the local server each time):
+
+| Backend | CPU slowed 1x | 4x | 6x | Target |
+| --- | --- | --- | --- | --- |
+| WASM (headless) | 1.41 s | 1.73 s | 1.93 s | 8 s |
+| WebGPU (JSPI, in a window) | 1.94 to 3.03 s (two runs) | 2.19 to 2.31 s | 2.42 to 2.52 s | 3 s |
+| hand-written finder, for comparison (2026-11-15) | 0.74 s | 2.6 s | 4.1 s | |
+
+A real 4,619 x 2,598 pix2pockets picture on WASM: 1.48 s. In Node the stages are: finding
+the table 0.07 s, the model's input 0.07 to 0.09 s, the model 0.43 to 0.51 s, placing and
+naming 0.04 s, plus 0.43 s once to create the session. Chromium's CPU slow-down does not reach
+the worker, so the 4x and 6x rows understate a slow phone. Scaling the 1x time by the slow-down
+the hand-written finder showed when it ran on the page (5.5 times at 6x) gives about 7.7 s on
+WASM, just inside 8 s; not measured on a phone. WebGPU is slower than WASM on this laptop for
+one picture, because each new worker sets up its GPU shaders again; it is inside the 3 s target
+here but at its edge in one run. First use also downloads about 8 to 8.6 MB (the model, 4.1 MB, and
+the runtime's WebAssembly, 3.9 MB compressed for WASM or 4.5 MB for WebGPU); later imports use
+the browser's cache. That download time is not in the figures above.
+
+Checks: `pnpm check` (tables 254, physics 402, planner 127, vision 163, web 875 tests), the build and its licence check (now also: ONNX Runtime's header, the
+notices, the served model and no file over 25 MiB), and the 36 Playwright tests with `CI=1`,
+including that the photo import uses the detector, works without the model, and sends
+nothing except same-origin GETs of its code, the model and the runtime.
+
+Known gaps:
+- Not measured on the project's own phone photos, nor on a real phone.
+- Browsers with WebGPU but without JSPI (Safari, Firefox) use the CPU: ONNX Runtime's other
+  WebGPU builds are over the host's 25 MiB file limit.
+- The served notices point to ONNX Runtime's ThirdPartyNotices.txt for the libraries compiled
+  into its WebAssembly instead of repeating them.
+- Task 5.14 (independent review) is still to do.
+

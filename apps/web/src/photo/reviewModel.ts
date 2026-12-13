@@ -192,6 +192,16 @@ export interface ReviewInitial {
   camera?: Camera;
   cornersDetected: boolean;
   balls: ReviewBall[];
+  /** Which finder found the balls: "detector/webgpu", "detector/wasm" or "hand-written". */
+  ballFinder?: string;
+}
+
+/** Which finder found the balls of a result, with where the detector ran. */
+export function ballFinderOf(result: ImportResult): string | undefined {
+  const { ballFinder, detectorBackend } = result.diagnostics;
+  if (ballFinder === "detector")
+    return detectorBackend ? `detector/${detectorBackend}` : "detector";
+  return ballFinder;
 }
 
 /** The review's starting point from an import result. */
@@ -202,6 +212,7 @@ export function reviewInitial(result: ImportResult): ReviewInitial {
     ...(result.diagnostics.camera ? { camera: result.diagnostics.camera } : {}),
     cornersDetected: result.diagnostics.cornersDetected,
     balls: reviewBalls(result.layout),
+    ...(ballFinderOf(result) ? { ballFinder: ballFinderOf(result) } : {}),
   };
 }
 

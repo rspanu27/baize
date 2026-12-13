@@ -95,6 +95,12 @@ export interface ImportDiagnostics {
   camera?: Camera;
   /** Milliseconds per stage, for the speed target. */
   timingsMs: Record<string, number>;
+  /** Which finder found the balls: the trained detector or the hand-written one. */
+  ballFinder?: "detector" | "hand-written";
+  /** Why the detector was not used, when it was asked for and the hand-written one was. */
+  detectorProblem?: string;
+  /** Where the detector ran (for example "webgpu" or "wasm"), set by whoever ran it. */
+  detectorBackend?: string;
 }
 
 export interface ImportResult {

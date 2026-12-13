@@ -1,26 +1,14 @@
 import { sanitizeLayout } from "@baize/tables";
-import type { BallSetSpec, Layout, TableSpec } from "@baize/tables";
-import { findBalls } from "./balls/findBalls";
+import type { BallSetSpec, Layout, LayoutBall, TableSpec } from "@baize/tables";
+import { decodeDetections, detectorInput, tableCrop } from "./balls/detector";
+import type { BallDetector } from "./balls/detector";
+import { findBalls, placeDetectedBalls } from "./balls/findBalls";
 import { cameraFromCorners } from "./geometry/camera";
 import { homographyFromCorners } from "./geometry/homography";
 import { findTable } from "./table/findTable";
 import { cross } from "./table/quad";
 import type { Camera, ImportOptions, ImportResult, PhotoImage, TableCorners } from "./types";
 
-/**
- * One photo to a layout of balls.
- *
- * 1. The table: its four corners, given by the person or found from the cloth.
- * 2. The camera behind those corners, which are at the height of the cushion noses.
- * 3. The balls, each with a kind and a confidence.
- * 4. Sanity: balls kept inside the cushions and apart, duplicate identities resolved by
- *    confidence (`sanitizeLayout` from `@baize/tables`, the same rules the editor uses).
- *
- * The photo is only read. Nothing here keeps a reference to it after returning.
- *
- * `now` supplies a clock for the timings (for example `() => performance.now()`); without it
- * the timings are left empty, which keeps this function free of any global.
- */
 /**
  * True when the corners make a strictly convex four-sided figure, turning the way a table's
  * corners turn on the screen in the order of `TableCorners`. A dragged corner can fold the
@@ -43,62 +31,160 @@ function convexClockwise(corners: TableCorners): boolean {
 /** Smallest turn at a corner, as a share of the square of the photo's size (a near-straight corner). */
 const MIN_TURN = 1e-4;
 
-export function importPhoto(
-  image: PhotoImage,
-  table: TableSpec,
-  ballSet: BallSetSpec,
-  options: ImportOptions & { now?: () => number } = {},
-): ImportResult {
+type Timed = <T>(name: string, work: () => T) => T;
+
+/** Clocked work: each stage's time goes into `timingsMs` when a clock is given. */
+function timer(clock: (() => number) | undefined): {
+  timingsMs: Record<string, number>;
+  timed: Timed;
+} {
   const timingsMs: Record<string, number> = {};
-  const clock = options.now;
-  const timed = <T>(name: string, work: () => T): T => {
+  const timed: Timed = (name, work) => {
     if (!clock) return work();
     const start = clock();
     const out = work();
     timingsMs[name] = clock() - start;
     return out;
   };
+  return { timingsMs, timed };
+}
+
+/** Steps 1 and 2: the corners and the camera, or the problem that stops the import. */
+function locate(
+  image: PhotoImage,
+  table: TableSpec,
+  options: ImportOptions,
+  timed: Timed,
+  timingsMs: Record<string, number>,
+):
+  | { ok: true; corners: TableCorners; camera: Camera; cornersDetected: boolean }
+  | { ok: false; result: ImportResult } {
   const empty: Layout = { balls: [] };
   const cornerHeightM = options.cornerHeightM ?? table.cushion.noseHeightM;
   const { widthM, lengthM } = table.playingArea;
-
-  let corners: TableCorners | undefined = options.corners;
-  let camera: Camera | undefined;
-  const cornersDetected = corners === undefined;
-  if (corners) {
-    const given = corners;
-    camera = timed("camera", () => {
+  const cornersDetected = options.corners === undefined;
+  if (options.corners) {
+    const given = options.corners;
+    const camera = timed("camera", () => {
       if (!convexClockwise(given)) return undefined;
       const h = homographyFromCorners(given, widthM, lengthM);
       return h ? cameraFromCorners(h, image.widthPx, image.heightPx, cornerHeightM) : undefined;
     });
     if (!camera) {
       return {
-        problem: "corners-invalid",
-        corners,
-        layout: empty,
-        diagnostics: { cornersDetected, timingsMs },
+        ok: false,
+        result: {
+          problem: "corners-invalid",
+          corners: given,
+          layout: empty,
+          diagnostics: { cornersDetected, timingsMs },
+        },
       };
     }
-  } else {
-    const found = timed("table", () => findTable(image, table, cornerHeightM));
-    if (!found) {
-      return {
+    return { ok: true, corners: given, camera, cornersDetected };
+  }
+  const found = timed("table", () => findTable(image, table, cornerHeightM));
+  if (!found) {
+    return {
+      ok: false,
+      result: {
         problem: "table-not-found",
         layout: empty,
         diagnostics: { cornersDetected, timingsMs },
-      };
-    }
-    corners = found.corners;
-    camera = found.camera;
+      },
+    };
   }
+  return { ok: true, corners: found.corners, camera: found.camera, cornersDetected };
+}
 
-  const seen = camera;
-  const balls = timed("balls", () => findBalls(image, table, ballSet, seen, cornerHeightM));
+/**
+ * One photo to a layout of balls.
+ *
+ * 1. The table: its four corners, given by the person or found from the cloth.
+ * 2. The camera behind those corners, which are at the height of the cushion noses.
+ * 3. The balls, each with a kind and a confidence.
+ * 4. Sanity: balls kept inside the cushions and apart, duplicate identities resolved by
+ *    confidence (`sanitizeLayout` from `@baize/tables`, the same rules the editor uses).
+ *
+ * The photo is only read. Nothing here keeps a reference to it after returning.
+ *
+ * This one finds the balls with the hand-written finder (`findBalls`).
+ *
+ * `now` supplies a clock for the timings (for example `() => performance.now()`); without it
+ * the timings are left empty, which keeps this function free of any global.
+ */
+export function importPhoto(
+  image: PhotoImage,
+  table: TableSpec,
+  ballSet: BallSetSpec,
+  options: ImportOptions & { now?: () => number } = {},
+): ImportResult {
+  const { timingsMs, timed } = timer(options.now);
+  const where = locate(image, table, options, timed, timingsMs);
+  if (!where.ok) return where.result;
+  const { corners, camera, cornersDetected } = where;
+  const cornerHeightM = options.cornerHeightM ?? table.cushion.noseHeightM;
+  const balls = timed("balls", () => findBalls(image, table, ballSet, camera, cornerHeightM));
   const clean = timed("sanity", () => sanitizeLayout({ balls }, table, ballSet));
   return {
     corners,
     layout: clean.layout,
-    diagnostics: { cornersDetected, camera, timingsMs },
+    diagnostics: { cornersDetected, camera, timingsMs, ballFinder: "hand-written" },
+  };
+}
+
+/**
+ * As `importPhoto`, with the balls found by a trained detector (`detector`, which runs the
+ * model; see balls/detector.ts) on the part of the photo around the table, then placed and
+ * named as the hand-written finder's are. When there is no detector, or it fails, the
+ * hand-written finder is used instead and `diagnostics.detectorProblem` says why.
+ */
+export async function importPhotoWithDetector(
+  image: PhotoImage,
+  table: TableSpec,
+  ballSet: BallSetSpec,
+  detector: BallDetector | undefined,
+  options: ImportOptions & { now?: () => number; minScore?: number } = {},
+): Promise<ImportResult> {
+  const clock = options.now;
+  const { timingsMs, timed } = timer(clock);
+  const where = locate(image, table, options, timed, timingsMs);
+  if (!where.ok) return where.result;
+  const { corners, camera, cornersDetected } = where;
+  const cornerHeightM = options.cornerHeightM ?? table.cushion.noseHeightM;
+
+  let balls: LayoutBall[] | undefined;
+  let detectorProblem: string | undefined;
+  if (detector) {
+    try {
+      const crop = tableCrop(image, table, camera, cornerHeightM);
+      const { input, scale } = timed("detectorInput", () => detectorInput(image, crop));
+      const start = clock?.();
+      const output = await detector(input);
+      if (start !== undefined && clock) timingsMs.detector = clock() - start;
+      const found = timed("detectorOutput", () =>
+        decodeDetections(output, crop, scale, options.minScore),
+      );
+      balls = timed("balls", () => placeDetectedBalls(image, table, ballSet, camera, found));
+    } catch (e) {
+      detectorProblem = e instanceof Error && e.message ? e.message : "the detector failed";
+    }
+  } else {
+    detectorProblem = "no detector";
+  }
+  const ballFinder = balls ? "detector" : "hand-written";
+  balls ??= timed("balls", () => findBalls(image, table, ballSet, camera, cornerHeightM));
+  const placed = balls;
+  const clean = timed("sanity", () => sanitizeLayout({ balls: placed }, table, ballSet));
+  return {
+    corners,
+    layout: clean.layout,
+    diagnostics: {
+      cornersDetected,
+      camera,
+      timingsMs,
+      ballFinder,
+      ...(detectorProblem ? { detectorProblem } : {}),
+    },
   };
 }

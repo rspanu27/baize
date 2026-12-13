@@ -23,7 +23,9 @@ videos you import are never uploaded or stored.
 - **Sharing and export:** the whole diagram is stored in the link, so sharing the link shares the
   diagram. PNG and SVG export in three looks (table colours, print, dark), plus built-in drills.
 - **Photo import:** take or choose a photo of your table, and the table and balls are found and
-  placed in the editor for you to check and correct.
+  placed in the editor for you to check and correct. The balls are found by a small trained
+  detector that runs in the browser (falling back to hand-written image analysis if it cannot
+  load).
 - **Position-play planner:** given a layout, it searches with the simulator for a route through
   the balls (which ball, which pocket, how to hit it and where the cue ball should stop) for
   snooker break-building and pool runouts, and suggests safeties when nothing is on. It can also
@@ -37,10 +39,9 @@ videos you import are never uploaded or stored.
 Work in progress. The editor, physics, playback, planner and video overlays are built and
 tested. Still to do:
 
-- Photo import finds balls with hand-written image analysis for now. A trained ball detector is
-  being built (`scripts/synth/`) and will run in the browser.
 - Photo import and video tracking have been measured on public and synthetic pictures, but not
-  yet on the project's own photos and clips.
+  yet on the project's own photos and clips. The ball detector has been measured only on
+  pictures from the same public set it was partly trained on.
 
 The task board is [docs/TASKS.md](docs/TASKS.md) and the progress log is
 [docs/PROGRESS.md](docs/PROGRESS.md).
@@ -97,7 +98,26 @@ draws on Dr. Dave Alciatore's work on throw, squirt and cloth friction. The open
 simulator [pooltool](https://github.com/ekiefl/pooltool) was a design reference and was used to
 check the cushion models. No code was copied from it.
 
+## Thanks
+
+The ball detector learned partly from pictures that others made:
+
+- **Nguyen Baylatry** ([@nguyenbaylatrypool](https://www.instagram.com/nguyenbaylatrypool/)) and
+  **Bralen Martin** ([@traveling.pool.hustler](https://www.instagram.com/traveling.pool.hustler/)),
+  who let us use screenshots of their Instagram posts. They are the only real phone-height
+  pictures it was trained on.
+- The authors of **pix2pockets** (Technical University of Denmark), whose labelled
+  [8-Ball Pool set](https://universe.roboflow.com/bachelorthesis/8-ball-pool-l530o)
+  ([paper](https://arxiv.org/abs/2504.12045), [project page](https://pix2pockets.compute.dtu.dk/))
+  is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its labels were
+  reduced to one class ("ball") and its pictures cropped to the table for training; none of its
+  pictures is in this repository or on the site.
+
+The detector is a YOLOX-Nano ([YOLOX](https://github.com/Megvii-BaseDetection/YOLOX), Apache-2.0,
+Megvii) fine-tuned from YOLOX's own published weights. See
+[docs/DATASETS.md](docs/DATASETS.md) for how it was trained.
+
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Third-party software used by the web app and its licences are
-listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+MIT, see [LICENSE](LICENSE). Third-party software used by the web app, the ball detector's
+model, and their licences are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

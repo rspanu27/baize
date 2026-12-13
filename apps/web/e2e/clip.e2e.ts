@@ -91,7 +91,8 @@ test("a clip is opened, its table found on the first frame and confirmed, and no
   // Everything from here on is watched: choosing the clip, calibrating, confirming, closing.
   const requests: { url: string; method: string; body: boolean; type: string }[] = [];
   const framesSent: number[] = [];
-  page.on("request", (r) =>
+  // On the context, so that requests made by the workers are seen too.
+  page.context().on("request", (r) =>
     requests.push({
       url: r.url(),
       method: r.method(),
@@ -150,8 +151,9 @@ test("a clip is opened, its table found on the first frame and confirmed, and no
   await expect(page.getByRole("button", { name: "Overlay a clip" })).toBeFocused();
 
   // Nothing was sent: only the page fetching its own code (the video screen, loaded when the
-  // clip was chosen, and the table finder's worker): GET, no body, this site, a script, a short
-  // path and a short plain query. No sizeable WebSocket message, nothing from the clip stored,
+  // clip was chosen, and the table finder's worker) and that worker fetching the ball detector's
+  // model and ONNX Runtime's WebAssembly: GET, no body, this site, a script (or those two files
+  // by name), a short path and a short plain query. No sizeable WebSocket message, nothing from the clip stored,
   // nothing in the link, and the diagram unchanged.
   const origin = new URL(page.url()).origin;
   const sent = requests.filter((r) => {
@@ -161,7 +163,9 @@ test("a clip is opened, its table found on the first frame and confirmed, and no
       r.method === "GET" &&
       !r.body &&
       url.origin === origin &&
-      r.type === "script" &&
+      (r.type === "script" ||
+        url.pathname.endsWith("/models/ball-detector.onnx") ||
+        /\/ort-wasm-simd-threaded(\.jspi)?(-[\w-]+)?\.wasm$/.test(url.pathname)) &&
       r.url.length <= 300 &&
       /^(\?[\w=&.-]{0,40})?$/.test(url.search);
     return !ownCode;

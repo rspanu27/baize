@@ -13,6 +13,7 @@ import {
   PAD_FRACTION,
   addReviewBall,
   arrowStep,
+  ballFinderOf,
   ballMarkers,
   calibrationSummary,
   confirmedLayout,
@@ -82,6 +83,8 @@ export interface PhotoReviewViewProps {
   busy: boolean;
   /** How many times the balls have been found again (for tests that wait for it). */
   runs: number;
+  /** Which finder found the balls (for tests and measurements; see `ballFinderOf`). */
+  ballFinder?: string;
   canConfirm: boolean;
   kinds: readonly KindChoice[];
   selectedId: number | undefined;
@@ -261,6 +264,7 @@ export function PhotoReviewView(props: PhotoReviewViewProps) {
         aria-modal="true"
         aria-labelledby={titleId}
         data-runs={props.runs}
+        data-ball-finder={props.ballFinder}
         tabIndex={-1}
         onKeyDown={onDialogKey}
       >
@@ -556,10 +560,12 @@ export function PhotoReviewDialog(props: PhotoReviewDialogProps) {
     problem: ImportProblem | undefined;
     camera: Camera | undefined;
     cornersDetected: boolean;
+    ballFinder: string | undefined;
   }>({
     problem: initial.problem,
     camera: initial.camera,
     cornersDetected: initial.cornersDetected,
+    ballFinder: initial.ballFinder,
   });
   const [balls, setBalls] = useState<ReviewBall[]>(initial.balls);
   const [selectedId, setSelectedId] = useState<number | undefined>(undefined);
@@ -612,6 +618,7 @@ export function PhotoReviewDialog(props: PhotoReviewDialogProps) {
         problem: result.problem,
         camera: result.diagnostics.camera,
         cornersDetected: result.diagnostics.cornersDetected,
+        ballFinder: ballFinderOf(result),
       });
       setBalls(reviewBalls(result.layout));
       setFailed(false);
@@ -646,6 +653,7 @@ export function PhotoReviewDialog(props: PhotoReviewDialogProps) {
       hasCamera={analysis.camera !== undefined && analysis.problem === undefined}
       busy={busy}
       runs={runs}
+      ballFinder={analysis.ballFinder}
       canConfirm={status.canConfirm}
       kinds={kinds}
       selectedId={selectedId}

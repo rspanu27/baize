@@ -7,6 +7,9 @@ export default defineConfig({
     // Loaded only when a video is opened (src/video/media.ts). Prepared when the dev server
     // starts, so that the first use does not make the dev server reload the page.
     include: ["mediabunny"],
+    // ONNX Runtime Web finds its WebAssembly beside its own module; pre-bundling would move
+    // the module away from it (src/photo/detector.ts also gives the paths explicitly).
+    exclude: ["onnxruntime-web"],
   },
   build: {
     rolldownOptions: {

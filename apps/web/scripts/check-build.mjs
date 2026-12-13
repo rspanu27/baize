@@ -5,9 +5,14 @@
 //   header (the Mozilla Public License and its copyright holder, Vanilagy);
 // - the notices file is served with the site (dist/third-party-notices.txt);
 // - the editor's main chunk (index-*.js) carries none of Mediabunny's code.
+// And for ONNX Runtime Web and the ball detector (task 5.13):
+// - the chunk that carries ONNX Runtime keeps its MIT header (Microsoft Corporation);
+// - the notices name ONNX Runtime and the model's Apache-2.0 licence and training data;
+// - the model is served (dist/models/ball-detector.onnx);
+// - no file is larger than the host allows (25 MiB a file on Cloudflare Pages).
 // Exits non-zero, saying what is wrong, otherwise.
 
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -50,10 +55,44 @@ for (const main of mains) {
   }
 }
 
+// ONNX Runtime Web (MIT): its header stays with its code.
+const ortChunks = files.filter((f) => read(f).includes("onnxruntime"));
+if (ortChunks.length === 0) problems.push("no chunk carries ONNX Runtime Web");
+for (const chunk of ortChunks) {
+  const code = read(chunk);
+  if (/ONNX Runtime/.test(code) && !/Copyright \(c\) Microsoft Corporation/.test(code)) {
+    problems.push(`${chunk} carries ONNX Runtime without its copyright header`);
+  }
+}
+if (existsSync(`${dist}third-party-notices.txt`)) {
+  const notices = readFileSync(`${dist}third-party-notices.txt`, "utf8");
+  for (const [name, pattern] of [
+    ["ONNX Runtime Web", /ONNX Runtime Web/],
+    ["the Apache License (YOLOX)", /Apache License\s+Version 2\.0/],
+    ["pix2pockets' CC BY 4.0 attribution", /pix2pockets[\s\S]*CC BY 4\.0/],
+  ]) {
+    if (!pattern.test(notices)) problems.push(`the notices lack ${name}`);
+  }
+}
+if (!existsSync(`${dist}models/ball-detector.onnx`)) {
+  problems.push("dist/models/ball-detector.onnx is missing: photo import would fall back");
+}
+const LIMIT = 25 * 1024 * 1024;
+const walk = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(`${dir}${e.name}/`) : [`${dir}${e.name}`],
+  );
+for (const file of walk(dist)) {
+  const size = statSync(file).size;
+  if (size > LIMIT) {
+    problems.push(`${file.slice(dist.length)} is ${(size / 2 ** 20).toFixed(1)} MiB, over 25 MiB`);
+  }
+}
+
 if (problems.length > 0) {
   console.error(`Build check failed:\n- ${problems.join("\n- ")}`);
   process.exit(1);
 }
 console.log(
-  `Build check passed: ${chunks.join(", ")} keeps the MPL-2.0 header, the notices are served, and ${mains.join(", ")} has no Mediabunny code.`,
+  `Build check passed: ${chunks.join(", ")} keeps the MPL-2.0 header, the notices are served, ${mains.join(", ")} has no Mediabunny code, ${ortChunks.join(", ")} keeps ONNX Runtime's header, the model is served, and every file is within 25 MiB.`,
 );

@@ -72,3 +72,48 @@ describe("the video screen stores nothing", () => {
     expect(await errors(source, "apps/web/src/video/__guard__.ts")).toEqual([]);
   });
 });
+
+describe("ONNX Runtime and the network only through detector.ts in the photo import", () => {
+  const imports: [string, string][] = [
+    ["a static import", 'import * as ort from "onnxruntime-web";\nexport const a = ort;\n'],
+    ["a build of it", 'import * as ort from "onnxruntime-web/wasm";\nexport const a = ort;\n'],
+    ["a dynamic import", 'export const a = import("onnxruntime-web/jspi");\n'],
+    ["a dynamic import with a template", "export const a = import(`onnxruntime-web`);\n"],
+  ];
+
+  test.each(imports)("rejects %s elsewhere in the app", async (_name, source) => {
+    for (const path of [
+      "apps/web/src/photo/__guard__.ts",
+      "apps/web/src/components/__guard__.tsx",
+    ]) {
+      expect((await errors(source, path)).join("\n")).toMatch(/detector\.ts/);
+    }
+  });
+
+  test.each(imports)("allows %s in detector.ts", async (_name, source) => {
+    expect(await errors(source, "apps/web/src/photo/detector.ts")).toEqual([]);
+  });
+
+  const network: [string, string][] = [
+    ["fetch", 'export const a = fetch("/upload", { method: "POST" });\n'],
+    ["self.fetch", 'export const a = self.fetch("/upload");\n'],
+    ["XMLHttpRequest", "export const a = new XMLHttpRequest();\n"],
+    ["WebSocket", 'export const a = new WebSocket("wss://example.test");\n'],
+    ["navigator.sendBeacon", 'export const a = navigator.sendBeacon("/x");\n'],
+  ];
+
+  test.each(network)("rejects %s in the photo import", async (_name, source) => {
+    expect((await errors(source, "apps/web/src/photo/__guard__.ts")).length).toBeGreaterThan(0);
+  });
+
+  test("detector.ts may fetch the model, and still not import Mediabunny", async () => {
+    expect(
+      await errors('export const a = fetch("/models/x.onnx");\n', "apps/web/src/photo/detector.ts"),
+    ).toEqual([]);
+    expect(
+      (
+        await errors('export const a = import("mediabunny");\n', "apps/web/src/photo/detector.ts")
+      ).join("\n"),
+    ).toMatch(/media\.ts/);
+  });
+});

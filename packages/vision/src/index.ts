@@ -8,10 +8,19 @@ export {
   invertHomography,
   tableToImage,
 } from "./geometry/homography";
-export { importPhoto } from "./importPhoto";
+export { importPhoto, importPhotoWithDetector } from "./importPhoto";
 export { describeSummary, quantile, scorePhoto, summarise } from "./evaluate";
 export type { PhotoScore, PlacedBall, SetSummary } from "./evaluate";
-export { ballInPhoto, findBalls } from "./balls/findBalls";
+export { ballInPhoto, findBalls, placeDetectedBalls } from "./balls/findBalls";
+export {
+  DETECTOR_INPUT_SIDE,
+  DETECTOR_MIN_SCORE,
+  DETECTOR_NMS_IOU,
+  decodeDetections,
+  detectorInput,
+  tableCrop,
+} from "./balls/detector";
+export type { BallDetector, DetectedBall, DetectorInput, PixelBox } from "./balls/detector";
 export type { FoundBall } from "./balls/findBalls";
 export { CORNER_OUTSIDE_SHARE, findTable } from "./table/findTable";
 export type { FoundTable } from "./table/findTable";

@@ -367,3 +367,58 @@ How far to trust these:
 Training note: YOLOX 0.1.1rc0's label assignment raised an error under mixed precision on every
 picture and fell back to the CPU each time (its log calls this "OOM"). The results are the same
 as on the GPU, only slower; a fix would cut the training time.
+
+## The detector in the import (2026-12-14)
+
+Task 5.13: the import now finds balls with the v2 model, run by ONNX Runtime Web (WASM, one
+thread, as in a browser without WebGPU) on the picture cropped to the table it has found or been
+given; the balls are then placed and named by the same code as before. Measured with
+`packages/vision/test/realSet.test.ts` (`BAIZE_DETECTOR_MODEL` set to the model), on the same
+231 pictures as every row above:
+
+|                                    | Target | Corners given, hand-written | Corners given, detector | Nothing given, hand-written | Nothing given, detector |
+| ---------------------------------- | ------ | --------------------------- | ----------------------- | --------------------------- | ----------------------- |
+| Pictures                           |        | 231                         | 231                     | 188                         | 188                     |
+| Balls found                        | 95 %   | 92.5 %                      | 97.6 %                  | 94.2 %                      | 98.8 %                  |
+| Named (to the group)               | 90 %   | 90.4 %                      | 91.5 %                  | 90.6 %                      | 93.0 %                  |
+| Position error, median             | 0.6 %  | 0.17 %                      | 0.09 %                  | 0.22 %                      | 0.19 %                  |
+| Position error, 95th percentile    | 1.5 %  | 0.89 %                      | 0.37 %                  | 0.88 %                      | 0.85 %                  |
+| False balls per picture            | 0      | 0.34                        | 0.01                    | 0.38                        | 0.02                    |
+| Marked uncertain (confidence < 0.6) |       | 82.5 %                      | 82.3 %                  |                             |                         |
+
+"Nothing given" counts the 188 pictures where the table was found right (81.4 %, unchanged:
+the table finder is the same). Time for both runs over the set: about 2 minutes, of which
+0.4 to 0.5 s per picture is the model.
+
+How far to trust these:
+
+- **pix2pockets was in the detector's training set** (all 247 pictures, for the final model).
+  These figures are therefore optimistic; the cross-validated ones above (98.8 % found, 0.06
+  false balls per picture, with each picture judged by a model that had not seen it) are the
+  fairer measure of the model on pictures like these, and even those share tables across folds.
+- The pictures are broadcast frames, not phone photos. The project's own photos remain the test.
+- The lowest score kept hardly matters here: at 0.25, 0.4 and 0.55 the balls found were 97.7,
+  97.6 and 97.4 % and the false balls 0.03, 0.01 and 0.00 per picture (corners given). 0.4,
+  the training check's value, is kept.
+- Four balls in five are marked uncertain with either finder (82.3 % against 82.5 %). The mark
+  comes almost wholly from naming, which is the same code for both: telling the exact pool
+  number from colour alone is rarely sure, and the truth here knows only the group. Worth
+  revisiting with the naming (stage B's open question), not a fault of the detector.
+- Position error halved with corners given because a box's centre is a better ball centre than
+  a disc fitted to the not-cloth pixels, which a shadow or a neighbour pulls aside.
+
+## Credits and attribution for the shipped model
+
+Since 2026-12-14 the model is part of the site, so the data it learned from is credited where
+the site and the repository say what they contain (README "Thanks", `THIRD-PARTY-NOTICES.md`,
+and the served `third-party-notices.txt`):
+
+- **Nguyen Baylatry** (Instagram @nguyenbaylatrypool) and **Bralen Martin** (Instagram
+  @traveling.pool.hustler), whose posts were screenshotted, with their permission, for the 33
+  phone-height training pictures. The screenshots stay outside the repository.
+- **pix2pockets**, "8-Ball Pool" set, by the pix2pockets authors (Technical University of
+  Denmark), CC BY 4.0, with what was changed (classes merged into "ball", sights dropped,
+  pictures cropped to the table). None of its pictures is in the repository or on the site.
+- **YOLOX** (Megvii, Apache-2.0): the network and the starting weights.
+- The rendered pictures use only CC0 assets, which need no credit.
+

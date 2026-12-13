@@ -95,7 +95,8 @@ test("import from a photo: review, confirm, undo, and nothing leaves the page", 
   const png = await syntheticPhoto(page);
   await loadFonts(page);
   // Everything from here on is watched: choosing the photo, reviewing it, confirming.
-  page.on("request", (r) =>
+  // On the context, so that requests made by the analysis worker are seen too.
+  page.context().on("request", (r) =>
     requests.push({
       url: r.url(),
       method: r.method(),
@@ -118,6 +119,8 @@ test("import from a photo: review, confirm, undo, and nothing leaves the page", 
   await expect(dialog.getByRole("button", { name: "Baulk left" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Top right" })).toBeVisible();
   await expect(dialog.getByRole("status").first()).toContainText(/\d+ balls? found/);
+  // The trained detector found them (on the CPU here: the test browser has no GPU).
+  await expect(dialog).toHaveAttribute("data-ball-finder", /^detector/);
   const summary = (await dialog.locator(".photo-summary").textContent()) ?? "";
   expect(Number(/^(\d+) ball/.exec(summary)?.[1])).toBeGreaterThan(0);
 
@@ -132,11 +135,12 @@ test("import from a photo: review, confirm, undo, and nothing leaves the page", 
   await expect(balls).toHaveCount(0);
 
   // Nothing was sent. The only requests allowed are the page fetching its own code for the
-  // analysis worker: GET, no body, this site, a script, a short path and at most a short
-  // plain query (the dev server adds ones such as "?worker_file&type=module"). Anything that
-  // could carry the photo, in a body or in a URL, fails, and so does any sizeable message on
-  // a WebSocket (the dev server keeps one open for reloading). No image data was stored, and
-  // the link carries none.
+  // analysis worker, and the worker fetching the ball detector's model and ONNX Runtime's
+  // WebAssembly: GET, no body, this site, a script (or those two files by name), a short path
+  // and at most a short plain query (the dev server adds ones such as
+  // "?worker_file&type=module"). Anything that could carry the photo, in a body or in a URL,
+  // fails, and so does any sizeable message on a WebSocket (the dev server keeps one open for
+  // reloading). No image data was stored, and the link carries none.
   const origin = new URL(page.url()).origin;
   const sent = requests.filter((r) => {
     if (r.url.startsWith("blob:") || r.url.startsWith("data:")) return false;
@@ -145,12 +149,16 @@ test("import from a photo: review, confirm, undo, and nothing leaves the page", 
       r.method === "GET" &&
       !r.body &&
       url.origin === origin &&
-      r.type === "script" &&
+      (r.type === "script" ||
+        url.pathname.endsWith("/models/ball-detector.onnx") ||
+        /\/ort-wasm-simd-threaded(\.jspi)?(-[\w-]+)?\.wasm$/.test(url.pathname)) &&
       r.url.length <= 300 &&
       /^(\?[\w=&.-]{0,40})?$/.test(url.search);
     return !ownCode;
   });
   expect(sent).toEqual([]);
+  // The watch does see the worker's requests: the model was fetched by it.
+  expect(requests.some((r) => r.url.endsWith("/models/ball-detector.onnx"))).toBe(true);
   expect(framesSent.filter((n) => n > 256)).toEqual([]);
   const stored = await page.evaluate(() => {
     const out: string[] = [];
@@ -168,6 +176,18 @@ test("import from a photo: review, confirm, undo, and nothing leaves the page", 
   expect(hash).not.toMatch(/data:image|blob:|iVBOR/);
   expect(hash.length).toBeLessThan(5_000);
   expect(errors).toEqual([]);
+});
+
+test("without the model, the hand-written ball finder is used", async ({ page }) => {
+  // The model file is missing from the site: the import must still find the balls.
+  await page
+    .context()
+    .route("**/models/ball-detector.onnx", (route) => route.fulfill({ status: 404, body: "" }));
+  const dialog = await openReview(page);
+  await expect(dialog).toHaveAttribute("data-ball-finder", "hand-written");
+  await expect(dialog.getByRole("status").first()).toContainText(/\d+ balls? found/);
+  const summary = (await dialog.locator(".photo-summary").textContent()) ?? "";
+  expect(Number(/^(\d+) ball/.exec(summary)?.[1])).toBeGreaterThan(0);
 });
 
 test("cancel leaves the table unchanged", async ({ page }) => {

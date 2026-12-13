@@ -108,6 +108,8 @@ interface Disc {
   v: number;
   r: number;
   score: number;
+  /** How sure the finder is that this is a ball, 0 to 1; from `score` when absent. */
+  shape?: number;
 }
 
 function hexToYcc(hex: string): { y: number; cb: number; cr: number } {
@@ -211,20 +213,16 @@ function distinctness(img: WorkImage, mask: Uint8Array, cloth: ClothModel, d: Di
 }
 
 /**
- * Finds the balls on a table whose corners (and so its camera) are known. `camera` must be
- * the camera in table coordinates with heights measured from the cloth, as `findTable` and
- * `cameraFromCorners` return it.
+ * The working copy of the part of the photo that holds the table and its rails, at the detail
+ * the balls need: averaging blocks of pixels quiets the noise, but the farthest ball must keep
+ * a few pixels of radius.
  */
-export function findBalls(
+function workImageFor(
   image: PhotoImage,
   table: TableSpec,
   ballSet: BallSetSpec,
   camera: Camera,
-  /** Height above the cloth of the cushion tops and rails as seen; the nose height by default. */
-  surroundHeightM: number = table.cushion.noseHeightM,
-  /** For tests: `darkPass: false` leaves out the second pass for dark balls. */
-  passes: { darkPass?: boolean } = {},
-): FoundBall[] {
+): WorkImage {
   const { widthM: W, lengthM: L } = table.playingArea;
   // Work on the part of the photo that holds the table and its rails, not on all of it: a
   // table that fills a fifth of the photo would otherwise be shrunk until a ball is three
@@ -285,7 +283,26 @@ export function findBalls(
     Math.ceil(partSide / MAX_WORK_SIDE),
     Math.min(wholeBlock, Math.floor(farRadiusPx / FAR_BALL_RADIUS_PX)),
   );
-  const img = toWorkImage(image, MAX_WORK_SIDE, bounds, block);
+  return toWorkImage(image, MAX_WORK_SIDE, bounds, block);
+}
+
+/**
+ * Finds the balls on a table whose corners (and so its camera) are known. `camera` must be
+ * the camera in table coordinates with heights measured from the cloth, as `findTable` and
+ * `cameraFromCorners` return it.
+ */
+export function findBalls(
+  image: PhotoImage,
+  table: TableSpec,
+  ballSet: BallSetSpec,
+  camera: Camera,
+  /** Height above the cloth of the cushion tops and rails as seen; the nose height by default. */
+  surroundHeightM: number = table.cushion.noseHeightM,
+  /** For tests: `darkPass: false` leaves out the second pass for dark balls. */
+  passes: { darkPass?: boolean } = {},
+): FoundBall[] {
+  const { widthM: W, lengthM: L } = table.playingArea;
+  const img = workImageFor(image, table, ballSet, camera);
   const cloth = findClothModel(img);
   if (!cloth) return [];
   // Pixels taken for cloth in shadow: darker than the cloth, with its hue. A dark ball that
@@ -625,6 +642,61 @@ export function findBalls(
   return nameBalls(img, taken, ballSet);
 }
 
+/**
+ * A detected ball's centre may be this share of a ball radius farther out than a ball's
+ * centre can be (touching a cushion) and still be kept; the sanity step then puts it back
+ * inside. Boxes are a pixel or two off, which at the far cushion is a centimetre or more.
+ */
+const DETECTED_SLACK_RADII = 0.5;
+/** A detection scoring this or more is as sure a ball as the finder can say. */
+const DETECTED_SURE_SCORE = 0.8;
+
+/**
+ * Balls from a trained detector's boxes (centres in photo pixels, with scores), placed and
+ * named as `findBalls` places and names its own: each centre is taken to be the centre of a
+ * ball seen at the height of its radius, kept if that puts it on the playing area (not in a
+ * pocket), and kept apart from better ones; then named from its colours. `camera` as for
+ * `findBalls`.
+ */
+export function placeDetectedBalls(
+  image: PhotoImage,
+  table: TableSpec,
+  ballSet: BallSetSpec,
+  camera: Camera,
+  detections: readonly { u: number; v: number; score: number }[],
+): FoundBall[] {
+  const { widthM: W, lengthM: L } = table.playingArea;
+  const radiusM = ballSet.object.diameterM / 2;
+  const margin =
+    noseContactDistanceM(radiusM, table.cushion.noseHeightM) - DETECTED_SLACK_RADII * radiusM;
+  const pockets = pocketDropCircles(table);
+  const img = workImageFor(image, table, ballSet, camera);
+  const s = img.scale;
+  const minGap = 2 * radiusM * (1 - OVERLAP_ALLOWED);
+  const order = detections
+    .map((d, i) => ({ d, i }))
+    .sort((a, b) => b.d.score - a.d.score || a.i - b.i);
+  const taken: Disc[] = [];
+  for (const { d } of order) {
+    const p = imageToTableAtHeight(camera, { u: d.u, v: d.v }, radiusM);
+    if (!p) continue;
+    if (p.x < margin || p.x > W - margin || p.y < margin || p.y > L - margin) continue;
+    if (pockets.some((c) => Math.hypot(p.x - c.x, p.y - c.y) < c.radiusM)) continue;
+    if (taken.some((t) => Math.hypot(t.x - p.x, t.y - p.y) < minGap)) continue;
+    const r = (apparentRadiusPx(camera, { x: p.x, y: p.y, z: radiusM }, radiusM) ?? 0) / s;
+    taken.push({
+      x: p.x,
+      y: p.y,
+      u: (d.u - img.originU) / s,
+      v: (d.v - img.originV) / s,
+      r: Math.max(r, 0.5),
+      score: d.score,
+      shape: Math.max(0, Math.min(1, d.score / DETECTED_SURE_SCORE)),
+    });
+  }
+  return nameBalls(img, taken, ballSet);
+}
+
 interface Seen {
   disc: Disc;
   /** Mean brightness and tint of the coloured part, and the share of the disc that is white. */
@@ -834,7 +906,7 @@ function nameBalls(img: WorkImage, discs: readonly Disc[], ballSet: BallSetSpec)
     const own = chosenCost[i] as number;
     const margin = Number.isFinite(second) ? Math.max(0, Math.min(1, (second - own) / 0.25)) : 1;
     const fit = Math.max(0, Math.min(1, 1 - own / 0.6));
-    const shape = Math.max(0, Math.min(1, (b.disc.score - 0.3) / 0.5));
+    const shape = b.disc.shape ?? Math.max(0, Math.min(1, (b.disc.score - 0.3) / 0.5));
     const confidence = Math.round(100 * Math.min(shape, 0.35 + 0.65 * Math.min(margin, fit))) / 100;
     out.push({ kind: k.kind, x: b.disc.x, y: b.disc.y, confidence });
   });

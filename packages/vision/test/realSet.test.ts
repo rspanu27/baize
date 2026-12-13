@@ -9,11 +9,20 @@ import {
   describeSummary,
   imageToTableAtHeight,
   importPhoto,
+  importPhotoWithDetector,
   quantile,
   scorePhoto,
   summarise,
 } from "../src/index";
-import type { ImagePoint, PhotoImage, PhotoScore, PlacedBall } from "../src/index";
+import type {
+  BallDetector,
+  ImagePoint,
+  ImportOptions,
+  ImportResult,
+  PhotoImage,
+  PhotoScore,
+  PlacedBall,
+} from "../src/index";
 import { truthFromSights } from "./sights";
 import type { SightTruth } from "./sights";
 
@@ -29,6 +38,10 @@ import type { SightTruth } from "./sights";
  *   BAIZE_REAL_LIMIT   only the first so many pictures
  *   BAIZE_EVAL_REPORT  file to write the report to (a .csv with one line per picture is
  *                      written beside it)
+ *   BAIZE_DETECTOR_MODEL  the trained ball detector (.onnx): when given, the balls are found
+ *                      with it (run by ONNX Runtime Web's WASM backend, as in the browser)
+ *                      instead of the hand-written finder
+ *   BAIZE_DETECTOR_MIN_SCORE  the detector's lowest score kept (default DETECTOR_MIN_SCORE)
  *
  * The truth comes from the sights (see sights.ts), so it is good to about a centimetre, and
  * the balls are known only as cue, black, solid or striped. Which end of the table is baulk
@@ -38,6 +51,25 @@ const LABELS = process.env.BAIZE_REAL_LABELS;
 const PIXELS = process.env.BAIZE_REAL_PIXELS;
 const CLASSES = (process.env.BAIZE_REAL_CLASSES ?? "Black,Cue,Dot,Solid,Striped").split(",");
 const LIMIT = Number(process.env.BAIZE_REAL_LIMIT ?? "0");
+const MODEL = process.env.BAIZE_DETECTOR_MODEL;
+const MIN_SCORE = process.env.BAIZE_DETECTOR_MIN_SCORE
+  ? Number(process.env.BAIZE_DETECTOR_MIN_SCORE)
+  : undefined;
+
+/** The detector run by ONNX Runtime Web (WASM), as the browser runs it without WebGPU. */
+async function loadDetector(path: string): Promise<BallDetector> {
+  const ort = await import("onnxruntime-web");
+  const session = await ort.InferenceSession.create(path);
+  const inputName = session.inputNames[0] as string;
+  const outputName = session.outputNames[0] as string;
+  return async (input) => {
+    const tensor = new ort.Tensor("float32", input.data, [1, 3, input.side, input.side]);
+    const out = await session.run({ [inputName]: tensor });
+    const data = out[outputName]?.data;
+    if (!(data instanceof Float32Array)) throw new Error("unexpected detector output");
+    return data;
+  };
+}
 
 type Group = "cue" | "black" | "solid" | "striped";
 
@@ -159,7 +191,24 @@ const pct = (v: number, digits = 1): string =>
   Number.isNaN(v) ? "n/a" : `${(v * 100).toFixed(digits)} %`;
 
 describe.skipIf(!LABELS || !PIXELS)("the import on real marked pictures", () => {
-  test("report", () => {
+  test("report", async () => {
+    const detector = MODEL ? await loadDetector(MODEL) : undefined;
+    const run = (
+      image: PhotoImage,
+      table: TableSpec,
+      set: BallSetSpec,
+      options: ImportOptions = {},
+    ): Promise<ImportResult> | ImportResult =>
+      detector
+        ? importPhotoWithDetector(image, table, set, detector, {
+            ...options,
+            ...(MIN_SCORE === undefined ? {} : { minScore: MIN_SCORE }),
+          })
+        : importPhoto(image, table, set, options);
+    let fellBack = 0;
+    // Balls the review would mark uncertain (the editor's threshold, apps/web ballLook.ts).
+    let uncertain = 0;
+    let reported = 0;
     const labels = LABELS ?? "";
     const pixels = PIXELS ?? "";
     let names = readdirSync(labels)
@@ -204,12 +253,17 @@ describe.skipIf(!LABELS || !PIXELS)("the import on real marked pictures", () => 
       tableCount.set(table.id, (tableCount.get(table.id) ?? 0) + 1);
 
       // 1. The corners given, as a person would place them: only the balls are judged.
-      const withCorners = importPhoto(image, table, set, { corners: truth.corners });
+      const withCorners = await run(image, table, set, { corners: truth.corners });
+      if (detector && withCorners.diagnostics.ballFinder !== "detector") fellBack++;
+      for (const b of withCorners.layout.balls) {
+        reported++;
+        if ((b.confidence ?? 1) < 0.6) uncertain++;
+      }
       const g = scorePhoto(grouped(withCorners.layout.balls), balls, lengthM, diameter);
       given.push(g);
 
       // 2. Nothing given: the table has to be found first.
-      const alone = importPhoto(image, table, set);
+      const alone = await run(image, table, set);
       let autoCells = "no,,,,";
       if (!alone.problem && alone.corners) {
         tableFound++;
@@ -252,12 +306,19 @@ describe.skipIf(!LABELS || !PIXELS)("the import on real marked pictures", () => 
     cornerErrors.sort((a, b) => a - b);
     const judged = given.length;
     const lines = [
+      `Balls found by ${
+        detector
+          ? `the detector (${MODEL ?? ""}, lowest score ${String(MIN_SCORE ?? "default")}; ` +
+            `fell back to the hand-written finder on ${String(fellBack)} pictures)`
+          : "the hand-written finder"
+      }.`,
       `Pictures: ${String(names.length)}; judged ${String(judged)}; ` +
         `no truth from the sights ${String(noTruth)}; not decoded ${String(noPixels)}.`,
       `Table sizes read from the ball sizes: ${[...tableCount]
         .map(([id, n]) => `${id} x ${String(n)}`)
         .join(", ")}.`,
-      `Corners given: ${describeSummary(summarise(given))}.`,
+      `Corners given: ${describeSummary(summarise(given))}; ` +
+        `${pct(uncertain / reported)} of the balls reported are marked uncertain (confidence under 0.6).`,
       `Nothing given: a table was reported in ${String(tableFound)} of ${String(judged)} ` +
         `(${pct(tableFound / judged)}) and was the right one in ${String(tableRight)} ` +
         `(${pct(tableRight / judged)}); corner error of those reported, median ` +

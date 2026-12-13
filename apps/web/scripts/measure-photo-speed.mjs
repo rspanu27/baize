@@ -16,6 +16,12 @@
 // counts for slow phones is the time the analysis takes on the page itself (measured before
 // the worker was added: docs/PROGRESS.md). What this does measure with the slow-down is how
 // long the page is blocked at a time, which is what the worker is for.
+//
+// Since task 5.13 the balls are found by the trained detector (ONNX Runtime Web): each line
+// says which finder ran and where ("detector/wasm", "detector/webgpu" or "hand-written").
+// The first run of each rate includes loading the model and runtime from the local server
+// (not over a phone's network). BAIZE_WEBGPU=1 launches Chromium with WebGPU allowed and
+// shown in a window (headless Chromium usually has no GPU adapter).
 /* global createImageBitmap, document, window -- used inside the page */
 import { chromium } from "@playwright/test";
 import { spawn } from "node:child_process";
@@ -147,6 +153,7 @@ async function measure(browser, label, photo) {
   for (const rate of RATES) {
     const times = [];
     const blocked = [];
+    const finders = new Set();
     for (let run = 0; run < RUNS; run++) {
       await page.goto(`http://localhost:${String(PORT)}/`);
       // Long tasks: stretches in which the page could not respond to a tap.
@@ -168,6 +175,10 @@ async function measure(browser, label, photo) {
         .getByRole("dialog", { name: "Check the photo" })
         .waitFor({ state: "visible", timeout: 120_000 });
       times.push((Date.now() - start) / 1000);
+      const dialog = page.getByRole("dialog", { name: "Check the photo" });
+      finders.add(
+        `${await dialog.getAttribute("data-ball-finder")} (${await dialog.locator(".photo-summary").textContent()})`,
+      );
       blocked.push(await page.evaluate(() => window.__longest / 1000));
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
     }
@@ -175,7 +186,8 @@ async function measure(browser, label, photo) {
     lines.push(
       `${label} (${String(jpeg.w)} x ${String(jpeg.h)}), CPU slowed ${String(rate)}x: ` +
         `${times.map((t) => t.toFixed(2)).join(" / ")} s (median ${times[Math.floor(times.length / 2)].toFixed(2)} s); ` +
-        `page blocked at most ${Math.max(...blocked).toFixed(2)} s at a time`,
+        `page blocked at most ${Math.max(...blocked).toFixed(2)} s at a time; ` +
+        `balls found by ${[...finders].join(", ")}`,
     );
   }
   await context.close();
@@ -184,7 +196,11 @@ async function measure(browser, label, photo) {
 
 try {
   await waitForServer();
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(
+    process.env.BAIZE_WEBGPU === "1"
+      ? { headless: false, args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan"] }
+      : {},
+  );
   const photos = process.argv.slice(2);
   const results = [];
   if (photos.length === 0) results.push(...(await measure(browser, "synthetic photo", undefined)));
