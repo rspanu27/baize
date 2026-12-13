@@ -1,4 +1,4 @@
-import { TABLE_DEFAULTS, validateTable } from "@baize/tables";
+import { TABLE_DEFAULTS, getBallSet, validateTable } from "@baize/tables";
 import type {
   CustomTableFields,
   GameType,
@@ -143,4 +143,23 @@ export function ballSetForGame(
 ): DocBallSet {
   if (currentGame === game) return current;
   return { preset: TABLE_DEFAULTS.defaultBallSetId[game] };
+}
+
+/**
+ * The ball set for a newly picked table preset: the preset's own, keeping a ball style the user
+ * chose when the new table is of the same game (another size of UK table keeps spots and
+ * stripes). Between games the new table's usual style applies.
+ */
+export function ballSetForPreset(
+  current: DocBallSet,
+  currentGame: GameType | undefined,
+  preset: { game: GameType; defaultBallSetId: string },
+): DocBallSet {
+  const style = current.style;
+  const nextStyle = getBallSet(preset.defaultBallSetId)?.style;
+  const keep = style !== undefined && preset.game === currentGame && nextStyle !== undefined;
+  return {
+    preset: preset.defaultBallSetId,
+    ...(keep && nextStyle !== style ? { style } : {}),
+  };
 }

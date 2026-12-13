@@ -121,6 +121,53 @@ describe("carryLayout", () => {
     );
   });
 
+  it("a rack carried between pool and UK tables lands where the new table racks, in both directions", () => {
+    const pools = TABLE_PRESETS.filter(
+      (t) => t.game === "pool" && rackFits(t, setOf(t), "pool-8ball"),
+    );
+    const uks = TABLE_PRESETS.filter(
+      (t) => t.game === "blackball" && rackFits(t, setOf(t), "blackball"),
+    );
+    expect(pools.length).toBeGreaterThan(0);
+    expect(uks.length).toBeGreaterThan(0);
+    const keyOf = (balls: readonly LayoutBall[]) =>
+      balls.find((b) => b.kind === "8" || b.kind === "black") as LayoutBall;
+    for (const pool of pools) {
+      for (const uk of uks) {
+        const poolRack = rackLayout(pool, setOf(pool), "pool-8ball").balls;
+        const ukRack = rackLayout(uk, setOf(uk), "blackball").balls;
+        const there = carryLayout(restyleBalls(poolRack, "reds-yellows"), on(pool), on(uk));
+        const ukKey = keyOf(ukRack);
+        expect(keyOf(there).x, `${pool.id} to ${uk.id}`).toBeCloseTo(ukKey.x, 9);
+        expect(keyOf(there).y, `${pool.id} to ${uk.id}`).toBeCloseTo(ukKey.y, 9);
+        const back = carryLayout(restyleBalls(ukRack, "spots-stripes"), on(uk), on(pool));
+        const poolKey = keyOf(poolRack);
+        expect(keyOf(back).x, `${uk.id} to ${pool.id}`).toBeCloseTo(poolKey.x, 9);
+        expect(keyOf(back).y, `${uk.id} to ${pool.id}`).toBeCloseTo(poolKey.y, 9);
+      }
+    }
+  });
+
+  it("a cue ball frozen to an object ball still touches it after a change of ball sizes", () => {
+    const pool9 = getTablePreset("pool-9@1") as TableSpec;
+    const uk = getTablePreset("blackball-7@1") as TableSpec;
+    const ukSet = setOf(uk);
+    const poolSet = setOf(pool9);
+    const touching = (set: BallSetSpec) =>
+      set.object.diameterM / 2 + (set.cue ?? set.object).diameterM / 2;
+    const red = { kind: "red" as const, x: 0.5, y: 1.0 };
+    const cueAt = (d: number): LayoutBall => ({ kind: "cue", x: 0.5 + d * 0.6, y: 1.0 + d * 0.8 });
+    // UK to pool: the cue ball grows more than the object balls.
+    const there = carryLayout([red, cueAt(touching(ukSet))], on(uk), on(pool9));
+    const d1 = Math.hypot(there[0]!.x - there[1]!.x, there[0]!.y - there[1]!.y);
+    expect(d1).toBeCloseTo(touching(poolSet), 9);
+    // Pool to UK: the reverse.
+    const eight = { kind: "8" as const, x: 0.5, y: 1.0 };
+    const back = carryLayout([eight, cueAt(touching(poolSet))], on(pool9), on(uk));
+    const d2 = Math.hypot(back[0]!.x - back[1]!.x, back[0]!.y - back[1]!.y);
+    expect(d2).toBeCloseTo(touching(ukSet), 9);
+  });
+
   it("loose balls keep their share of the length and width; balls on spots go to the new spots", () => {
     const pool9 = getTablePreset("pool-9@1") as TableSpec;
     const pool7 = getTablePreset("pool-7@1") as TableSpec;

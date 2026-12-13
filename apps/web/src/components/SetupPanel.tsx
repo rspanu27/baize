@@ -4,6 +4,7 @@ import type { BallStyle, GameType, JawStyle } from "@baize/tables";
 import { resolveBallSet } from "../doc/resolve";
 import {
   ballSetForGame,
+  ballSetForPreset,
   evaluateCustomTable,
   initialTexts,
   reformatTexts,
@@ -93,7 +94,7 @@ export function SetupPanel() {
     if (!preset) return;
     setCustomFromPreset(false);
     setDrafts(undefined);
-    setTable({ preset: preset.id }, { preset: preset.defaultBallSetId });
+    setTable({ preset: preset.id }, ballSetForPreset(doc.ballSet, game, preset));
   };
 
   const edit = (patch: Partial<TableTexts>): TableTexts | undefined => {

@@ -1,6 +1,7 @@
 import { ballSizeOf } from "./layout";
 import { spotsFor } from "./markings";
-import type { BallKind, BallSetSpec, TableSpec } from "./types";
+import { rackFits, rackLayout } from "./racks";
+import type { BallKind, BallSetSpec, RackKind, TableSpec } from "./types";
 
 /*
  * Moving a layout to another table (another size, or another kind of pool table).
@@ -16,6 +17,10 @@ import type { BallKind, BallSetSpec, TableSpec } from "./types";
  *    of ball size, so touching balls still touch.
  * A ball on its own is a group of one: it moves to the new spot if it was on one, else it keeps
  * its share of the length and width, as before.
+ *
+ * Pool and UK (blackball) tables share no spot names, so between them the place of the 8 or the
+ * black in each table's own rack counts as a shared spot: a rack carried across stays a rack in
+ * the rack's place, with its 8 or black where the new table's rack puts it.
  */
 
 /**
@@ -82,6 +87,14 @@ export function carryLayout<T extends { readonly kind: BallKind; x: number; y: n
   const sizeRatio = to.ballSet.object.diameterM / from.ballSet.object.diameterM;
   const fromSpots = spotsFor(from.table);
   const toSpots = new Map(spotsFor(to.table).map((s) => [s.name, s]));
+  if (from.table.game !== to.table.game) {
+    const a = rackKeySpot(from);
+    const b = rackKeySpot(to);
+    if (a && b) {
+      fromSpots.push(a);
+      toSpots.set(b.name, b);
+    }
+  }
 
   const out = balls.slice();
   for (const members of groups.values()) {
@@ -119,6 +132,59 @@ export function carryLayout<T extends { readonly kind: BallKind; x: number; y: n
         y: target.y + (b.y - anchor.y) * sizeRatio,
       };
     }
+    // A ball whose size changes by another ratio than the object balls (a UK cue ball is
+    // smaller than its object balls, a pool one is not) would end up overlapping or apart from
+    // the ball it touched: put it back against its nearest group member, at the same gap.
+    for (const i of members) {
+      const own =
+        ballSizeOf(to.ballSet, (balls[i] as T).kind).diameterM / 2 / (radius[i] as number);
+      if (Math.abs(own - sizeRatio) < 1e-9) continue;
+      let nearest = -1;
+      let best = Infinity;
+      for (const j of members) {
+        if (j === i) continue;
+        const d = Math.hypot(
+          (balls[i] as T).x - (balls[j] as T).x,
+          (balls[i] as T).y - (balls[j] as T).y,
+        );
+        if (d < best) {
+          best = d;
+          nearest = j;
+        }
+      }
+      if (nearest < 0 || best === 0) continue;
+      const a = balls[i] as T;
+      const b = balls[nearest] as T;
+      const gap = best - (radius[i] as number) - (radius[nearest] as number);
+      const reach =
+        ballSizeOf(to.ballSet, a.kind).diameterM / 2 +
+        ballSizeOf(to.ballSet, b.kind).diameterM / 2 +
+        gap;
+      const at = out[nearest] as T;
+      out[i] = {
+        ...(out[i] as T),
+        x: at.x + ((a.x - b.x) / best) * reach,
+        y: at.y + ((a.y - b.y) / best) * reach,
+      };
+    }
   }
   return out;
+}
+
+/** The rack whose 8 or black marks where a pool-type table's balls are racked. */
+const KEY_RACK: Partial<Record<TableSpec["game"], RackKind>> = {
+  pool: "pool-8ball",
+  blackball: "blackball",
+};
+
+const RACK_KEY = "rack-8";
+
+/** Where the table's own 8-ball or blackball rack puts its 8 or black, as a spot named `rack-8`. */
+function rackKeySpot(on: TableWithBalls): { name: string; x: number; y: number } | undefined {
+  const rack = KEY_RACK[on.table.game];
+  if (!rack || !rackFits(on.table, on.ballSet, rack)) return undefined;
+  const key = rackLayout(on.table, on.ballSet, rack).balls.find(
+    (b) => b.kind === "8" || b.kind === "black",
+  );
+  return key ? { name: RACK_KEY, x: key.x, y: key.y } : undefined;
 }

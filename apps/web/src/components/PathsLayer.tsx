@@ -155,7 +155,12 @@ export function PathsLayer({ paths }: { paths: PathModel | undefined }) {
         if (r === undefined) return null;
         const c = view.toScreen(f.position);
         // In the ball's own colour, so each ring says which ball stops there (see ringColours).
-        const ring = ringColours(roleOf.get(f.ballId) ?? "other", ballLook(f.kind).colour, colours);
+        const ring = ringColours(
+          roleOf.get(f.ballId) ?? "other",
+          ballLook(f.kind).colour,
+          colours,
+          colours.cloth ?? doc.cloth.colour,
+        );
         const dash = dashArray(FINAL_OUTLINE_DASH_M);
         return (
           <g key={f.ballId}>

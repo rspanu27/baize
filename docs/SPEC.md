@@ -269,7 +269,7 @@ Each phase ends with: all checks green in CI, a short demo note in `docs/PROGRES
 ## 9. Photo → diagram import (Phase 5)
 
 ### User flow
-1. User picks a table (preset or custom) and taps "Import from photo". On a phone, this opens the camera; on desktop, a file picker.
+1. User picks a table (preset or custom) and taps "Import from photo". On a phone, this opens the phone's own chooser (camera or a saved photo); on desktop, a file picker.
 2. The app shows guidance before capture: stand at a corner at roughly standing height, keep all six pockets in frame, avoid direct glare.
 3. The pipeline runs **entirely in the browser**. The photo is never uploaded or stored.
 4. The app shows the detected table outline and balls over the photo. The user can drag any of the four table corners if detection was off.

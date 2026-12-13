@@ -93,10 +93,16 @@ describe("PathsLayer", () => {
     const html = render(doc);
     for (const f of paths.finals.filter((x) => x.moved && !x.pocketed)) {
       const ring = new RegExp(`<circle data-final="${f.ballId}"[^>]*stroke="([^"]+)"`).exec(html);
-      const want = ringColours(role.get(f.ballId) ?? "other", ballLook(f.kind).colour);
+      // The ring's edge also depends on the cloth (a ball close to the cloth's colour gets one).
+      const want = ringColours(
+        role.get(f.ballId) ?? "other",
+        ballLook(f.kind).colour,
+        undefined,
+        doc.cloth.colour,
+      );
       expect(ring?.[1], f.kind).toBe(want.stroke);
       if (f.kind !== "cue") expect(ring?.[1], f.kind).toBe(ballLook(f.kind).colour);
-      // Dark balls (the 8 and the like) get a light edge behind their ring.
+      // Dark balls (the 8 and the like), and balls close to the cloth's colour, get an edge.
       expect(html.includes(`data-final-halo="${f.ballId}"`), f.kind).toBe(want.halo !== undefined);
     }
     // Not all white: the object balls' rings carry their colours.

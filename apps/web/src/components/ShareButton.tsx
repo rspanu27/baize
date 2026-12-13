@@ -152,6 +152,8 @@ export function ShareButton() {
         ref={buttonRef}
         type="button"
         className="btn-primary"
+        // The label is hidden on short screens; the tooltip keeps the button's name visible.
+        title="Share"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => {

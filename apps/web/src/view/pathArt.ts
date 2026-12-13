@@ -162,23 +162,45 @@ export interface RingColours {
   halo?: string;
 }
 
+/** WCAG contrast ratio of two colours given as #rrggbb. */
+export function contrastRatio(a: string, b: string): number {
+  const la = luminance(a);
+  const lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/** A ring with less contrast than this against the cloth gets an edge (WCAG's 3:1 for graphics). */
+export const MIN_RING_CONTRAST = 3;
+
+/** The edge behind a ring that is hard to see on a light cloth. */
+export const RING_DARK_HALO = "#111111";
+
 /**
  * Colours for the dotted ring where a ball stops. Unlike a path, the ring keeps the ball's own
  * colour even when it is dark (the 8, the blue, the maroon), so every ring says which ball it
- * is; a dark ring gets a faint light edge behind it instead, so it still shows on dark cloth. The
- * cue ball's ring is the cue path colour, and a ball too light for a white page (print theme)
- * takes that theme's stand-in, as its path does.
+ * is; a dark ring gets a faint light edge behind it instead, so it still shows on dark cloth. A
+ * ring close to the cloth's own colour (the green ball on green cloth, a red on red) gets an
+ * edge too: light on a dark cloth, dark on a light one. The cue ball's ring is the cue path
+ * colour, and a ball too light for a white page (print theme) takes that theme's stand-in, as its
+ * path does.
  */
 export function ringColours(
   role: PathRole,
   ballColour: string,
   palette: PathPalette = TABLE_PALETTE,
+  cloth?: string,
 ): RingColours {
   if (role === "cue") return { stroke: palette.cuePath };
   const l = luminance(ballColour);
   if (palette.lightPath !== undefined && l > LIGHT_LUMINANCE) return { stroke: palette.lightPath };
   if (palette.darkPath !== undefined && l < DARK_LUMINANCE) {
     return { stroke: ballColour, halo: palette.darkPath };
+  }
+  if (cloth !== undefined && contrastRatio(ballColour, cloth) < MIN_RING_CONTRAST) {
+    const light = palette.darkPath ?? DARK_BALL_PATH_COLOUR;
+    const halo =
+      contrastRatio(light, cloth) >= contrastRatio(RING_DARK_HALO, cloth) ? light : RING_DARK_HALO;
+    return { stroke: ballColour, halo };
   }
   return { stroke: ballColour };
 }

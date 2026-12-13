@@ -267,6 +267,9 @@ for (const [width, height] of [
   [1024, 768],
   [768, 1024],
   [390, 844],
+  // Small phones held upright.
+  [375, 667],
+  [360, 640],
   // A phone on its side, and a small one.
   [844, 390],
   [667, 375],

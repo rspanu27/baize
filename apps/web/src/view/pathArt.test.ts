@@ -9,6 +9,7 @@ import {
   pathData,
   pathStyle,
   pieceRuns,
+  RING_DARK_HALO,
   ringColours,
 } from "./pathArt";
 import { makeViewTransform } from "./transform";
@@ -144,6 +145,19 @@ describe("ringColours", () => {
       halo: DARK_BALL_PATH_COLOUR,
     });
     expect(ringColours("cue", "#fbfaf2")).toEqual({ stroke: CUE_PATH_COLOUR });
+  });
+
+  test("a ring close to the cloth's colour gets an edge that shows on that cloth", () => {
+    // The snooker green on the default green cloth, and a red on red cloth: a light edge.
+    expect(ringColours("other", "#1c7c4a", undefined, "#1f6b3a")).toEqual({
+      stroke: "#1c7c4a",
+      halo: DARK_BALL_PATH_COLOUR,
+    });
+    expect(ringColours("other", "#c8102e", undefined, "#a3262a").halo).toBe(DARK_BALL_PATH_COLOUR);
+    // A yellow on a pale grey cloth: a dark edge.
+    expect(ringColours("other", "#f2c200", undefined, "#d9d9d9").halo).toBe(RING_DARK_HALO);
+    // Plenty of contrast: no edge.
+    expect(ringColours("other", "#f2c200", undefined, "#1f6b3a")).toEqual({ stroke: "#f2c200" });
   });
 
   test("on a white page a light ball's ring takes the theme's stand-in, as its path does", () => {

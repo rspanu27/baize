@@ -26,7 +26,7 @@ describe("top bar", () => {
     // The label is in its own span so a short screen can hide it visually (TopBar.css); it
     // stays the button's accessible name.
     expect(markup).toMatch(
-      /<button type="button" class="btn-primary" aria-expanded="false"><span class="share-label">Share<\/span><\/button>/,
+      /<button type="button" class="btn-primary" title="Share" aria-expanded="false"><span class="share-label">Share<\/span><\/button>/,
     );
   });
 

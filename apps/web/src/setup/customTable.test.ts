@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import {
   UNPARSEABLE_MESSAGE,
   ballSetForGame,
+  ballSetForPreset,
   evaluateCustomTable,
   initialTexts,
   reformatTexts,
@@ -137,5 +138,40 @@ describe("ballSetForGame", () => {
     const current = { preset: "pool-57@1" };
     expect(ballSetForGame(current, "pool", "pool")).toBe(current);
     expect(ballSetForGame(current, "pool", "snooker")).toEqual({ preset: "snooker-52@1" });
+  });
+});
+
+describe("ballSetForPreset", () => {
+  const preset = (id: string) =>
+    getTablePreset(id) as NonNullable<ReturnType<typeof getTablePreset>>;
+
+  test("another table of the same game keeps a chosen style", () => {
+    const numbered = { preset: "blackball-51@1", style: "spots-stripes" as const };
+    const six = preset("blackball-6@1");
+    expect(ballSetForPreset(numbered, "blackball", six)).toEqual({
+      preset: six.defaultBallSetId,
+      style: "spots-stripes",
+    });
+    const reds = { preset: "pool-57@1", style: "reds-yellows" as const };
+    const eight = preset("pool-8@1");
+    expect(ballSetForPreset(reds, "pool", eight)).toEqual({
+      preset: eight.defaultBallSetId,
+      style: "reds-yellows",
+    });
+  });
+
+  test("the table's usual balls when no style was chosen, or the game changes", () => {
+    const six = preset("blackball-6@1");
+    expect(ballSetForPreset({ preset: "blackball-51@1" }, "blackball", six)).toEqual({
+      preset: six.defaultBallSetId,
+    });
+    const nine = preset("pool-9@1");
+    expect(
+      ballSetForPreset({ preset: "blackball-51@1", style: "spots-stripes" }, "blackball", nine),
+    ).toEqual({ preset: nine.defaultBallSetId });
+    const snooker = preset("snooker-12@1");
+    expect(
+      ballSetForPreset({ preset: "pool-57@1", style: "reds-yellows" }, "pool", snooker),
+    ).toEqual({ preset: snooker.defaultBallSetId });
   });
 });
