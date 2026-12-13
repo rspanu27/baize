@@ -302,6 +302,63 @@ describe("setTable and setBallSet", () => {
     ).not.toThrow();
   });
 
+  test("a rack stays the same rack on a bigger or smaller table", () => {
+    const places = (d: DiagramDoc) => d.balls.map((b) => [b.kind, b.x, b.y] as const);
+    const fresh = (tableId: string, rack: Parameters<typeof rackLayout>[2]): DiagramDoc => {
+      const t = must(getTablePreset(tableId), tableId);
+      const set = must(getBallSet(t.defaultBallSetId), "set");
+      return loadLayout(newDoc(tableId), rackLayout(t, set, rack), {
+        source: "rack",
+        mode: "replace",
+      });
+    };
+    const expectSame = (a: DiagramDoc, b: DiagramDoc) => {
+      const pa = places(a);
+      const pb = places(b);
+      expect(pa.map((p) => p[0])).toEqual(pb.map((p) => p[0]));
+      pa.forEach((p, i) => {
+        expect(p[1]).toBeCloseTo(pb[i]![1], 9);
+        expect(p[2]).toBeCloseTo(pb[i]![2], 9);
+      });
+    };
+    // 9 ft to 7 ft and back, and to the biggest pool table.
+    for (const [from, to, rack] of [
+      ["pool-9@1", "pool-7@1", "pool-8ball"],
+      ["pool-7@1", "pool-9@1", "pool-9ball"],
+      ["pool-7-valley@1", "chinese8-9@1", "pool-15"],
+      ["blackball-7@1", "blackball-6@1", "blackball"],
+      ["blackball-6@1", "blackball-7@1", "blackball"],
+    ] as const) {
+      const toTable = must(getTablePreset(to), to);
+      const moved = setTable(
+        fresh(from, rack),
+        { preset: to },
+        { preset: toTable.defaultBallSetId },
+      );
+      expectSame(moved, fresh(to, rack));
+    }
+  });
+
+  test("a pool rack moved to a UK table stays packed, in reds and yellows at the new size", () => {
+    const uk = setTable(
+      loadLayout(newDoc("pool-9@1"), rackLayout(pool9, poolSet, "pool-8ball"), {
+        source: "rack",
+        mode: "replace",
+      }),
+      { preset: "blackball-7@1" },
+      { preset: "blackball-51@1" },
+    );
+    expect(uk.balls).toHaveLength(16);
+    const d = must(getBallSet("blackball-51@1"), "set").object.diameterM;
+    const objects = uk.balls.slice(1);
+    for (let i = 1; i < objects.length; i++) {
+      const nearest = Math.min(
+        ...objects.slice(0, i).map((o) => Math.hypot(o.x - objects[i]!.x, o.y - objects[i]!.y)),
+      );
+      expect(nearest).toBeCloseTo(d, 6);
+    }
+  });
+
   test("moving to another game drops balls that game does not have", () => {
     const doc = racked();
     const snooker = setTable(doc, { preset: "snooker-12@1" }, { preset: "snooker-52@1" });

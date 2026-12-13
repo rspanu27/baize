@@ -1,4 +1,4 @@
-import { getBallSet, restyleBalls, sanitizeLayout } from "@baize/tables";
+import { carryLayout, getBallSet, restyleBalls, sanitizeLayout } from "@baize/tables";
 import type { BallKind, BallStyle, ClothSpec, Layout } from "@baize/tables";
 import { resolveDoc } from "./resolve";
 import type {
@@ -258,10 +258,12 @@ export function continueFromShot(doc: DiagramDoc, finals: readonly ShotFinal[]):
 }
 
 /**
- * Changes the table. Ball positions are scaled with the playing area, so a layout keeps its
- * shape on a table of another size. Between pool-type ball sets of different styles the balls
- * are converted (reds to solids and so on, see `restyleBalls`); balls that do not exist in the
- * new ball set are dropped.
+ * Changes the table. The layout is carried over with `carryLayout`: loose balls keep their share
+ * of the length and width, balls on a spot go to the same spot, and touching balls (a rack, a
+ * frozen pair) move together without being pulled apart or squeezed, so a rack on one table is
+ * the same rack on the next. Between pool-type ball sets of different styles the balls are
+ * converted (reds to solids and so on, see `restyleBalls`); balls that do not exist in the new
+ * ball set are dropped, and the rest are made legal by `settle`.
  */
 export function setTable(doc: DiagramDoc, table: DocTable, ballSet?: DocBallSet): DiagramDoc {
   const before = resolveDoc(doc);
@@ -277,11 +279,11 @@ export function setTable(doc: DiagramDoc, table: DocTable, ballSet?: DocBallSet)
     fromStyle !== undefined && toStyle !== undefined && fromStyle !== toStyle
       ? restyleBalls(doc.balls, toStyle)
       : doc.balls;
-  const balls = kept.map((b) => ({
-    ...b,
-    x: (b.x * to.widthM) / from.widthM,
-    y: (b.y * to.lengthM) / from.lengthM,
-  }));
+  const balls = carryLayout(
+    kept,
+    { table: before.scene.table, ballSet: before.scene.ballSet },
+    { table: after.scene.table, ballSet: after.scene.ballSet },
+  );
   const annotations = doc.annotations.map((a) => ({
     ...a,
     from: { x: (a.from.x * to.widthM) / from.widthM, y: (a.from.y * to.lengthM) / from.lengthM },

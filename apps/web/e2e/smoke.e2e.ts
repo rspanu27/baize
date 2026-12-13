@@ -254,6 +254,56 @@ test("ball style: either style on any pool table, one undo step, kept in links",
   expect(errors).toEqual([]);
 });
 
+/** Each ball's kind and centre on screen, in drawing units. */
+async function ballCentres(page: Page): Promise<[string, number, number][]> {
+  return page.locator("svg.table-view [data-ball-id]").evaluateAll((bs) =>
+    bs.map((b) => {
+      const m = /translate\(([-\d.e]+) ([-\d.e]+)\)/.exec(b.getAttribute("transform") ?? "");
+      return [b.getAttribute("data-kind") ?? "", Number(m?.[1]), Number(m?.[2])] as [
+        string,
+        number,
+        number,
+      ];
+    }),
+  );
+}
+
+test("a rack stays the same rack when the table changes size", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  const table = page.getByRole("combobox", { name: "Table", exact: true });
+
+  for (const [from, to, rack, count] of [
+    ["pool-9@1", "pool-7@1", "8-ball rack", 16],
+    ["pool-7@1", "pool-9@1", "9-ball rack", 10],
+    ["blackball-7@1", "blackball-6@1", "Blackball rack", 16],
+  ] as const) {
+    await page.getByRole("tab", { name: "Table" }).click();
+    await table.selectOption(from);
+    await page.getByRole("tab", { name: "Balls" }).click();
+    await page.getByRole("button", { name: rack }).click();
+    await expect(page.locator("svg.table-view [data-ball-id]")).toHaveCount(count);
+
+    // Change the table: the rack is carried over...
+    await page.getByRole("tab", { name: "Table" }).click();
+    await table.selectOption(to);
+    await expect(page.locator("svg.table-view [data-ball-id]")).toHaveCount(count);
+    const carried = await ballCentres(page);
+
+    // ...and is exactly where the new table's own rack goes.
+    await page.getByRole("tab", { name: "Balls" }).click();
+    await page.getByRole("button", { name: rack }).click();
+    const fresh = await ballCentres(page);
+    expect(carried.map((b) => b[0])).toEqual(fresh.map((b) => b[0]));
+    carried.forEach(([kind, x, y], i) => {
+      expect(Math.abs(x - fresh[i]![1]), `${from} to ${to}: ${kind} x`).toBeLessThan(1e-6);
+      expect(Math.abs(y - fresh[i]![2]), `${from} to ${to}: ${kind} y`).toBeLessThan(1e-6);
+    });
+  }
+  expect(errors).toEqual([]);
+});
+
 test("the page never scrolls and the panel does", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/");
