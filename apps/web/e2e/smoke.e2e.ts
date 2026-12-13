@@ -304,6 +304,38 @@ test("a rack stays the same rack when the table changes size", async ({ page }) 
   expect(errors).toEqual([]);
 });
 
+test("other balls' paths only with 'Show every ball's path'; stop rings in ball colours", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Balls" }).click();
+  await page.getByRole("button", { name: "9-ball rack" }).click();
+  // The default shot goes straight up the table into the rack.
+  await page.getByRole("button", { name: "Add a shot" }).first().click();
+  await expect(page.locator("[data-path]").first()).toBeAttached();
+
+  // Unticked: only the cue ball and the ball it hits have paths; the rest show where they stop.
+  const showAll = page.getByRole("checkbox", { name: "Show every ball's path" });
+  await expect(showAll).not.toBeChecked();
+  await expect(page.locator('[data-path][data-role="other"]')).toHaveCount(0);
+  await expect(page.locator("[data-path]")).toHaveCount(2);
+  const rings = page.locator("[data-final]");
+  expect(await rings.count()).toBeGreaterThan(2);
+  const colours = await rings.evaluateAll((cs) => cs.map((c) => c.getAttribute("stroke")));
+  // Each ring in its ball's colour: several colours, white only for the cue ball.
+  expect(new Set(colours).size).toBeGreaterThan(2);
+  expect(colours.filter((c) => c === "#ffffff").length).toBeLessThanOrEqual(1);
+
+  // Ticked: every moving ball has its path.
+  await showAll.check();
+  expect(await page.locator('[data-path][data-role="other"]').count()).toBeGreaterThan(0);
+  await showAll.uncheck();
+  await expect(page.locator('[data-path][data-role="other"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("the page never scrolls and the panel does", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/");

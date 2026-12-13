@@ -35,11 +35,16 @@ export interface PathStyle {
   emphasised: boolean;
 }
 
+/**
+ * How a ball's path is drawn. The cue ball and the first ball it hits always have their paths;
+ * the other balls only when "Show every ball's path" is on (`showAll`), and then just as strong.
+ * Where the other balls stop is still shown, by their final-position rings.
+ */
 export function pathStyle(role: PathRole, showAll: boolean): PathStyle {
-  const strong = showAll || role === "cue" || role === "first-object";
-  return strong
-    ? { visible: true, widthM: STRONG_WIDTH_M, opacity: STRONG_OPACITY, emphasised: true }
-    : { visible: true, widthM: FAINT_WIDTH_M, opacity: FAINT_OPACITY, emphasised: false };
+  if (!showAll && role === "other") {
+    return { visible: false, widthM: 0, opacity: 0, emphasised: false };
+  }
+  return { visible: true, widthM: STRONG_WIDTH_M, opacity: STRONG_OPACITY, emphasised: true };
 }
 
 /** Rounds to 0.1 mm, which keeps the markup short. */
@@ -147,6 +152,37 @@ export function pathColour(
   return ballColour;
 }
 
+/** Opacity of the light edge drawn behind a dark ball's final-position ring. */
+export const RING_HALO_OPACITY = 0.45;
+
+export interface RingColours {
+  /** The ring itself: the ball's own colour. */
+  stroke: string;
+  /** A light edge behind a ring too dark to see on its own, where the theme has one. */
+  halo?: string;
+}
+
+/**
+ * Colours for the dotted ring where a ball stops. Unlike a path, the ring keeps the ball's own
+ * colour even when it is dark (the 8, the blue, the maroon), so every ring says which ball it
+ * is; a dark ring gets a faint light edge behind it instead, so it still shows on dark cloth. The
+ * cue ball's ring is the cue path colour, and a ball too light for a white page (print theme)
+ * takes that theme's stand-in, as its path does.
+ */
+export function ringColours(
+  role: PathRole,
+  ballColour: string,
+  palette: PathPalette = TABLE_PALETTE,
+): RingColours {
+  if (role === "cue") return { stroke: palette.cuePath };
+  const l = luminance(ballColour);
+  if (palette.lightPath !== undefined && l > LIGHT_LUMINANCE) return { stroke: palette.lightPath };
+  if (palette.darkPath !== undefined && l < DARK_LUMINANCE) {
+    return { stroke: ballColour, halo: palette.darkPath };
+  }
+  return { stroke: ballColour };
+}
+
 /** How much the "thin" and "thick" path weights scale the stroke width. */
 export const WEIGHT_SCALE: Record<PathWeight, number> = { thin: 0.6, normal: 1, thick: 1.6 };
 
@@ -172,14 +208,22 @@ export function dashArray(dash: readonly [number, number]): string {
   return `${dash[0]} ${dash[1]}`;
 }
 
-/** Whether a mark is drawn, given the roles of the balls involved. */
+/**
+ * Whether a mark is drawn, given the roles of the balls involved. Cushion contacts are marked
+ * for the cue ball and the first ball hit. A contact between two other balls is marked only
+ * when every path is shown (`showAll`), since otherwise neither ball has a path to put it on.
+ * Pocket rings are always drawn.
+ */
 export function markVisible(
   mark: PathMark,
   roleOf: (ballId: string) => PathRole | undefined,
+  showAll = true,
 ): boolean {
-  if (mark.kind === "cushion") {
-    const role = roleOf(mark.ballIds[0] ?? "");
+  const main = (id: string): boolean => {
+    const role = roleOf(id);
     return role === "cue" || role === "first-object";
-  }
+  };
+  if (mark.kind === "cushion") return main(mark.ballIds[0] ?? "");
+  if (mark.kind === "ball-ball" && !showAll) return mark.ballIds.some(main);
   return true;
 }

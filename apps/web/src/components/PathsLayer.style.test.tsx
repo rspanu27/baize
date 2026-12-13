@@ -5,7 +5,7 @@ import { loadLayout, setShot } from "../doc/ops";
 import { newDoc } from "../doc/resolve";
 import type { DiagramDoc, DiagramStyle } from "../doc/types";
 import { simulateDoc } from "../sim/useSimulation";
-import { FAINT_WIDTH_M, STRONG_WIDTH_M } from "../view/pathArt";
+import { STRONG_WIDTH_M } from "../view/pathArt";
 import { DrawStyleContext } from "../view/drawStyleContext";
 import { THEMES, resolveDrawStyle } from "../view/theme";
 import { makeViewTransform } from "../view/transform";
@@ -70,21 +70,19 @@ describe("PathsLayer style", () => {
     expect(render({})).toBe(plain);
     expect(render({ theme: "table", pathLine: "solid", pathWeight: "normal" })).toBe(plain);
     expect(plain).toContain(`stroke-width="${STRONG_WIDTH_M}"`);
-    expect(plain).toContain(`stroke-width="${FAINT_WIDTH_M}"`);
   });
 
   test("solid paths set a dash only where a ball slides", () => {
     const dashes = pathDashes(render(undefined));
     expect(dashes.length).toBeGreaterThan(2);
-    // Faint paths and rolling stretches have none.
+    // Rolling stretches have none.
     expect(dashes).toContain("none");
   });
 
   test.each(["dashed", "dotted"] as const)("%s sets a dash array on every path", (line) => {
     const dashes = pathDashes(render({ pathLine: line }));
-    expect(dashes.length).toBeGreaterThan(2);
+    expect(dashes.length).toBe(2); // the cue ball and the first ball hit
     expect(dashes.every((d) => d !== "none")).toBe(true);
-    expect(new Set(dashes).size).toBeGreaterThan(1); // strong and faint widths differ
     // One continuous line per ball: the pattern does not restart where sliding ends.
     expect(dashes.length).toBe(
       render({ pathLine: line }).match(/data-role=/g)?.length ?? Number.NaN,
@@ -103,9 +101,13 @@ describe("PathsLayer style", () => {
     expect(render({ pathWeight: "normal" })).toBe(render(undefined));
   });
 
-  test("the show-all emphasis still works with a weight and a line style", () => {
+  test("show all still works with a weight and a line style: more paths, all as wide", () => {
     const html = render({ showAllPaths: true, pathWeight: "thick", pathLine: "dashed" });
-    expect(html).not.toContain("data-faint");
+    const widths = pathWidths(html);
+    expect(widths.length).toBeGreaterThan(
+      pathWidths(render({ pathWeight: "thick", pathLine: "dashed" })).length,
+    );
+    expect(new Set(widths).size).toBe(1);
   });
 
   test("print draws the cue ball path and marks dark", () => {

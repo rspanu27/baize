@@ -4,12 +4,12 @@ import type { PathPiece } from "../sim/pathModel";
 import {
   CUE_PATH_COLOUR,
   DARK_BALL_PATH_COLOUR,
-  FAINT_WIDTH_M,
   STRONG_WIDTH_M,
   pathColour,
   pathData,
   pathStyle,
   pieceRuns,
+  ringColours,
 } from "./pathArt";
 import { makeViewTransform } from "./transform";
 
@@ -107,13 +107,12 @@ describe("pathData", () => {
 });
 
 describe("pathStyle", () => {
-  test("cue and first-object are strong, others faint", () => {
+  test("cue and first-object are drawn; other balls have no path unless every path is shown", () => {
     expect(pathStyle("cue", false).widthM).toBe(STRONG_WIDTH_M);
     expect(pathStyle("first-object", false).widthM).toBe(STRONG_WIDTH_M);
-    const other = pathStyle("other", false);
-    expect(other.widthM).toBe(FAINT_WIDTH_M);
-    expect(other.opacity).toBeLessThan(pathStyle("cue", false).opacity);
-    expect(other.emphasised).toBe(false);
+    expect(pathStyle("cue", false).visible).toBe(true);
+    expect(pathStyle("other", false).visible).toBe(false);
+    expect(pathStyle("other", true).visible).toBe(true);
   });
 
   test("show all makes every path strong", () => {
@@ -134,5 +133,23 @@ describe("pathColour and runs", () => {
     const r1 = piece([0, 2], [0, 3], [0, 4]);
     const r2 = piece([0, 4], [0, 5], [0, 6]);
     expect(pieceRuns([s, r1, r2]).map((run) => run.length)).toEqual([1, 2]);
+  });
+});
+
+describe("ringColours", () => {
+  test("rings keep the ball's own colour, dark ones with a light edge", () => {
+    expect(ringColours("other", "#d12a2a")).toEqual({ stroke: "#d12a2a" });
+    expect(ringColours("first-object", "#141414")).toEqual({
+      stroke: "#141414",
+      halo: DARK_BALL_PATH_COLOUR,
+    });
+    expect(ringColours("cue", "#fbfaf2")).toEqual({ stroke: CUE_PATH_COLOUR });
+  });
+
+  test("on a white page a light ball's ring takes the theme's stand-in, as its path does", () => {
+    const print = { cuePath: "#111111", lightPath: "#6b6b6b" };
+    expect(ringColours("other", "#f2c200", print)).toEqual({ stroke: "#6b6b6b" });
+    expect(ringColours("other", "#141414", print)).toEqual({ stroke: "#141414" });
+    expect(ringColours("cue", "#fbfaf2", print)).toEqual({ stroke: "#111111" });
   });
 });

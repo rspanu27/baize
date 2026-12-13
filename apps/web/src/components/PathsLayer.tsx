@@ -8,6 +8,7 @@ import {
   FINAL_OUTLINE_DASH_M,
   FINAL_OUTLINE_WIDTH_M,
   FIRST_CONTACT_RADIUS_M,
+  RING_HALO_OPACITY,
   FIRST_CONTACT_WIDTH_M,
   POCKET_RING_RADIUS_M,
   POCKET_RING_WIDTH_M,
@@ -19,6 +20,7 @@ import {
   pathData,
   pathStyle,
   pieceRuns,
+  ringColours,
   weighted,
 } from "../view/pathArt";
 import { useDrawStyle } from "../view/drawStyleContext";
@@ -28,7 +30,11 @@ function ballName(kind: string): string {
   return kind === "cue" ? "cue ball" : `${kind} ball`;
 }
 
-/** Draws the simulated shot: ball paths, contact marks and final positions. */
+/**
+ * Draws the simulated shot: ball paths, contact marks and final positions. Without "Show every
+ * ball's path" only the cue ball and the first ball hit have paths; every ball that moves still
+ * gets a ring, in its own colour, where it stops.
+ */
 export function PathsLayer({ paths }: { paths: PathModel | undefined }) {
   const doc = useDoc();
   const view = useViewTransform();
@@ -60,12 +66,7 @@ export function PathsLayer({ paths }: { paths: PathModel | undefined }) {
         ? `${ballName(path.kind)} path (first ball hit)`
         : `${ballName(path.kind)} path`;
     return (
-      <g
-        key={path.ballId}
-        data-path={path.ballId}
-        data-role={path.role}
-        data-faint={style.emphasised ? undefined : "true"}
-      >
+      <g key={path.ballId} data-path={path.ballId} data-role={path.role}>
         <title>{title}</title>
         {runs.map((run, i) => (
           <path
@@ -99,7 +100,7 @@ export function PathsLayer({ paths }: { paths: PathModel | undefined }) {
     >
       {paths.paths.map(renderPath)}
       {paths.marks.map((m, i) => {
-        if (!markVisible(m, (id) => roleOf.get(id))) return null;
+        if (!markVisible(m, (id) => roleOf.get(id), showAll)) return null;
         const c = view.toScreen(m.point);
         if (m.kind === "pocket") {
           const kind = kindOf.get(m.ballIds[0] ?? "") ?? "";
@@ -153,21 +154,38 @@ export function PathsLayer({ paths }: { paths: PathModel | undefined }) {
         const r = radiusOf.get(f.ballId);
         if (r === undefined) return null;
         const c = view.toScreen(f.position);
+        // In the ball's own colour, so each ring says which ball stops there (see ringColours).
+        const ring = ringColours(roleOf.get(f.ballId) ?? "other", ballLook(f.kind).colour, colours);
+        const dash = dashArray(FINAL_OUTLINE_DASH_M);
         return (
-          <circle
-            key={f.ballId}
-            data-final={f.ballId}
-            cx={c.x}
-            cy={c.y}
-            r={r}
-            fill="none"
-            stroke={colours.mark}
-            strokeOpacity={0.85}
-            strokeWidth={FINAL_OUTLINE_WIDTH_M}
-            strokeDasharray={dashArray(FINAL_OUTLINE_DASH_M)}
-          >
-            <title>{`${ballName(f.kind)} final position`}</title>
-          </circle>
+          <g key={f.ballId}>
+            {ring.halo ? (
+              <circle
+                data-final-halo={f.ballId}
+                cx={c.x}
+                cy={c.y}
+                r={r}
+                fill="none"
+                stroke={ring.halo}
+                strokeOpacity={RING_HALO_OPACITY}
+                strokeWidth={FINAL_OUTLINE_WIDTH_M * 2}
+                strokeDasharray={dash}
+              />
+            ) : null}
+            <circle
+              data-final={f.ballId}
+              cx={c.x}
+              cy={c.y}
+              r={r}
+              fill="none"
+              stroke={ring.stroke}
+              strokeOpacity={0.9}
+              strokeWidth={FINAL_OUTLINE_WIDTH_M}
+              strokeDasharray={dash}
+            >
+              <title>{`${ballName(f.kind)} final position`}</title>
+            </circle>
+          </g>
         );
       })}
     </g>
