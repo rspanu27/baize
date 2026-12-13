@@ -333,3 +333,37 @@ would be absent, so recall on the screenshots may read a little high; pix2pocket
 independent. Each screenshot is cropped to its main table; other tables in view are painted
 over, and two objects that could not be told apart from a ball (a green chalk cube or ball) are
 painted over too.
+
+## Detector v2 results (2026-12-13)
+
+YOLOX-Nano, 960 input, started from the first model, trained on Kaggle (2 × T4, about 5 hours
+for the three folds and the final model; 40 epochs of 1,500 pictures). Model and logs outside
+the repository, in `baize-data/synth/runs/kaggle-v2` (ONNX 4.1 MB; 56 ms per picture with
+onnxruntime on the project's laptop CPU).
+
+Cross-validation (each real picture tested by the model that did not train on its fold), a
+ball found when a detection's centre is inside its box:
+
+| Measured on | Score ≥ 0.4: balls found | False balls per picture | AP50 per fold |
+| --- | --- | --- | --- |
+| Instagram screenshots, 33 pictures, 318 balls | 100 % | 0.33 | 0.999, 1.000, 1.000 |
+| pix2pockets, 247 pictures, 2,817 balls, cropped to the table | 98.8 % | 0.06 | 0.990, 0.970, 0.998 |
+| Held-out rendered pictures (final model) | 94.8 % | 0.19 | |
+| for comparison: first model, pix2pockets cropped (2026-12-11) | 85.3 % | 0.68 | |
+| for comparison: hand-written finder, pix2pockets, nothing given | 92.6 % | 0.37 | |
+
+How far to trust these:
+
+- pix2pockets is optimistic. Its folds were grouped by frame number and a k-means on the table's
+  look, but 103 of the 247 frames have a near-identical frame (same table and camera, a mean
+  thumbnail difference under 5 of 255) in another fold, so for those the model had trained on
+  the same table. The screenshots have none (the nearest picture in another fold differs by 28
+  at the median).
+- The screenshots' labels started from the first model's boxes (checked by eye), so a ball that
+  both missed is not in them and recall may read high. Their false balls (11 in 33 pictures)
+  have not been looked at yet; some may be real balls the labels miss.
+- Still no real photos from the project's own phone, which are the intended use.
+
+Training note: YOLOX 0.1.1rc0's label assignment raised an error under mixed precision on every
+picture and fell back to the CPU each time (its log calls this "OOM"). The results are the same
+as on the GPU, only slower; a fix would cut the training time.
