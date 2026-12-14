@@ -168,7 +168,9 @@ describe("importPhoto", () => {
     const result = importPhoto(big.image, table, set, FLAT);
     const ms = performance.now() - start;
     expect(result.layout.balls).toHaveLength(4);
-    // Measured on 2026-11-13 on a desktop; a phone is several times slower.
-    expect(ms).toBeLessThan(2000);
+    // Measured on 2026-11-13 on a desktop; a phone is several times slower. A shared CI runner
+    // can be slower still and is often busy, so there only the product's own limit is held:
+    // this guards against a gross slow-down, not against noise.
+    expect(ms).toBeLessThan(process.env.CI ? 8000 : 2000);
   }, 60_000);
 });

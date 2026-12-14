@@ -98,8 +98,67 @@ const MEDIABUNNY_MSG =
 const ORT_MSG =
   "Use apps/web/src/photo/detector.ts; it is the only module that may import ONNX Runtime Web, and the only one in the photo import that may fetch (the model, from this site).";
 
-/** Ways to reach the network that the photo import must not use outside detector.ts. */
-const PHOTO_NETWORK = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource"];
+/**
+ * Ways to reach the network that the photo import must not use outside detector.ts: requests,
+ * sockets, loading scripts, and images (whose address could carry data).
+ */
+const PHOTO_NETWORK = [
+  "fetch",
+  "XMLHttpRequest",
+  "WebSocket",
+  "EventSource",
+  "importScripts",
+  "Request",
+  "Image",
+];
+const PHOTO_NETWORK_RE = `/^(${[...PHOTO_NETWORK, "sendBeacon"].join("|")})$/`;
+
+/** Dynamic imports of Mediabunny and ONNX Runtime, banned outside their one module each. */
+const PACKAGE_IMPORT_SYNTAX = [
+  { selector: "ImportExpression[source.value=/^mediabunny/]", message: MEDIABUNNY_MSG },
+  {
+    selector: "ImportExpression > TemplateLiteral.source[quasis.0.value.raw=/^mediabunny/]",
+    message: MEDIABUNNY_MSG,
+  },
+  { selector: "ImportExpression[source.value=/^onnxruntime-web/]", message: ORT_MSG },
+  {
+    selector: "ImportExpression > TemplateLiteral.source[quasis.0.value.raw=/^onnxruntime-web/]",
+    message: ORT_MSG,
+  },
+];
+
+/** What else the photo import may not write, besides the globals in PHOTO_NETWORK. */
+const PHOTO_SYNTAX = [
+  {
+    selector: `MemberExpression[computed=true][property.value=${PHOTO_NETWORK_RE}]`,
+    message: ORT_MSG,
+  },
+  ...[
+    "MemberExpression[computed=true][object.name=/^(globalThis|self|window)$/][property.type!='Literal']",
+    // The same through a cast, such as `(self as never)[name]`.
+    "MemberExpression[computed=true][object.expression.name=/^(globalThis|self|window)$/][property.type!='Literal']",
+  ].map((selector) => ({
+    selector,
+    message: `${ORT_MSG} (A computed name on the global object could be one of them.)`,
+  })),
+  {
+    selector: "AssignmentExpression > MemberExpression.left[property.name=/^(src|href|srcset)$/]",
+    message: `${ORT_MSG} (Setting an address loads it.)`,
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name='setAttribute'][arguments.0.value=/^(src|href|srcset)$/]",
+    message: `${ORT_MSG} (Setting an address loads it.)`,
+  },
+  {
+    selector: "ImportExpression[source.type='Literal'][source.value=/^(?!\\.\\.?\\/)/]",
+    message: `${ORT_MSG} (Only relative modules may be imported dynamically.)`,
+  },
+  {
+    selector: "ImportExpression[source.type!='Literal']",
+    message: `${ORT_MSG} (Only relative modules may be imported dynamically.)`,
+  },
+];
 
 /** Browser storage the video screen must not touch (a clip is never stored). */
 const VIDEO_STORAGE = ["indexedDB", "caches", "localStorage", "sessionStorage"];
@@ -129,26 +188,7 @@ export default tseslint.config(
           ],
         },
       ],
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "ImportExpression[source.value=/^mediabunny/]",
-          message: MEDIABUNNY_MSG,
-        },
-        {
-          selector: "ImportExpression > TemplateLiteral.source[quasis.0.value.raw=/^mediabunny/]",
-          message: MEDIABUNNY_MSG,
-        },
-        {
-          selector: "ImportExpression[source.value=/^onnxruntime-web/]",
-          message: ORT_MSG,
-        },
-        {
-          selector:
-            "ImportExpression > TemplateLiteral.source[quasis.0.value.raw=/^onnxruntime-web/]",
-          message: ORT_MSG,
-        },
-      ],
+      "no-restricted-syntax": ["error", ...PACKAGE_IMPORT_SYNTAX],
     },
   },
   {
@@ -158,9 +198,11 @@ export default tseslint.config(
   {
     // The photo import reaches the network only to fetch the ball detector's model from this
     // site, in detector.ts: nothing else in it may fetch, so the photo cannot be sent.
+    // Tests do not ship, and may stand in for the network.
     files: ["apps/web/src/photo/**/*.{ts,tsx}"],
-    ignores: ["apps/web/src/photo/detector.ts"],
+    ignores: ["apps/web/src/photo/detector.ts", "apps/web/src/photo/**/*.test.{ts,tsx}"],
     rules: {
+      "no-restricted-syntax": ["error", ...PACKAGE_IMPORT_SYNTAX, ...PHOTO_SYNTAX],
       "no-restricted-globals": [
         "error",
         ...PHOTO_NETWORK.map((name) => ({ name, message: ORT_MSG })),

@@ -123,7 +123,9 @@ describe("renderPhoto basics", () => {
     renderPhoto(camera, table, ballSet, layout, LOOK);
     const ms = performance.now() - t0;
     console.log(`render 800x600 snooker rack (${layout.balls.length} balls): ${ms.toFixed(0)} ms`);
-    expect(ms).toBeLessThan(1500);
+    // Generous on a shared CI runner, which can be slow and busy: a guard against a gross
+    // slow-down of the test renderer, not a measurement.
+    expect(ms).toBeLessThan(process.env.CI ? 10_000 : 1500);
   });
 });
 

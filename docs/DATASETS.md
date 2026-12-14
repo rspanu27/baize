@@ -350,7 +350,19 @@ ball found when a detection's centre is inside its box:
 | pix2pockets, 247 pictures, 2,817 balls, cropped to the table | 98.8 % | 0.06 | 0.990, 0.970, 0.998 |
 | Held-out rendered pictures (final model) | 94.8 % | 0.19 | |
 | for comparison: first model, pix2pockets cropped (2026-12-11) | 85.3 % | 0.68 | |
-| for comparison: hand-written finder, pix2pockets, nothing given | 92.6 % | 0.37 | |
+| for comparison: hand-written finder, pix2pockets, nothing given, table right (2026-11-15; later 94.2 % and 0.38, see below). Matched in table coordinates, not by box, so a close but not identical test | 92.6 % | 0.37 | |
+
+The held-out rendered pictures by game (final model, score ≥ 0.4, measured by the main session
+during the task 5.13 review):
+
+| Game | Pictures | Balls found | False balls per picture |
+| --- | --- | --- | --- |
+| Pool | 58 | 96.3 % | 0.14 |
+| Blackball | 14 | 92.7 % | 0.29 |
+| Snooker | 31 | 93.7 % | 0.26 |
+
+No real snooker picture has been measured: pix2pockets and the screenshots are all pool. The
+snooker figure is from rendered pictures only.
 
 How far to trust these:
 
@@ -376,19 +388,25 @@ given; the balls are then placed and named by the same code as before. Measured 
 `packages/vision/test/realSet.test.ts` (`BAIZE_DETECTOR_MODEL` set to the model), on the same
 231 pictures as every row above:
 
-|                                    | Target | Corners given, hand-written | Corners given, detector | Nothing given, hand-written | Nothing given, detector |
-| ---------------------------------- | ------ | --------------------------- | ----------------------- | --------------------------- | ----------------------- |
-| Pictures                           |        | 231                         | 231                     | 188                         | 188                     |
-| Balls found                        | 95 %   | 92.5 %                      | 97.6 %                  | 94.2 %                      | 98.8 %                  |
-| Named (to the group)               | 90 %   | 90.4 %                      | 91.5 %                  | 90.6 %                      | 93.0 %                  |
-| Position error, median             | 0.6 %  | 0.17 %                      | 0.09 %                  | 0.22 %                      | 0.19 %                  |
-| Position error, 95th percentile    | 1.5 %  | 0.89 %                      | 0.37 %                  | 0.88 %                      | 0.85 %                  |
-| False balls per picture            | 0      | 0.34                        | 0.01                    | 0.38                        | 0.02                    |
-| Marked uncertain (confidence < 0.6) |       | 82.5 %                      | 82.3 %                  |                             |                         |
+| | Target | Corners given, hand-written | Corners given, detector | Nothing given, hand-written | Nothing given, detector |
+| --- | --- | --- | --- | --- | --- |
+| Pictures | | 231 | 231 | 188 | 188 |
+| Balls found | 95 % | 92.5 % | 97.5 % | 94.2 % | 98.8 % |
+| Named (to the group) | 90 % | 90.4 % | 90.6 % | 90.6 % | 93.0 % |
+| Position error, median | 0.6 % | 0.17 % | 0.09 % | 0.22 % | 0.18 % |
+| Position error, 95th percentile | 1.5 % | 0.89 % | 0.37 % | 0.88 % | 0.88 % |
+| False balls per picture | 0 | 0.34 | 0.02 | 0.38 | 0.03 |
+| Marked uncertain (confidence < 0.6) | | 82.5 % | 82.7 % | | |
+
+These are with the input made exactly as the training pictures were (build_dataset.py's crop
+and shrink to 1280 px, then YOLOX's resize; a review fix, held by a golden fixture from the
+training code). The first measurement, with one area resampling straight to 960 px, gave
+97.6 % found, 91.5 % named, median 0.09 %, 95th percentile 0.37 % and 0.01 false balls with
+corners given: the same within the noise of this set.
 
 "Nothing given" counts the 188 pictures where the table was found right (81.4 %, unchanged:
-the table finder is the same). Time for both runs over the set: about 2 minutes, of which
-0.4 to 0.5 s per picture is the model.
+the table finder is the same). One run over the set takes 2 to 4.5 minutes, of which 0.4 to
+0.7 s per picture is the model (depending on how busy the machine is).
 
 How far to trust these:
 
@@ -397,10 +415,10 @@ How far to trust these:
   false balls per picture, with each picture judged by a model that had not seen it) are the
   fairer measure of the model on pictures like these, and even those share tables across folds.
 - The pictures are broadcast frames, not phone photos. The project's own photos remain the test.
-- The lowest score kept hardly matters here: at 0.25, 0.4 and 0.55 the balls found were 97.7,
+- The lowest score kept hardly matters here (measured before the review fix to the input): at 0.25, 0.4 and 0.55 the balls found were 97.7,
   97.6 and 97.4 % and the false balls 0.03, 0.01 and 0.00 per picture (corners given). 0.4,
   the training check's value, is kept.
-- Four balls in five are marked uncertain with either finder (82.3 % against 82.5 %). The mark
+- Four balls in five are marked uncertain with either finder (82.7 % against 82.5 %). The mark
   comes almost wholly from naming, which is the same code for both: telling the exact pool
   number from colour alone is rarely sure, and the truth here knows only the group. Worth
   revisiting with the naming (stage B's open question), not a fault of the detector.

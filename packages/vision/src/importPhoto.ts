@@ -138,12 +138,16 @@ export function importPhoto(
  * model; see balls/detector.ts) on the part of the photo around the table, then placed and
  * named as the hand-written finder's are. When there is no detector, or it fails, the
  * hand-written finder is used instead and `diagnostics.detectorProblem` says why.
+ *
+ * `detector` may be a promise of one that is still loading: it is waited for only once the
+ * table has been found, so that loading overlaps that search. A promise that rejects (for
+ * example on a time limit the caller sets) leaves the hand-written finder, with its reason.
  */
 export async function importPhotoWithDetector(
   image: PhotoImage,
   table: TableSpec,
   ballSet: BallSetSpec,
-  detector: BallDetector | undefined,
+  detector: BallDetector | PromiseLike<BallDetector | undefined> | undefined,
   options: ImportOptions & { now?: () => number; minScore?: number } = {},
 ): Promise<ImportResult> {
   const clock = options.now;
@@ -155,22 +159,37 @@ export async function importPhotoWithDetector(
 
   let balls: LayoutBall[] | undefined;
   let detectorProblem: string | undefined;
-  if (detector) {
+  const problemOf = (e: unknown, fallback: string): string =>
+    e instanceof Error && e.message ? e.message : fallback;
+  let run: BallDetector | undefined;
+  if (typeof detector === "function") {
+    run = detector;
+  } else if (detector) {
+    const waitStart = clock?.();
+    try {
+      run = await detector;
+    } catch (e) {
+      detectorProblem = problemOf(e, "the detector could not be loaded");
+    }
+    if (waitStart !== undefined && clock) timingsMs.detectorWait = clock() - waitStart;
+  }
+  if (run) {
+    const runner = run;
     try {
       const crop = tableCrop(image, table, camera, cornerHeightM);
       const { input, scale } = timed("detectorInput", () => detectorInput(image, crop));
       const start = clock?.();
-      const output = await detector(input);
+      const output = await runner(input);
       if (start !== undefined && clock) timingsMs.detector = clock() - start;
       const found = timed("detectorOutput", () =>
         decodeDetections(output, crop, scale, options.minScore),
       );
       balls = timed("balls", () => placeDetectedBalls(image, table, ballSet, camera, found));
     } catch (e) {
-      detectorProblem = e instanceof Error && e.message ? e.message : "the detector failed";
+      detectorProblem = problemOf(e, "the detector failed");
     }
   } else {
-    detectorProblem = "no detector";
+    detectorProblem ??= "no detector";
   }
   const ballFinder = balls ? "detector" : "hand-written";
   balls ??= timed("balls", () => findBalls(image, table, ballSet, camera, cornerHeightM));

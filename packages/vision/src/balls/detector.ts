@@ -35,6 +35,11 @@ const STD = [0.229, 0.224, 0.225] as const;
  * labelled sights plus 4 %, scripts/synth/build_dataset.py).
  */
 const CROP_MARGIN = 0.04;
+/**
+ * Pictures were shrunk to at most this many pixels on their longer side (INTER_AREA) before
+ * YOLOX resized them to the input (build_dataset.py's --max-side default).
+ */
+const TRAINING_MAX_SIDE = 1280;
 
 /** The model's input, ready to run. */
 export interface DetectorInput {
@@ -82,10 +87,7 @@ export function tableCrop(
   const whole = { u0: 0, v0: 0, u1: image.widthPx, v1: image.heightPx };
   const { widthM: W, lengthM: L } = table.playingArea;
   const s = POOL_SIGHT_SETBACK_M;
-  let u0 = Number.POSITIVE_INFINITY;
-  let v0 = Number.POSITIVE_INFINITY;
-  let u1 = Number.NEGATIVE_INFINITY;
-  let v1 = Number.NEGATIVE_INFINITY;
+  const points: { u: number; v: number }[] = [];
   for (const [x, y] of [
     [-s, -s],
     [W + s, -s],
@@ -94,31 +96,55 @@ export function tableCrop(
   ] as const) {
     const p = projectPoint(camera, { x, y, z: railHeightM });
     if (!p || !Number.isFinite(p.u) || !Number.isFinite(p.v)) return whole;
-    u0 = Math.min(u0, p.u);
-    v0 = Math.min(v0, p.v);
-    u1 = Math.max(u1, p.u);
-    v1 = Math.max(v1, p.v);
+    points.push(p);
   }
-  const m = CROP_MARGIN * Math.max(u1 - u0, v1 - v0);
-  const box = {
-    u0: Math.max(0, Math.floor(u0 - m)),
-    v0: Math.max(0, Math.floor(v0 - m)),
-    u1: Math.min(image.widthPx, Math.ceil(u1 + m)),
-    v1: Math.min(image.heightPx, Math.ceil(v1 + m)),
-  };
-  // A table wholly outside the photo leaves nothing: use the whole photo.
-  return box.u1 - box.u0 >= 2 && box.v1 - box.v0 >= 2 ? box : whole;
+  return cropAround(points, image.widthPx, image.heightPx) ?? whole;
 }
 
 /**
- * Source pixels and weights for each output pixel along one axis, resampling `n` pixels to
- * `m` (`m <= n`) by area: each output pixel is the mean of the source it covers, fractions
- * at its edges included (OpenCV's INTER_AREA, as the training pictures were shrunk).
+ * The crop around points of a picture as the training pictures were cut (build_dataset.py):
+ * the box of the points in whole pixels (truncated, as numpy's int32), plus the whole part of
+ * 4 % of its longer side, inside the picture. Undefined when nothing of it is in the picture.
  */
-function areaTaps(n: number, m: number): { start: Int32Array; count: Int32Array; w: Float32Array } {
+export function cropAround(
+  points: readonly { u: number; v: number }[],
+  widthPx: number,
+  heightPx: number,
+): PixelBox | undefined {
+  const us = points.map((p) => Math.trunc(p.u));
+  const vs = points.map((p) => Math.trunc(p.v));
+  const x = Math.min(...us);
+  const y = Math.min(...vs);
+  const bw = Math.max(...us) - x + 1;
+  const bh = Math.max(...vs) - y + 1;
+  const m = Math.trunc(CROP_MARGIN * Math.max(bw, bh));
+  const box = {
+    u0: Math.max(0, x - m),
+    v0: Math.max(0, y - m),
+    u1: Math.min(widthPx, x + bw + m),
+    v1: Math.min(heightPx, y + bh + m),
+  };
+  return box.u1 - box.u0 >= 2 && box.v1 - box.v0 >= 2 ? box : undefined;
+}
+
+/** Source pixels and weights for each output pixel along one axis. */
+interface Taps {
+  start: Int32Array;
+  count: Int32Array;
+  /** Offset of each output pixel's first weight in `w`. */
+  at: Int32Array;
+  w: Float32Array;
+}
+
+/**
+ * Taps for resampling `n` pixels to `m` (`m <= n`) by area: each output pixel is the mean of
+ * the source it covers, fractions at its edges included (OpenCV's INTER_AREA).
+ */
+function areaTaps(n: number, m: number): Taps {
   const scale = n / m;
   const start = new Int32Array(m);
   const count = new Int32Array(m);
+  const at = new Int32Array(m);
   const taps: number[] = [];
   for (let i = 0; i < m; i++) {
     const a = i * scale;
@@ -127,46 +153,118 @@ function areaTaps(n: number, m: number): { start: Int32Array; count: Int32Array;
     const last = Math.min(n - 1, Math.ceil(b) - 1);
     start[i] = first;
     count[i] = last - first + 1;
+    at[i] = taps.length;
     for (let k = first; k <= last; k++) {
       taps.push((Math.min(b, k + 1) - Math.max(a, k)) / (b - a));
     }
   }
-  return { start, count, w: Float32Array.from(taps) };
+  return { start, count, at, w: Float32Array.from(taps) };
 }
 
 /**
- * Source pixels and weights along one axis for bilinear enlargement, `n` pixels to `m`
- * (`m >= n`), pixel centres aligned (OpenCV's INTER_LINEAR).
+ * Taps for bilinear resampling, `n` pixels to `m`, pixel centres aligned and edges clamped
+ * (OpenCV's INTER_LINEAR, which YOLOX's `preproc` uses whether it enlarges or shrinks).
  */
-function linearTaps(
-  n: number,
-  m: number,
-): { start: Int32Array; count: Int32Array; w: Float32Array } {
+function linearTaps(n: number, m: number): Taps {
   const scale = n / m;
   const start = new Int32Array(m);
   const count = new Int32Array(m).fill(2);
+  const at = new Int32Array(m);
   const w = new Float32Array(2 * m);
   for (let i = 0; i < m; i++) {
-    const x = Math.max(0, Math.min(n - 1, (i + 0.5) * scale - 0.5));
-    const k = Math.min(n - 2, Math.floor(x));
+    at[i] = 2 * i;
+    const x = (i + 0.5) * scale - 0.5;
+    let k = Math.floor(x);
+    let f = x - k;
     if (k < 0) {
-      // A source one pixel wide.
-      start[i] = 0;
-      w[2 * i] = 1;
-      w[2 * i + 1] = 0;
-      continue;
+      k = 0;
+      f = 0;
     }
-    const f = x - k;
+    if (k >= n - 1) {
+      k = Math.max(0, n - 2);
+      f = n === 1 ? 0 : 1;
+    }
     start[i] = k;
     w[2 * i] = 1 - f;
-    w[2 * i + 1] = f;
+    w[2 * i + 1] = n === 1 ? 0 : f;
   }
-  return { start, count, w };
+  return { start, count, at, w };
+}
+
+/** RGB pixels to read: `stride` values per pixel, rows `rowStride` apart, from `offset`. */
+interface Source {
+  /** One array type throughout, so that the loops below see one kind of element access. */
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+  offset: number;
+  stride: number;
+  rowStride: number;
 }
 
 /**
- * The model's input for the part `crop` of the photo, and the factor from crop pixels to
- * input pixels. The photo is only read.
+ * Resamples a source to `ow` x `oh` RGB bytes, rounded to whole grey levels (and clamped, by
+ * the array type) as OpenCV's `resize` of an 8-bit picture is. Separable: each output row is the weighted sum of source
+ * rows resampled across, and the few source rows in use are kept, so the memory is a few rows.
+ */
+function resample(src: Source, ow: number, oh: number, kind: "area" | "linear"): Uint8ClampedArray {
+  const tx = kind === "area" ? areaTaps(src.width, ow) : linearTaps(src.width, ow);
+  const ty = kind === "area" ? areaTaps(src.height, oh) : linearTaps(src.height, oh);
+  const out = new Uint8ClampedArray(ow * oh * 3);
+  const kept = new Map<number, Float32Array>();
+  const across = (y: number): Float32Array => {
+    const have = kept.get(y);
+    if (have) return have;
+    const row = new Float32Array(ow * 3);
+    const base = src.offset + y * src.rowStride;
+    for (let i = 0; i < ow; i++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      const s0 = tx.start[i] as number;
+      const c = tx.count[i] as number;
+      const w0 = tx.at[i] as number;
+      for (let k = 0; k < c; k++) {
+        const wk = tx.w[w0 + k] as number;
+        if (wk === 0) continue;
+        const p = base + (s0 + k) * src.stride;
+        r += wk * (src.data[p] as number);
+        g += wk * (src.data[p + 1] as number);
+        b += wk * (src.data[p + 2] as number);
+      }
+      row[3 * i] = r;
+      row[3 * i + 1] = g;
+      row[3 * i + 2] = b;
+    }
+    kept.set(y, row);
+    return row;
+  };
+  const acc = new Float32Array(ow * 3);
+  for (let j = 0; j < oh; j++) {
+    const s0 = ty.start[j] as number;
+    const c = ty.count[j] as number;
+    const w0 = ty.at[j] as number;
+    // Source rows above this output row's first are no longer needed.
+    for (const y of kept.keys()) if (y < s0) kept.delete(y);
+    acc.fill(0);
+    for (let k = 0; k < c; k++) {
+      const wk = ty.w[w0 + k] as number;
+      if (wk === 0) continue;
+      const row = across(s0 + k);
+      for (let i = 0; i < acc.length; i++) acc[i] = (acc[i] as number) + wk * (row[i] as number);
+    }
+    const o = j * ow * 3;
+    for (let i = 0; i < acc.length; i++) out[o + i] = acc[i] as number;
+  }
+  return out;
+}
+
+/**
+ * The model's input for the part `crop` of the photo, made as the training pictures were
+ * (scripts/synth/build_dataset.py, then YOLOX's `preproc`): shrunk by area to at most 1280
+ * pixels on its longer side, then resized bilinearly to fit `side` by `side`, top-left, the rest
+ * grey 114, normalised. `scale` takes crop pixels to input pixels. The photo is only read.
+ * Checked against the training code by a golden fixture (test/fixtures).
  */
 export function detectorInput(
   image: PhotoImage,
@@ -175,76 +273,51 @@ export function detectorInput(
 ): { input: DetectorInput; scale: number } {
   const cw = crop.u1 - crop.u0;
   const ch = crop.v1 - crop.v0;
-  const scale = Math.min(side / cw, side / ch);
-  const ow = Math.max(1, Math.min(side, Math.floor(cw * scale)));
-  const oh = Math.max(1, Math.min(side, Math.floor(ch * scale)));
-  const tapsFor = (n: number, m: number) => (m <= n ? areaTaps(n, m) : linearTaps(n, m));
-  const tx = tapsFor(cw, ow);
-  const ty = tapsFor(ch, oh);
-
-  // Across first, for every source row of the crop: ch x ow x 3.
-  const across = new Float32Array(ch * ow * 3);
-  const data = image.data;
-  for (let y = 0; y < ch; y++) {
-    const row = ((crop.v0 + y) * image.widthPx + crop.u0) * 4;
-    let tap = 0;
-    for (let i = 0; i < ow; i++) {
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      const s = tx.start[i] as number;
-      const c = tx.count[i] as number;
-      for (let k = 0; k < c; k++) {
-        const wk = tx.w[tap + k] as number;
-        const at = row + (s + k) * 4;
-        r += wk * (data[at] as number);
-        g += wk * (data[at + 1] as number);
-        b += wk * (data[at + 2] as number);
-      }
-      tap += c;
-      const o = (y * ow + i) * 3;
-      across[o] = r;
-      across[o + 1] = g;
-      across[o + 2] = b;
-    }
+  let src: Source = {
+    data: image.data,
+    width: cw,
+    height: ch,
+    offset: (crop.v0 * image.widthPx + crop.u0) * 4,
+    stride: 4,
+    rowStride: image.widthPx * 4,
+  };
+  // 1. As build_dataset.py's shrink.
+  const s = Math.min(1, TRAINING_MAX_SIDE / Math.max(cw, ch));
+  if (s < 1) {
+    const w = Math.round(cw * s);
+    const h = Math.round(ch * s);
+    src = {
+      data: resample(src, w, h, "area"),
+      width: w,
+      height: h,
+      offset: 0,
+      stride: 3,
+      rowStride: w * 3,
+    };
   }
+  // 2. As YOLOX's preproc.
+  const r = Math.min(side / src.width, side / src.height);
+  const ow = Math.max(1, Math.min(side, Math.floor(src.width * r)));
+  const oh = Math.max(1, Math.min(side, Math.floor(src.height * r)));
+  const rgb = resample(src, ow, oh, "linear");
 
-  // Then down, into the padded, normalised input.
   const plane = side * side;
   const out = new Float32Array(3 * plane);
-  for (let ch3 = 0; ch3 < 3; ch3++) {
-    out.fill(
-      (PAD / 255 - (MEAN[ch3] as number)) / (STD[ch3] as number),
-      ch3 * plane,
-      (ch3 + 1) * plane,
-    );
-  }
   const gain = [0, 1, 2].map((c) => 1 / (255 * (STD[c] as number)));
   const shift = [0, 1, 2].map((c) => (MEAN[c] as number) / (STD[c] as number));
-  let tap = 0;
-  for (let j = 0; j < oh; j++) {
-    const s = ty.start[j] as number;
-    const c = ty.count[j] as number;
-    for (let i = 0; i < ow; i++) {
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      for (let k = 0; k < c; k++) {
-        const wk = ty.w[tap + k] as number;
-        const at = ((s + k) * ow + i) * 3;
-        r += wk * (across[at] as number);
-        g += wk * (across[at + 1] as number);
-        b += wk * (across[at + 2] as number);
-      }
-      // Rounded to whole grey levels, as an 8-bit resized picture would be.
-      const at = j * side + i;
-      out[at] = Math.round(r) * (gain[0] as number) - (shift[0] as number);
-      out[plane + at] = Math.round(g) * (gain[1] as number) - (shift[1] as number);
-      out[2 * plane + at] = Math.round(b) * (gain[2] as number) - (shift[2] as number);
-    }
-    tap += c;
+  for (let c = 0; c < 3; c++) {
+    out.fill(PAD * (gain[c] as number) - (shift[c] as number), c * plane, (c + 1) * plane);
   }
-  return { input: { data: out, side }, scale };
+  for (let j = 0; j < oh; j++) {
+    for (let i = 0; i < ow; i++) {
+      const p = (j * ow + i) * 3;
+      const at = j * side + i;
+      for (let c = 0; c < 3; c++) {
+        out[c * plane + at] = (rgb[p + c] as number) * (gain[c] as number) - (shift[c] as number);
+      }
+    }
+  }
+  return { input: { data: out, side }, scale: s * r };
 }
 
 /**

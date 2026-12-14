@@ -536,7 +536,9 @@ ONNX Runtime Web 1.31.1
 npm package "onnxruntime-web", version 1.31.1. Source code: https://github.com/microsoft/onnxruntime
 Baize uses it unmodified, to run the ball detector in the photo import. Its WebAssembly also
 contains code from the libraries listed, with their licences, in ONNX Runtime's
-ThirdPartyNotices.txt: https://github.com/microsoft/onnxruntime/blob/v1.31.1/ThirdPartyNotices.txt
+ThirdPartyNotices.txt, served unchanged with this site as onnxruntime-third-party-notices.txt
+(from microsoft/onnxruntime, tag v1.31.1:
+https://github.com/microsoft/onnxruntime/blob/v1.31.1/ThirdPartyNotices.txt).
 
 MIT License
 

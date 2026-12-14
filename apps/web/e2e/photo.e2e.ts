@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { MODEL_PATHNAME, isDetectorFile } from "./detectorFiles";
 import { loadFonts } from "./fonts";
 
 /**
@@ -149,16 +150,14 @@ test("import from a photo: review, confirm, undo, and nothing leaves the page", 
       r.method === "GET" &&
       !r.body &&
       url.origin === origin &&
-      (r.type === "script" ||
-        url.pathname.endsWith("/models/ball-detector.onnx") ||
-        /\/ort-wasm-simd-threaded(\.jspi)?(-[\w-]+)?\.wasm$/.test(url.pathname)) &&
+      (r.type === "script" || isDetectorFile(url.pathname)) &&
       r.url.length <= 300 &&
       /^(\?[\w=&.-]{0,40})?$/.test(url.search);
     return !ownCode;
   });
   expect(sent).toEqual([]);
   // The watch does see the worker's requests: the model was fetched by it.
-  expect(requests.some((r) => r.url.endsWith("/models/ball-detector.onnx"))).toBe(true);
+  expect(requests.some((r) => new URL(r.url).pathname === MODEL_PATHNAME)).toBe(true);
   expect(framesSent.filter((n) => n > 256)).toEqual([]);
   const stored = await page.evaluate(() => {
     const out: string[] = [];

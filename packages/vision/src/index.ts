@@ -16,6 +16,7 @@ export {
   DETECTOR_INPUT_SIDE,
   DETECTOR_MIN_SCORE,
   DETECTOR_NMS_IOU,
+  cropAround,
   decodeDetections,
   detectorInput,
   tableCrop,

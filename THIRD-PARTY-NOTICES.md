@@ -55,9 +55,12 @@ Copyright (c) Microsoft Corporation, under the MIT License. Baize uses the npm p
 `onnxruntime-web` 1.31.1 unmodified, in the photo import's worker (`apps/web/src/photo/detector.ts`),
 with two of its WebAssembly builds: the plain one (CPU) and the JSPI one (WebGPU); the site serves
 only these two. Its licence header stays in the built worker. The WebAssembly is compiled from
-ONNX Runtime together with libraries listed in ONNX Runtime's own
-[ThirdPartyNotices.txt](https://github.com/microsoft/onnxruntime/blob/v1.31.1/ThirdPartyNotices.txt);
-the served notices give the MIT text and point to that file.
+ONNX Runtime together with libraries listed in ONNX Runtime's own ThirdPartyNotices.txt. That
+file is in the repository, unchanged, as
+[`apps/web/public/onnxruntime-third-party-notices.txt`](apps/web/public/onnxruntime-third-party-notices.txt)
+(from [microsoft/onnxruntime, tag v1.31.1](https://github.com/microsoft/onnxruntime/blob/v1.31.1/ThirdPartyNotices.txt))
+and served with the site; the served notices give ONNX Runtime's MIT text and point to it, and
+`check-build.mjs` fails a build without it.
 
 ## The ball detector model (Apache-2.0)
 

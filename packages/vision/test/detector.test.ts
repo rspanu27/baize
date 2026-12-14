@@ -258,6 +258,58 @@ describe("importPhotoWithDetector", () => {
     expect(result.layout.balls).toEqual([]);
   });
 
+  test("a detector still loading is waited for, after the table, and used", async () => {
+    const result = await importPhotoWithDetector(
+      photo.image,
+      table,
+      set,
+      Promise.resolve(oracle()),
+      { corners: photo.corners, ...FLAT, now: () => 0 },
+    );
+    expect(result.diagnostics.ballFinder).toBe("detector");
+    expect(result.diagnostics.timingsMs.detectorWait).toBe(0);
+    expect(result.layout.balls).toHaveLength(4);
+  });
+
+  test("a detector that fails to load, or times out, leaves the hand-written finder", async () => {
+    const options = { corners: photo.corners, ...FLAT };
+    const late = await importPhotoWithDetector(
+      photo.image,
+      table,
+      set,
+      Promise.reject(new Error("the detector took too long to load")),
+      options,
+    );
+    expect(late.diagnostics.ballFinder).toBe("hand-written");
+    expect(late.diagnostics.detectorProblem).toBe("the detector took too long to load");
+    expect(late.layout).toEqual(importPhoto(photo.image, table, set, options).layout);
+    const none = await importPhotoWithDetector(
+      photo.image,
+      table,
+      set,
+      Promise.resolve(undefined),
+      options,
+    );
+    expect(none.diagnostics.detectorProblem).toBe("no detector");
+  });
+
+  test("corners that give no table never wait for the detector", async () => {
+    let waited = false;
+    const loading: PromiseLike<BallDetector> = {
+      then(onDone, onFail) {
+        waited = true;
+        return Promise.resolve(oracle()).then(onDone, onFail);
+      },
+    };
+    const [a, b, c, d] = photo.corners;
+    const result = await importPhotoWithDetector(photo.image, table, set, loading, {
+      corners: [b, a, d, c],
+      ...FLAT,
+    });
+    expect(result.problem).toBe("corners-invalid");
+    expect(waited).toBe(false);
+  });
+
   test("a problem with the corners stops before the detector runs", async () => {
     let ran = false;
     const detector: BallDetector = () => {

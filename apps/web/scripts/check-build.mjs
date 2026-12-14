@@ -8,7 +8,8 @@
 // And for ONNX Runtime Web and the ball detector (task 5.13):
 // - the chunk that carries ONNX Runtime keeps its MIT header (Microsoft Corporation);
 // - the notices name ONNX Runtime and the model's Apache-2.0 licence and training data;
-// - the model is served (dist/models/ball-detector.onnx);
+// - the model is served (dist/models/ball-detector.onnx), and so are ONNX Runtime's own notices
+//   for the libraries in its WebAssembly (dist/onnxruntime-third-party-notices.txt);
 // - no file is larger than the host allows (25 MiB a file on Cloudflare Pages).
 // Exits non-zero, saying what is wrong, otherwise.
 
@@ -70,9 +71,19 @@ if (existsSync(`${dist}third-party-notices.txt`)) {
     ["ONNX Runtime Web", /ONNX Runtime Web/],
     ["the Apache License (YOLOX)", /Apache License\s+Version 2\.0/],
     ["pix2pockets' CC BY 4.0 attribution", /pix2pockets[\s\S]*CC BY 4\.0/],
+    ["a link to ONNX Runtime's notices", /onnxruntime-third-party-notices\.txt/],
   ]) {
     if (!pattern.test(notices)) problems.push(`the notices lack ${name}`);
   }
+}
+if (!existsSync(`${dist}onnxruntime-third-party-notices.txt`)) {
+  problems.push("dist/onnxruntime-third-party-notices.txt (ONNX Runtime's notices) is missing");
+} else if (
+  !/THIRD PARTY SOFTWARE NOTICES/.test(
+    readFileSync(`${dist}onnxruntime-third-party-notices.txt`, "utf8"),
+  )
+) {
+  problems.push("dist/onnxruntime-third-party-notices.txt is not ONNX Runtime's notices");
 }
 if (!existsSync(`${dist}models/ball-detector.onnx`)) {
   problems.push("dist/models/ball-detector.onnx is missing: photo import would fall back");

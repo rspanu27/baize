@@ -1,6 +1,7 @@
 import { mkdir, stat } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { isDetectorFile } from "./detectorFiles";
 import { loadFonts } from "./fonts";
 
 /**
@@ -206,9 +207,7 @@ test("a clip is tracked, saved as a video and opened in the editor, and nothing 
       r.method === "GET" &&
       !r.body &&
       url.origin === origin &&
-      (r.type === "script" ||
-        url.pathname.endsWith("/models/ball-detector.onnx") ||
-        /\/ort-wasm-simd-threaded(\.jspi)?(-[\w-]+)?\.wasm$/.test(url.pathname)) &&
+      (r.type === "script" || isDetectorFile(url.pathname)) &&
       r.url.length <= 300 &&
       /^(\?[\w=&.-]{0,40})?$/.test(url.search);
     return !ownCode;

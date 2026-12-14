@@ -20,7 +20,8 @@
 // Since task 5.13 the balls are found by the trained detector (ONNX Runtime Web): each line
 // says which finder ran and where ("detector/wasm", "detector/webgpu" or "hand-written").
 // The first run of each rate includes loading the model and runtime from the local server
-// (not over a phone's network). BAIZE_WEBGPU=1 launches Chromium with WebGPU allowed and
+// (not over a phone's network). BAIZE_WEBGPU=1 asks the page for the WebGPU path
+// (`?detector=webgpu`; WebAssembly is the default) and launches Chromium with WebGPU allowed and
 // shown in a window (headless Chromium usually has no GPU adapter).
 /* global createImageBitmap, document, window -- used inside the page */
 import { chromium } from "@playwright/test";
@@ -35,6 +36,7 @@ const PORT = 5198;
 const RATES = [1, 4, 6];
 const RUNS = 3;
 const TARGET_PIXELS = 12_000_000;
+const PAGE = `http://localhost:${String(PORT)}/${process.env.BAIZE_WEBGPU === "1" ? "?detector=webgpu" : ""}`;
 
 // One command string: on Windows pnpm is a script and needs the shell.
 const server = spawn(`pnpm exec vite preview --port ${String(PORT)} --strictPort`, {
@@ -146,7 +148,7 @@ async function twelveMegapixels(page, photo) {
 async function measure(browser, label, photo) {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 } });
   const page = await context.newPage();
-  await page.goto(`http://localhost:${String(PORT)}/`);
+  await page.goto(PAGE);
   const jpeg = await twelveMegapixels(page, photo);
   const cdp = await context.newCDPSession(page);
   const lines = [];
@@ -155,7 +157,7 @@ async function measure(browser, label, photo) {
     const blocked = [];
     const finders = new Set();
     for (let run = 0; run < RUNS; run++) {
-      await page.goto(`http://localhost:${String(PORT)}/`);
+      await page.goto(PAGE);
       // Long tasks: stretches in which the page could not respond to a tap.
       await page.evaluate(() => {
         window.__longest = 0;

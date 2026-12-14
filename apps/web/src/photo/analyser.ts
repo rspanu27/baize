@@ -2,10 +2,16 @@ import { importPhoto } from "@baize/vision";
 import type { ImportOptions, ImportResult, PhotoImage } from "@baize/vision";
 import type { BallSetSpec, TableSpec } from "@baize/tables";
 import { afterPaint } from "./decode";
+import type { DetectorBackend } from "./detector";
 
 /** Messages to the import worker. */
 export type WorkerRequest =
-  | { type: "image"; image: PhotoImage }
+  | {
+      type: "image";
+      image: PhotoImage;
+      /** Where to run the ball detector: WebAssembly unless WebGPU is asked for. */
+      detector?: DetectorBackend;
+    }
   | { type: "drop" }
   | {
       type: "run";
@@ -52,6 +58,14 @@ export function mainThreadAnalyser(image: PhotoImage): PhotoAnalyser {
  * ball set and any corners. Falls back to the main thread, with the pixels left in place,
  * when a worker cannot be started or the pixels cannot be handed over.
  */
+/**
+ * WebGPU for the ball detector only when the page's address asks for it (`?detector=webgpu`),
+ * for measuring it; the default is WebAssembly (see detector.ts).
+ */
+export function detectorWanted(search: string | undefined): DetectorBackend | undefined {
+  return new URLSearchParams(search ?? "").get("detector") === "webgpu" ? "webgpu" : undefined;
+}
+
 export function createAnalyser(image: PhotoImage): PhotoAnalyser {
   let worker: Worker;
   try {
@@ -60,7 +74,12 @@ export function createAnalyser(image: PhotoImage): PhotoAnalyser {
     return mainThreadAnalyser(image);
   }
   try {
-    const request: WorkerRequest = { type: "image", image };
+    const wanted = detectorWanted(globalThis.location?.search);
+    const request: WorkerRequest = {
+      type: "image",
+      image,
+      ...(wanted ? { detector: wanted } : {}),
+    };
     worker.postMessage(request, [image.data.buffer]);
   } catch {
     // Nothing was handed over (the pixels are still here): end the worker and work on the page.

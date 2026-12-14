@@ -100,10 +100,38 @@ describe("ONNX Runtime and the network only through detector.ts in the photo imp
     ["XMLHttpRequest", "export const a = new XMLHttpRequest();\n"],
     ["WebSocket", 'export const a = new WebSocket("wss://example.test");\n'],
     ["navigator.sendBeacon", 'export const a = navigator.sendBeacon("/x");\n'],
+    ["importScripts", 'importScripts("https://example.test/x.js");\nexport const a = 1;\n'],
+    ["new Request", 'export const a = new Request("/upload");\n'],
+    ["new Image", "export const a = new Image();\n"],
+    [
+      "setting an image's address",
+      'export function f(img: HTMLImageElement) {\n  img.src = "https://example.test/x";\n}\n',
+    ],
+    [
+      "setAttribute of an address",
+      'export function f(el: Element) {\n  el.setAttribute("src", "https://example.test/x");\n}\n',
+    ],
+    ['globalThis["fetch"]', 'export const a = globalThis["fetch"]("/upload");\n'],
+    [
+      "a computed name on self",
+      'const name = "fe" + "tch";\nexport const a = (self as never)[name];\n',
+    ],
+    ["a dynamic import of a package", 'export const a = import("some-package");\n'],
+    ["a dynamic import of an address", 'export const a = import("https://example.test/x.js");\n'],
+    ["a dynamic import of a computed name", 'const m = "./x";\nexport const a = import(m);\n'],
   ];
 
   test.each(network)("rejects %s in the photo import", async (_name, source) => {
     expect((await errors(source, "apps/web/src/photo/__guard__.ts")).length).toBeGreaterThan(0);
+  });
+
+  test("relative dynamic imports stay allowed in the photo import", async () => {
+    expect(
+      await errors('export const a = import("./decode");\n', "apps/web/src/photo/__guard__.ts"),
+    ).toEqual([]);
+    expect(
+      await errors('export const a = import("../video/x");\n', "apps/web/src/photo/__guard__.ts"),
+    ).toEqual([]);
   });
 
   test("detector.ts may fetch the model, and still not import Mediabunny", async () => {
