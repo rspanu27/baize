@@ -134,37 +134,58 @@ export function carryLayout<T extends { readonly kind: BallKind; x: number; y: n
     }
     // A ball whose size changes by another ratio than the object balls (a UK cue ball is
     // smaller than its object balls, a pool one is not) would end up overlapping or apart from
-    // the ball it touched: put it back against its nearest group member, at the same gap.
+    // the balls it touched: put it back against them at the same gaps. Against two touching
+    // balls (a cue ball in the V of two) it goes where both distances hold, on the side it was
+    // on; against one, along the line between the two centres. A ball wedged in a straight
+    // line between two others cannot keep both gaps; it keeps the nearer one and
+    // `sanitizeLayout` settles the other.
     for (const i of members) {
-      const own =
-        ballSizeOf(to.ballSet, (balls[i] as T).kind).diameterM / 2 / (radius[i] as number);
+      const a = balls[i] as T;
+      const own = ballSizeOf(to.ballSet, a.kind).diameterM / 2 / (radius[i] as number);
       if (Math.abs(own - sizeRatio) < 1e-9) continue;
-      let nearest = -1;
-      let best = Infinity;
+      const near: { j: number; d: number; reach: number }[] = [];
       for (const j of members) {
         if (j === i) continue;
-        const d = Math.hypot(
-          (balls[i] as T).x - (balls[j] as T).x,
-          (balls[i] as T).y - (balls[j] as T).y,
-        );
-        if (d < best) {
-          best = d;
-          nearest = j;
-        }
+        const b = balls[j] as T;
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        const gap = d - (radius[i] as number) - (radius[j] as number);
+        const reach =
+          ballSizeOf(to.ballSet, a.kind).diameterM / 2 +
+          ballSizeOf(to.ballSet, b.kind).diameterM / 2 +
+          gap;
+        near.push({ j, d, reach });
       }
-      if (nearest < 0 || best === 0) continue;
-      const a = balls[i] as T;
-      const b = balls[nearest] as T;
-      const gap = best - (radius[i] as number) - (radius[nearest] as number);
-      const reach =
-        ballSizeOf(to.ballSet, a.kind).diameterM / 2 +
-        ballSizeOf(to.ballSet, b.kind).diameterM / 2 +
-        gap;
-      const at = out[nearest] as T;
+      // Nearest first; ties by input order, so the result does not depend on anything else.
+      near.sort((p, q) => p.d - q.d || p.j - q.j);
+      const first = near[0];
+      if (!first || first.d === 0) continue;
+      const second = near[1];
+      const bothTouch =
+        second !== undefined &&
+        second.d - (radius[i] as number) - (radius[second.j] as number) <= CLUSTER_GAP_M;
+      const placed = bothTouch
+        ? againstTwo(
+            a,
+            balls[first.j] as T,
+            balls[second.j] as T,
+            out[first.j] as T,
+            out[second.j] as T,
+            first.reach,
+            second.reach,
+          )
+        : undefined;
+      if (placed) {
+        out[i] = { ...(out[i] as T), x: placed.x, y: placed.y };
+        continue;
+      }
+      const b = balls[first.j] as T;
+      const at = out[first.j] as T;
       out[i] = {
         ...(out[i] as T),
-        x: at.x + ((a.x - b.x) / best) * reach,
-        y: at.y + ((a.y - b.y) / best) * reach,
+        x: at.x + ((a.x - b.x) / first.d) * first.reach,
+        y: at.y + ((a.y - b.y) / first.d) * first.reach,
       };
     }
   }
@@ -187,4 +208,35 @@ function rackKeySpot(on: TableWithBalls): { name: string; x: number; y: number }
     (b) => b.kind === "8" || b.kind === "black",
   );
   return key ? { name: RACK_KEY, x: key.x, y: key.y } : undefined;
+}
+
+/**
+ * The point at distance `r1` from `p1` and `r2` from `p2` (the new centres of two balls), on the
+ * same side of the line from the first to the second as `a` was of the old line from `b1` to
+ * `b2`; undefined when the two circles do not meet.
+ */
+function againstTwo(
+  a: { x: number; y: number },
+  b1: { x: number; y: number },
+  b2: { x: number; y: number },
+  p1: { x: number; y: number },
+  p2: { x: number; y: number },
+  r1: number,
+  r2: number,
+): { x: number; y: number } | undefined {
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const d = Math.sqrt(dx * dx + dy * dy);
+  if (d === 0 || d > r1 + r2 || d < Math.abs(r1 - r2)) return undefined;
+  const along = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
+  const h2 = r1 * r1 - along * along;
+  if (h2 <= 0) return undefined;
+  const h = Math.sqrt(h2);
+  const side = (b2.x - b1.x) * (a.y - b1.y) - (b2.y - b1.y) * (a.x - b1.x) >= 0 ? 1 : -1;
+  const ux = dx / d;
+  const uy = dy / d;
+  return {
+    x: p1.x + ux * along - uy * h * side,
+    y: p1.y + uy * along + ux * h * side,
+  };
 }

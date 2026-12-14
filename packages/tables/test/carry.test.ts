@@ -168,6 +168,37 @@ describe("carryLayout", () => {
     expect(d2).toBeCloseTo(touching(ukSet), 9);
   });
 
+  it("a cue ball in the V of two touching balls still touches both after a change of ball sizes", () => {
+    const pool9 = getTablePreset("pool-9@1") as TableSpec;
+    const uk = getTablePreset("blackball-7@1") as TableSpec;
+    for (const [from, to] of [
+      [uk, pool9],
+      [pool9, uk],
+    ] as const) {
+      const fs = setOf(from);
+      const ts = setOf(to);
+      const R = fs.object.diameterM / 2;
+      const rc = (fs.cue ?? fs.object).diameterM / 2;
+      // Two object balls touching side by side, the cue ball resting against both from below.
+      const p = { kind: "red" as const, x: 0.6 - R, y: 1.0 };
+      const q = { kind: "yellow" as const, x: 0.6 + R, y: 1.0 };
+      const drop = Math.sqrt((R + rc) * (R + rc) - R * R);
+      const cue: LayoutBall = { kind: "cue", x: 0.6, y: 1.0 - drop };
+      const out = carryLayout(
+        [p, q, cue],
+        { table: from, ballSet: fs },
+        { table: to, ballSet: ts },
+      );
+      const want = ts.object.diameterM / 2 + (ts.cue ?? ts.object).diameterM / 2;
+      for (const k of [0, 1]) {
+        const d = Math.sqrt((out[2]!.x - out[k]!.x) ** 2 + (out[2]!.y - out[k]!.y) ** 2);
+        expect(d, `${from.id} to ${to.id}, ball ${String(k)}`).toBeCloseTo(want, 9);
+      }
+      // Still on the side it was on.
+      expect(out[2]!.y).toBeLessThan(out[0]!.y);
+    }
+  });
+
   it("loose balls keep their share of the length and width; balls on spots go to the new spots", () => {
     const pool9 = getTablePreset("pool-9@1") as TableSpec;
     const pool7 = getTablePreset("pool-7@1") as TableSpec;

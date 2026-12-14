@@ -160,6 +160,8 @@ export interface RingColours {
   stroke: string;
   /** A light edge behind a ring too dark to see on its own, where the theme has one. */
   halo?: string;
+  /** How strongly the edge is drawn: `RING_HALO_OPACITY` when absent. */
+  haloOpacity?: number;
 }
 
 /** WCAG contrast ratio of two colours given as #rrggbb. */
@@ -200,7 +202,8 @@ export function ringColours(
     const light = palette.darkPath ?? DARK_BALL_PATH_COLOUR;
     const halo =
       contrastRatio(light, cloth) >= contrastRatio(RING_DARK_HALO, cloth) ? light : RING_DARK_HALO;
-    return { stroke: ballColour, halo };
+    // Drawn solid: a faint edge would not reach the 3:1 it is there for.
+    return { stroke: ballColour, halo, haloOpacity: 1 };
   }
   return { stroke: ballColour };
 }

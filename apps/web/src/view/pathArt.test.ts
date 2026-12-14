@@ -152,6 +152,7 @@ describe("ringColours", () => {
     expect(ringColours("other", "#1c7c4a", undefined, "#1f6b3a")).toEqual({
       stroke: "#1c7c4a",
       halo: DARK_BALL_PATH_COLOUR,
+      haloOpacity: 1,
     });
     expect(ringColours("other", "#c8102e", undefined, "#a3262a").halo).toBe(DARK_BALL_PATH_COLOUR);
     // A yellow on a pale grey cloth: a dark edge.

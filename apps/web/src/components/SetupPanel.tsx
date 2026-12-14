@@ -94,7 +94,7 @@ export function SetupPanel() {
     if (!preset) return;
     setCustomFromPreset(false);
     setDrafts(undefined);
-    setTable({ preset: preset.id }, ballSetForPreset(doc.ballSet, game, preset));
+    setTable({ preset: preset.id }, ballSetForPreset(doc.ballSet, ballSet?.game, preset));
   };
 
   const edit = (patch: Partial<TableTexts>): TableTexts | undefined => {

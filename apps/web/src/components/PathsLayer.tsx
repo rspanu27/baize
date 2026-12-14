@@ -172,7 +172,7 @@ export function PathsLayer({ paths }: { paths: PathModel | undefined }) {
                 r={r}
                 fill="none"
                 stroke={ring.halo}
-                strokeOpacity={RING_HALO_OPACITY}
+                strokeOpacity={ring.haloOpacity ?? RING_HALO_OPACITY}
                 strokeWidth={FINAL_OUTLINE_WIDTH_M * 2}
                 strokeDasharray={dash}
               />
