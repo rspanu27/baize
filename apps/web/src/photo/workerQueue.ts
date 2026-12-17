@@ -33,7 +33,9 @@ export function detectorWithin(
 /**
  * A detector whose every run must settle within `limitMs`. A run that does not (a lost GPU
  * device can leave one pending for good) is given up, and so is the detector: its session may
- * still be busy, so later runs are refused at once and the import uses the hand-written finder.
+ * still be busy, so later runs are refused at once and the import uses the hand-written finder,
+ * for as long as this detector lives (the worker of one photo's review). A hung GPU run does not
+ * fall back to WASM; only a run that fails does (see detector.ts).
  */
 export function limitedDetector(detector: BallDetector, limitMs: number): BallDetector {
   let stuck = false;

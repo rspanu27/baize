@@ -123,6 +123,9 @@ describe("ONNX Runtime and the network only through detector.ts in the photo imp
     ["RTCPeerConnection", "export const a = new RTCPeerConnection();\n"],
     ["window.open", 'export const a = window.open("https://example.test/?photo=x");\n'],
     ["self.open", 'export const a = (self as unknown as Window).open("https://example.test");\n'],
+    ["a bare open", 'export const a = open("https://example.test/?photo=x");\n'],
+    ["location.assign", 'location.assign("https://example.test/?photo=x");\n'],
+    ["location.replace", 'location.replace("https://example.test/?photo=x");\n'],
   ];
 
   test.each(network)("rejects %s in the photo import", async (_name, source) => {

@@ -22,7 +22,9 @@ export const DETECTOR_LOAD_LIMIT_MS = 12_000;
 /**
  * How long one run of the model may take before it is given up, with the detector, for the
  * hand-written finder. The model takes under a second on a laptop and a few seconds on a slow
- * phone; a run that has not finished in this time is not going to.
+ * phone; a run that has not finished in this time is not going to. On the CPU a run blocks the
+ * worker, so this limit only catches a run left pending (a lost GPU device). Once given up, the
+ * detector stays given up until this photo's review closes and its worker ends.
  */
 export const DETECTOR_RUN_LIMIT_MS = 30_000;
 

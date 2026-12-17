@@ -154,6 +154,12 @@ const PHOTO_SYNTAX = [
     message: `${ORT_MSG} (Opening a page could carry data in its address.)`,
   },
   {
+    // The bare global `open(...)` on the page, and moving the page with location.assign/replace.
+    selector:
+      "CallExpression[callee.type='Identifier'][callee.name='open'], CallExpression[callee.object.name='location'][callee.property.name=/^(assign|replace)$/]",
+    message: `${ORT_MSG} (Opening or moving to a page could carry data in its address.)`,
+  },
+  {
     selector:
       "CallExpression[callee.property.name='setAttribute'][arguments.0.value=/^(src|href|srcset)$/]",
     message: `${ORT_MSG} (Setting an address loads it.)`,

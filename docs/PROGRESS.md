@@ -177,9 +177,14 @@ Independent review (8.4): one high finding (two "nothing is sent" e2e tests coul
 
 Known gaps: a faint band can show around the lamp's centre, because Chrome does not dither gradients. The video overlays (canvas) keep the flat table look.
 
-## Phase 5, stage B: the trained detector in the browser (task 5.13, 2026-12-14)
+## Phase 5, stage B: the trained detector in the browser (tasks 5.12 to 5.14, finished 2026-12-17)
 
-Built and reviewed once; review fixes made, awaiting the check of those fixes (task 5.14).
+Done: 5.12 (training, docs/DATASETS.md), 5.13 (the model in the browser) and 5.14 (independent
+review). The review ran three times: once over 5.12 and 5.13 (no high, 4 medium, 9 low), then
+over each round of fixes, until every finding was fixed or recorded as a decision. Besides the
+fixes below: each model run must finish within 30 s, after which that photo's review uses the
+hand-written finder; runs are queued one at a time; ONNX Runtime's own third-party notices are
+served with the site; the photo import's lint bans every way found to send data out.
 Photo import finds the balls with the trained ball detector (YOLOX-Nano v2, task 5.12), run with
 ONNX Runtime Web 1.31.1 in the analysis worker, on the CPU in WebAssembly by default (WebGPU
 only when asked for with `?detector=webgpu`, see below). The hand-written finder stays as the
