@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { cropAround, detectorInput } from "../src/index";
+import { cropAround, detectorInput, roundHalfEven, trainingShrink } from "../src/index";
 import type { PhotoImage } from "../src/index";
 
 /**
@@ -73,5 +73,18 @@ describe.each(golden.cases)("the detector's input matches training: $name", (c) 
       }
     }
     expect(worst).toBeLessThanOrEqual(1.01);
+  });
+});
+
+describe("the shrink before YOLOX's resize, as build_dataset.py sizes it", () => {
+  test("halves round to even, as Python's round does", () => {
+    expect([0.5, 1.5, 2.5, 720.5, 721.5, 2.4, 2.6].map(roundHalfEven)).toEqual([
+      0, 2, 2, 720, 722, 2, 3,
+    ]);
+  });
+
+  test("a 2560 x 1441 crop becomes 1280 x 720, not 721", () => {
+    expect(trainingShrink(2560, 1441)).toEqual({ w: 1280, h: 720, s: 0.5 });
+    expect(trainingShrink(900, 500)).toEqual({ w: 900, h: 500, s: 1 });
   });
 });

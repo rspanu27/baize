@@ -3,6 +3,7 @@ import type { BallDetector, PhotoImage } from "@baize/vision";
 import type { WorkerReply, WorkerRequest } from "./analyser";
 import { loadDetector } from "./detector";
 import type { DetectorBackend, LoadedDetector } from "./detector";
+import { detectorWithin, limitedDetector, serialQueue } from "./workerQueue";
 
 /**
  * The photo import, run off the main thread so that the page stays responsive while a photo
@@ -18,6 +19,12 @@ import type { DetectorBackend, LoadedDetector } from "./detector";
  * moved) uses the detector if it has arrived by then.
  */
 export const DETECTOR_LOAD_LIMIT_MS = 12_000;
+/**
+ * How long one run of the model may take before it is given up, with the detector, for the
+ * hand-written finder. The model takes under a second on a laptop and a few seconds on a slow
+ * phone; a run that has not finished in this time is not going to.
+ */
+export const DETECTOR_RUN_LIMIT_MS = 30_000;
 
 interface WorkerScope {
   onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null;
@@ -26,38 +33,23 @@ interface WorkerScope {
 
 const scope = self as unknown as WorkerScope;
 let image: PhotoImage | undefined;
-let loading: Promise<LoadedDetector> | undefined;
+/** The detector being loaded, each run held to DETECTOR_RUN_LIMIT_MS. */
+let loading: Promise<BallDetector> | undefined;
 let loaded: LoadedDetector | undefined;
 /** Runs one at a time, so that two never use one ONNX Runtime session at once. */
-let queue: Promise<void> = Promise.resolve();
+const enqueue = serialQueue();
 /** The id of the newest run asked for: an older run still waiting is not done. */
 let newest = 0;
 
 /** Starts loading the detector, once: when the photo arrives, so that it overlaps the rest. */
 function startLoading(wanted: DetectorBackend | undefined): void {
   if (loading) return;
-  loading = loadDetector(import.meta.env.BASE_URL, wanted);
-  loading.then(
-    (d) => {
-      loaded = d;
-    },
-    () => undefined,
-  );
-}
-
-/** The detector, or a rejection saying why not, within the time limit. */
-function detectorWithin(limitMs: number): Promise<BallDetector> {
-  const pending = loading;
-  if (!pending) return Promise.reject(new Error("the detector was not loaded"));
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error("the detector took too long to load"));
-    }, limitMs);
+  loading = loadDetector(import.meta.env.BASE_URL, wanted).then((d) => {
+    loaded = d;
+    return limitedDetector(d.detector, DETECTOR_RUN_LIMIT_MS);
   });
-  return Promise.race([pending.then((d) => d.detector), late]).finally(() => {
-    clearTimeout(timer);
-  });
+  // A failed load is reported by each run that waits for it.
+  loading.catch(() => undefined);
 }
 
 async function run(message: Extract<WorkerRequest, { type: "run" }>, photo: PhotoImage) {
@@ -65,7 +57,7 @@ async function run(message: Extract<WorkerRequest, { type: "run" }>, photo: Phot
     photo,
     message.table,
     message.ballSet,
-    detectorWithin(DETECTOR_LOAD_LIMIT_MS),
+    detectorWithin(loading, DETECTOR_LOAD_LIMIT_MS),
     { ...message.options, now: () => performance.now() },
   );
   if (result.diagnostics.ballFinder === "detector" && loaded) {
@@ -86,7 +78,7 @@ scope.onmessage = (event) => {
     return;
   }
   newest = Math.max(newest, message.id);
-  queue = queue.then(async () => {
+  void enqueue(async () => {
     // A newer run has been asked for while this one waited: its answer would be out of date.
     if (message.id < newest) {
       scope.postMessage({ id: message.id, error: "A newer analysis replaced this one." });

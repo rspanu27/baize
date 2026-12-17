@@ -110,6 +110,8 @@ const PHOTO_NETWORK = [
   "importScripts",
   "Request",
   "Image",
+  "WebTransport",
+  "RTCPeerConnection",
 ];
 const PHOTO_NETWORK_RE = `/^(${[...PHOTO_NETWORK, "sendBeacon"].join("|")})$/`;
 
@@ -144,6 +146,12 @@ const PHOTO_SYNTAX = [
   {
     selector: "AssignmentExpression > MemberExpression.left[property.name=/^(src|href|srcset)$/]",
     message: `${ORT_MSG} (Setting an address loads it.)`,
+  },
+  {
+    // window.open and self.open, however cast: a new page whose address could carry data.
+    selector:
+      "CallExpression > MemberExpression.callee[property.name='open'] > .object Identifier[name=/^(globalThis|self|window)$/], CallExpression > MemberExpression.callee[property.name='open'] > Identifier.object[name=/^(globalThis|self|window)$/]",
+    message: `${ORT_MSG} (Opening a page could carry data in its address.)`,
   },
   {
     selector:

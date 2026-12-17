@@ -169,8 +169,8 @@ describe("importPhoto", () => {
     const ms = performance.now() - start;
     expect(result.layout.balls).toHaveLength(4);
     // Measured on 2026-11-13 on a desktop; a phone is several times slower. A shared CI runner
-    // can be slower still and is often busy, so there only the product's own limit is held:
-    // this guards against a gross slow-down, not against noise.
+    // can be slower still and is often busy, so there the limit is a loose 8 s (not a product
+    // target: SPEC section 9 asks for 3 s on a phone): it catches a gross slow-down, not noise.
     expect(ms).toBeLessThan(process.env.CI ? 8000 : 2000);
   }, 60_000);
 });

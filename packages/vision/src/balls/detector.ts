@@ -74,9 +74,12 @@ export interface DetectedBall {
 }
 
 /**
- * The part of the photo the detector is run on: the table seen through `camera`, out to its
- * sights on the rails (as in the training pictures), plus a margin; within the photo. The
- * whole photo when the table cannot be projected (a corner behind the camera).
+ * The part of the photo the detector is run on: the corners of the rectangle the sights lie on
+ * (`POOL_SIGHT_SETBACK_M` behind the cushion noses, on the rail tops) seen through `camera`,
+ * boxed as the real training pictures were cut (`cropAround`); within the photo. The training
+ * pictures were cut around the hull of their labelled sights, which leaves out those corners,
+ * so this crop is a little larger in perspective (decisions log, 2026-12-17). The whole photo
+ * when the table cannot be projected (a corner behind the camera).
  */
 export function tableCrop(
   image: PhotoImage,
@@ -125,6 +128,27 @@ export function cropAround(
     v1: Math.min(heightPx, y + bh + m),
   };
   return box.u1 - box.u0 >= 2 && box.v1 - box.v0 >= 2 ? box : undefined;
+}
+
+/**
+ * Rounds halves to the even neighbour, as Python's `round` does (build_dataset.py sizes the
+ * shrunk picture with it): 720.5 is 720, 721.5 is 722.
+ */
+export function roundHalfEven(x: number): number {
+  const f = Math.floor(x);
+  const d = x - f;
+  if (d < 0.5) return f;
+  if (d > 0.5) return f + 1;
+  return f % 2 === 0 ? f : f + 1;
+}
+
+/**
+ * The size a crop was shrunk to before YOLOX's resize, as build_dataset.py's `shrink` does: at
+ * most 1280 pixels on the longer side, sized with Python's rounding. `s` is the factor.
+ */
+export function trainingShrink(cw: number, ch: number): { w: number; h: number; s: number } {
+  const s = Math.min(1, TRAINING_MAX_SIDE / Math.max(cw, ch));
+  return s < 1 ? { w: roundHalfEven(cw * s), h: roundHalfEven(ch * s), s } : { w: cw, h: ch, s: 1 };
 }
 
 /** Source pixels and weights for each output pixel along one axis. */
@@ -282,10 +306,8 @@ export function detectorInput(
     rowStride: image.widthPx * 4,
   };
   // 1. As build_dataset.py's shrink.
-  const s = Math.min(1, TRAINING_MAX_SIDE / Math.max(cw, ch));
+  const { w, h, s } = trainingShrink(cw, ch);
   if (s < 1) {
-    const w = Math.round(cw * s);
-    const h = Math.round(ch * s);
     src = {
       data: resample(src, w, h, "area"),
       width: w,

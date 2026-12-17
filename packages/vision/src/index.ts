@@ -19,7 +19,9 @@ export {
   cropAround,
   decodeDetections,
   detectorInput,
+  roundHalfEven,
   tableCrop,
+  trainingShrink,
 } from "./balls/detector";
 export type { BallDetector, DetectedBall, DetectorInput, PixelBox } from "./balls/detector";
 export type { FoundBall } from "./balls/findBalls";

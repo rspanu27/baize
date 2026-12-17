@@ -119,6 +119,10 @@ describe("ONNX Runtime and the network only through detector.ts in the photo imp
     ["a dynamic import of a package", 'export const a = import("some-package");\n'],
     ["a dynamic import of an address", 'export const a = import("https://example.test/x.js");\n'],
     ["a dynamic import of a computed name", 'const m = "./x";\nexport const a = import(m);\n'],
+    ["WebTransport", 'export const a = new WebTransport("https://example.test");\n'],
+    ["RTCPeerConnection", "export const a = new RTCPeerConnection();\n"],
+    ["window.open", 'export const a = window.open("https://example.test/?photo=x");\n'],
+    ["self.open", 'export const a = (self as unknown as Window).open("https://example.test");\n'],
   ];
 
   test.each(network)("rejects %s in the photo import", async (_name, source) => {
