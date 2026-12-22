@@ -11,6 +11,9 @@
 // - the model is served (dist/models/ball-detector.onnx), and so are ONNX Runtime's own notices
 //   for the libraries in its WebAssembly (dist/onnxruntime-third-party-notices.txt);
 // - no file is larger than the host allows (25 MiB a file on Cloudflare Pages).
+// And for installing the site as an app and link previews (task 9.1):
+// - the manifest, its icons and the preview picture are served, and index.html names them;
+// - the service worker's lists name files that exist, with nothing left to fill in.
 // Exits non-zero, saying what is wrong, otherwise.
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -88,6 +91,36 @@ if (!existsSync(`${dist}onnxruntime-third-party-notices.txt`)) {
 if (!existsSync(`${dist}models/ball-detector.onnx`)) {
   problems.push("dist/models/ball-detector.onnx is missing: photo import would fall back");
 }
+const served = (path) => existsSync(`${dist}${path}`);
+if (!served("manifest.webmanifest")) {
+  problems.push("dist/manifest.webmanifest is missing");
+} else {
+  const manifest = JSON.parse(readFileSync(`${dist}manifest.webmanifest`, "utf8"));
+  for (const icon of manifest.icons) {
+    if (!served(icon.src)) problems.push(`the manifest names ${icon.src}, which is missing`);
+  }
+}
+if (!served("preview.png")) problems.push("dist/preview.png (the link preview) is missing");
+const html = readFileSync(`${dist}index.html`, "utf8");
+if (html.includes("%PREVIEW%")) problems.push("index.html: the preview's address is not filled in");
+if (!/og:image" content="[^"]*preview\.png"/.test(html)) {
+  problems.push("index.html does not name the preview picture");
+}
+if (!served("sw.js")) {
+  problems.push("dist/sw.js (the service worker) is missing: the editor would not open offline");
+} else {
+  const sw = readFileSync(`${dist}sw.js`, "utf8");
+  if (/__[A-Z_]+__/.test(sw)) problems.push("sw.js has a value that was not filled in");
+  const list = (name) =>
+    JSON.parse(new RegExp(`const ${name} = (\\[.*?\\]);`).exec(sw)?.[1] ?? "[]");
+  const kept = [...list("SHELL"), ...list("LARGE")];
+  if (!kept.includes("./") || !kept.includes("models/ball-detector.onnx")) {
+    problems.push("sw.js does not keep the page and the ball finder's model");
+  }
+  for (const path of kept) {
+    if (!served(path === "./" ? "index.html" : path)) problems.push(`sw.js names ${path}, missing`);
+  }
+}
 const LIMIT = 25 * 1024 * 1024;
 const walk = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -105,5 +138,5 @@ if (problems.length > 0) {
   process.exit(1);
 }
 console.log(
-  `Build check passed: ${chunks.join(", ")} keeps the MPL-2.0 header, the notices are served, ${mains.join(", ")} has no Mediabunny code, ${ortChunks.join(", ")} keeps ONNX Runtime's header, the model is served, and every file is within 25 MiB.`,
+  `Build check passed: ${chunks.join(", ")} keeps the MPL-2.0 header, the notices are served, ${mains.join(", ")} has no Mediabunny code, ${ortChunks.join(", ")} keeps ONNX Runtime's header, the model, the manifest, the preview and the service worker are served, and every file is within 25 MiB.`,
 );

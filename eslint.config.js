@@ -183,6 +183,18 @@ export default tseslint.config(
   tseslint.configs.recommended,
   { languageOptions: { globals: globals.node } },
   {
+    // The service worker: pwa/vitePlugin.ts fills in the two lists when it writes it.
+    files: ["apps/web/pwa/serviceWorker.js"],
+    languageOptions: {
+      globals: { ...globals.serviceworker, __SHELL__: "readonly", __LARGE__: "readonly" },
+    },
+  },
+  {
+    // Node, with functions that run in the page it opens.
+    files: ["apps/web/scripts/make-images.mjs"],
+    languageOptions: { globals: { ...globals.node, document: "readonly" } },
+  },
+  {
     files: ["apps/web/**/*.{ts,tsx}"],
     extends: [reactHooks.configs.flat.recommended],
     languageOptions: { globals: globals.browser },
