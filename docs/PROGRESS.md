@@ -252,3 +252,24 @@ Known gaps:
   WebGPU builds are over the host's 25 MiB file limit.
 - If the analysis worker itself dies, the review says the photo could not be analysed: the page
   has handed the photo's pixels to the worker and keeps no copy.
+
+## Phase 9: sharing, saving and more shots (finished 2026-12-22)
+
+Done: tasks 9.1 to 9.6, chosen by the owner from a list of ideas.
+
+What is new:
+- **Link preview and app**: posted links can show a picture of the table; the editor installs as an app and opens with no network (a hand-written service worker, `apps/web/pwa/`).
+- **My diagrams**: save by name on the device, reopen, rename, delete and replace with undo. The Import and Export tabs are now Open and Save.
+- **First visit**: a card with an example shot and five tips, once per browser, never over a shared link.
+- **Shot video**: the shot as an MP4 (or WebM) made in the browser, in real time, half or quarter speed, in the diagram's shape or 9:16, with the paths drawn as the balls move.
+- **Planner**: one-cushion kicks and banks and two-ball combinations where no direct pot is good.
+
+Checks: `pnpm check` (tables 257, physics 402, planner 170, vision 172, web 998 tests), the build and its check, and 48 Playwright tests, among them the built site with the network off and the saved videos read back.
+
+Independent review (9.6): 9.1 to 9.4 had one high finding (an install during a deploy could store the page as a script and leave the editor blank), six medium and eleven low; a second pass found one medium and six low, a third two low. 9.5 had one high (the search stopped with an error when a ball came to rest in a pocket's mouth, an older defect) and six low; a second pass found one low. All are fixed, except one physics case written down as K1 in docs/TASKS.md.
+
+Known gaps:
+- The preview picture needs `SITE_URL` in the host's build settings (docs/DEPLOY.md).
+- Saving a video was tested in Chromium only; not in Safari or Firefox, nor on a phone.
+- Saved diagrams live in one browser. Safari on iPhone may clear them after about a week without a visit unless the site is on the home screen.
+- The planner counts only direct pots in the position a shot leaves, and favours a combination on the 9 when many balls are left (docs/ARCHITECTURE.md).

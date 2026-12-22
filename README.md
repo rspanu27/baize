@@ -22,13 +22,17 @@ videos you import are never uploaded or stored.
 - **Playback:** animate the shot in real time or slow motion.
 - **Sharing and export:** the whole diagram is stored in the link, so sharing the link shares the
   diagram. PNG and SVG export in three looks (table colours, print, dark), plus built-in drills.
+  The shot can be saved as a video too, wide or upright for a phone.
+- **On your device:** save diagrams by name in the browser, install Baize as an app, and use it
+  with no network.
 - **Photo import:** take or choose a photo of your table, and the table and balls are found and
   placed in the editor for you to check and correct. The balls are found by a small trained
   detector that runs in the browser (falling back to hand-written image analysis if it cannot
   load).
 - **Position-play planner:** given a layout, it searches with the simulator for a route through
   the balls (which ball, which pocket, how to hit it and where the cue ball should stop) for
-  snooker break-building and pool runouts, and suggests safeties when nothing is on. It can also
+  snooker break-building and pool runouts, with kicks, banks and combinations where no
+  direct pot is good, and suggests safeties when nothing is on. It can also
   rate a shot you set up yourself.
 - **Video overlays:** load a clip of a shot from a still camera, and the balls are tracked and
   broadcast-style graphics are drawn over it (trails, ghost ball, minimap, speed, slow motion).
