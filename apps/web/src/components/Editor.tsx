@@ -30,6 +30,7 @@ import { Toolbar } from "./Toolbar";
 import { TopBar } from "./TopBar";
 import { WelcomeCard } from "../welcome/WelcomeCard";
 import { useWelcome } from "../welcome/useWelcome";
+import { VideoExport } from "../shotVideo/VideoExport";
 
 /**
  * The editor shell (docs/DESIGN.md, section 2): the top bar with the playback controls, the
@@ -132,6 +133,7 @@ export function Editor() {
               <SaveDiagram />
               <LookPanel />
               <ExportPanel />
+              <VideoExport />
               <DebugPanel />
             </>
           ),

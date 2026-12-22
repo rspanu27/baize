@@ -161,8 +161,8 @@ export function svgText(svg: SVGSVGElement, longSidePx = PNG_LONG_SIDE_PX, tuned
   return `<?xml version="1.0" encoding="UTF-8"?>\n${markup}`;
 }
 
-/** Renders SVG text to a PNG. Rejects if the browser cannot draw it. */
-export async function pngBlob(svg: string, size: PixelSize): Promise<Blob> {
+/** Draws SVG text onto a canvas of its own. Rejects if the browser cannot draw it. */
+export async function svgCanvas(svg: string, size: PixelSize): Promise<HTMLCanvasElement> {
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   try {
     const image = new Image();
@@ -182,15 +182,21 @@ export async function pngBlob(svg: string, size: PixelSize): Promise<Blob> {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("This browser cannot make images.");
     context.drawImage(image, 0, 0, size.width, size.height);
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((blob) => {
-        if (blob) resolve(blob);
-        else reject(new Error("The image could not be saved."));
-      }, "image/png");
-    });
+    return canvas;
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** Renders SVG text to a PNG. Rejects if the browser cannot draw it. */
+export async function pngBlob(svg: string, size: PixelSize): Promise<Blob> {
+  const canvas = await svgCanvas(svg, size);
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error("The image could not be saved."));
+    }, "image/png");
+  });
 }
 
 /** Hands a file to the browser as a download. */
