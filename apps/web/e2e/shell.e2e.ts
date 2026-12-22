@@ -10,7 +10,7 @@ import { newDoc } from "../src/doc/resolve";
  * the checked sizes, short ones included: a phone on its side and a laptop at 200% zoom.
  */
 
-const TABS = ["Balls", "Shot", "Plan", "Table", "Import", "Export"] as const;
+const TABS = ["Balls", "Shot", "Plan", "Table", "Open", "Save"] as const;
 
 async function selectedTab(page: Page): Promise<string | null> {
   return page.getByRole("tab", { selected: true }).textContent();
@@ -30,12 +30,12 @@ test("the tabs move with the arrow keys, Home and End, and show their panel", as
   await expect(page.getByRole("tabpanel", { name: "Balls" })).toBeHidden();
 
   await page.keyboard.press("End");
-  await expect(page.getByRole("tab", { name: "Export" })).toBeFocused();
-  await expect(page.getByRole("tabpanel", { name: "Export" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Save" })).toBeFocused();
+  await expect(page.getByRole("tabpanel", { name: "Save" })).toBeVisible();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Balls" })).toBeFocused();
   await page.keyboard.press("ArrowLeft");
-  await expect(page.getByRole("tab", { name: "Export" })).toBeFocused();
+  await expect(page.getByRole("tab", { name: "Save" })).toBeFocused();
   await page.keyboard.press("Home");
   await expect(page.getByRole("tab", { name: "Balls" })).toBeFocused();
   expect(await selectedTab(page)).toBe("Balls");

@@ -95,7 +95,7 @@ test("a clip is tracked, saved as a video and opened in the editor, and nothing 
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
-  await page.getByRole("tab", { name: "Import" }).click();
+  await page.getByRole("tab", { name: "Open" }).click();
   const clip = await rollingClip(page);
   await loadFonts(page);
 

@@ -71,8 +71,8 @@ async function syntheticPhoto(page: Page): Promise<Buffer> {
 
 async function openReview(page: Page) {
   await page.goto("/");
-  // The photo entry is in the Import tab.
-  await page.getByRole("tab", { name: "Import" }).click();
+  // The photo entry is in the Open tab.
+  await page.getByRole("tab", { name: "Open" }).click();
   const png = await syntheticPhoto(page);
   await page.getByLabel("Photo of the table").setInputFiles({
     name: "table.png",
@@ -92,7 +92,7 @@ test("import from a photo: review, confirm, undo, and nothing leaves the page", 
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
-  await page.getByRole("tab", { name: "Import" }).click();
+  await page.getByRole("tab", { name: "Open" }).click();
   const png = await syntheticPhoto(page);
   await loadFonts(page);
   // Everything from here on is watched: choosing the photo, reviewing it, confirming.
@@ -199,7 +199,7 @@ test("cancel leaves the table unchanged", async ({ page }) => {
   await page.getByRole("tab", { name: "Balls" }).click();
   await page.getByRole("button", { name: "9-ball rack" }).click();
   await expect(page.locator("[data-ball-id]")).toHaveCount(10);
-  await page.getByRole("tab", { name: "Import" }).click();
+  await page.getByRole("tab", { name: "Open" }).click();
   await page.getByLabel("Photo of the table").setInputFiles({
     name: "again.png",
     mimeType: "image/png",

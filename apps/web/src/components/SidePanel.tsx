@@ -30,6 +30,8 @@ export interface SidePanelViewProps {
   panels: Record<PanelTabId, ReactNode>;
   /** Shown above the panel whatever tab is open: the diagram's problems. */
   problems: readonly string[];
+  /** Above the open tab's panel, whatever tab is open, and scrolling with it: the welcome card. */
+  notice?: ReactNode;
   /** At the foot of the panel, under every tab. */
   footer: ReactNode;
 }
@@ -39,7 +41,14 @@ export interface SidePanelViewProps {
  * label per tab, arrow keys and Home/End moving between them (the tab focused is the one
  * shown). The panel scrolls on its own and keeps each tab's place.
  */
-export function SidePanelView({ tab, onTab, panels, problems, footer }: SidePanelViewProps) {
+export function SidePanelView({
+  tab,
+  onTab,
+  panels,
+  problems,
+  notice,
+  footer,
+}: SidePanelViewProps) {
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const scrolls = useRef<Partial<Record<PanelTabId, number>>>({});
   const shown = useRef(tab);
@@ -102,6 +111,7 @@ export function SidePanelView({ tab, onTab, panels, problems, footer }: SidePane
           scrolls.current[shown.current] = e.currentTarget.scrollTop;
         }}
       >
+        {notice}
         {PANEL_TABS.map((t) => (
           <div
             key={t.id}

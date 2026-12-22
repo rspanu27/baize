@@ -87,8 +87,8 @@ test("custom table, diagram, play, share, reopen identical", async ({ page, brow
   await expect(page.getByRole("button", { name: /Play shot/ })).toBeVisible();
   await expect(page.locator("[data-playback-ball]")).toHaveCount(0);
 
-  // Save as SVG (Export tab): a self-contained picture without the editor's controls.
-  await page.getByRole("tab", { name: "Export" }).click();
+  // Save as SVG (Save tab): a self-contained picture without the editor's controls.
+  await page.getByRole("tab", { name: "Save" }).click();
   const downloading = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download SVG" }).click();
   const download = await downloading;
@@ -244,7 +244,7 @@ test("ball style: either style on any pool table, one undo step, kept in links",
   await expect(page.getByRole("button", { name: "9-ball rack" })).toHaveCount(0);
   await page.getByRole("button", { name: "8-ball rack" }).click();
   await expect.poll(() => kindCounts(page)).toEqual({ cue: 1, red: 7, yellow: 7, black: 1 });
-  await page.getByRole("tab", { name: "Export" }).click();
+  await page.getByRole("tab", { name: "Save" }).click();
   const downloading = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download SVG" }).click();
   const svg = await readFile(await (await downloading).path(), "utf8");

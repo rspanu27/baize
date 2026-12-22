@@ -24,8 +24,8 @@ How Baize looks and feels. Tokens live in `apps/web/src/tokens.css`. The table d
   - **Shot:** the shot panel, the measuring tool and readouts.
   - **Plan:** the planner.
   - **Table:** table, ball set, cloth, units.
-  - **Import:** photo and video.
-  - **Export:** look, export, debug.
+  - **Open** (id `import`): my diagrams, photo and video.
+  - **Save** (id `export`): save on this device, look, picture, video, debug.
   - Each tab has an icon and a visible label.
   - Each tab is a `role="tablist"` with arrow-key movement, and its panel scrolls on its own.
   - The physics note and the licence line sit at the foot of the panel.

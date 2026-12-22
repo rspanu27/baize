@@ -1,6 +1,9 @@
 import { usePlayKey, usePlayback } from "../sim/usePlayback";
 import { useSimulation } from "../sim/useSimulation";
+import { MyDiagrams } from "../library/MyDiagrams";
+import { SaveDiagram } from "../library/SaveDiagram";
 import { PhotoImport } from "../photo/PhotoImport";
+import { InstallHint } from "../pwa/InstallHint";
 import { useDoc, useEditor } from "../store/store";
 import { ClipImport } from "../video/ClipImport";
 import { EDITOR_ORIENTATION } from "../view/transform";
@@ -25,6 +28,8 @@ import { SidePanelView } from "./SidePanel";
 import { TableView } from "./TableView";
 import { Toolbar } from "./Toolbar";
 import { TopBar } from "./TopBar";
+import { WelcomeCard } from "../welcome/WelcomeCard";
+import { useWelcome } from "../welcome/useWelcome";
 
 /**
  * The editor shell (docs/DESIGN.md, section 2): the top bar with the playback controls, the
@@ -44,6 +49,7 @@ export function Editor() {
   const playback = usePlayback(doc, result?.durationS ?? 0);
   const playingAt = result ? playback.t : undefined;
   usePlayKey(playback, result !== undefined);
+  const welcome = useWelcome();
   const [tab, chooseTab] = usePanelTab();
   const setTab = (next: PanelTabId): void => {
     chooseTab(next);
@@ -103,6 +109,7 @@ export function Editor() {
         tab={tab}
         onTab={setTab}
         problems={problems}
+        notice={welcome.open ? <WelcomeCard onClose={welcome.close} /> : null}
         panels={{
           balls: <Toolbar />,
           shot: (
@@ -115,12 +122,14 @@ export function Editor() {
           table: <SetupPanel />,
           import: (
             <>
+              <MyDiagrams />
               <PhotoImport />
               <ClipImport />
             </>
           ),
           export: (
             <>
+              <SaveDiagram />
               <LookPanel />
               <ExportPanel />
               <DebugPanel />
@@ -129,6 +138,14 @@ export function Editor() {
         }}
         footer={
           <>
+            <InstallHint />
+            {welcome.open ? null : (
+              <p>
+                <button type="button" onClick={welcome.show}>
+                  Show the tips
+                </button>
+              </p>
+            )}
             <p>
               Physics v2: throw, squirt and nap are modelled; swerve is not. The dashed yellow line
               is where the cue points; with side the ball leaves slightly off it, and the ghost ball

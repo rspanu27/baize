@@ -13,8 +13,8 @@ test("look panel changes the diagram", async ({ page }) => {
   const svg = page.locator("svg.table-view");
   const before = await svg.getAttribute("viewBox");
 
-  // The Look panel is in the Export tab; the theme is a segmented control.
-  await page.getByRole("tab", { name: "Export" }).click();
+  // The Look panel is in the Save tab; the theme is a segmented control.
+  await page.getByRole("tab", { name: "Save" }).click();
   await page
     .getByRole("group", { name: "Theme" })
     .getByRole("button", { name: "Print (white)" })

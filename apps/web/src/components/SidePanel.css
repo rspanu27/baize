@@ -90,6 +90,8 @@
 }
 
 .side-panel-body {
+  /* Contains the visually hidden text inside, which would otherwise make the page scroll. */
+  position: relative;
   /* Panels lay themselves out by the panel's width, not the window's: it is 16-22rem wide
      beside the table and the full width under it. */
   container-type: inline-size;

@@ -85,7 +85,7 @@ test("a clip is opened, its table found on the first frame and confirmed, and no
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
-  await page.getByRole("tab", { name: "Import" }).click();
+  await page.getByRole("tab", { name: "Open" }).click();
   const clip = await syntheticClip(page);
   await loadFonts(page);
 
@@ -194,7 +194,7 @@ test("a file that is not a video is explained in plain words, and Escape closes"
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("tab", { name: "Import" }).click();
+  await page.getByRole("tab", { name: "Open" }).click();
   await page.getByLabel("Video clip of the table").setInputFiles({
     name: "notes.mp4",
     mimeType: "video/mp4",

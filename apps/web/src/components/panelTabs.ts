@@ -11,8 +11,8 @@ export const PANEL_TABS = [
   { id: "shot", label: "Shot" },
   { id: "plan", label: "Plan" },
   { id: "table", label: "Table" },
-  { id: "import", label: "Import" },
-  { id: "export", label: "Export" },
+  { id: "import", label: "Open" },
+  { id: "export", label: "Save" },
 ] as const;
 
 export type PanelTabId = (typeof PANEL_TABS)[number]["id"];
