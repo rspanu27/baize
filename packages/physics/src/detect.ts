@@ -34,8 +34,18 @@ const EXTENT_TOL = 1e-9;
 
 export { NO_CROSSING };
 
-/** Time at which two balls touch (centre distance = sumRadii) while closing. */
-export function ballBallTime(a: Kinematics, b: Kinematics, sumRadii: number, T: number): number {
+/**
+ * Time at which two balls touch (centre distance = sumRadii) while closing. With `resting`,
+ * balls that already touch count as resting contact: an event only once they have pressed in by
+ * `PENETRATION_TOL_M`.
+ */
+export function ballBallTime(
+  a: Kinematics,
+  b: Kinematics,
+  sumRadii: number,
+  T: number,
+  resting = false,
+): number {
   const cx = b.x - a.x;
   const cy = b.y - a.y;
   const bx = b.vx - a.vx;
@@ -51,7 +61,7 @@ export function ballBallTime(a: Kinematics, b: Kinematics, sumRadii: number, T: 
     2 * (bx * hx + by * hy),
     hx * hx + hy * hy,
     T,
-    { closingTol: scale * CLOSING_SPEED_TOL, penetrationTol: scale * PENETRATION_TOL_M },
+    { closingTol: scale * CLOSING_SPEED_TOL, penetrationTol: scale * PENETRATION_TOL_M, resting },
   );
 }
 

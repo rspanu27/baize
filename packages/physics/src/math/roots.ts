@@ -23,6 +23,8 @@ import { quadraticRoots } from "./quadratic";
  *    rises above `penetrationTol` and later falls `penetrationTol` below its starting value,
  *    that is the event (resting contact that starts to press in). Once f has risen above
  *    `penetrationTol` the pair has separated and the first rule applies again.
+ *  - With `resting`, a pair that starts touching is treated by that last rule even if it is
+ *    closing.
  *
  * `accept`, if given, can veto a crossing (for example a contact outside an arc's angular
  * range). The search then continues with the next crossing after f has risen above 0 again.
@@ -36,6 +38,8 @@ export interface CrossingOptions {
    */
   readonly penetrationTol: number;
   readonly accept?: (t: number) => boolean;
+  /** Treat a pair that starts touching as resting contact, whatever its closing speed. */
+  readonly resting?: boolean;
 }
 
 /** Returned when there is no crossing in the window. */
@@ -137,7 +141,7 @@ export function firstDownCrossing(
   // Start in contact and closing: immediate event.
   const tol = options.penetrationTol;
   let vetoedAtStart = false;
-  if (c0 <= tol && c1 < -options.closingTol) {
+  if (c0 <= tol && c1 < -options.closingTol && options.resting !== true) {
     if (accept === undefined || accept(0)) return 0;
     vetoedAtStart = true;
   }

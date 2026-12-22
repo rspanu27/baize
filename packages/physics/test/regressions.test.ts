@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { BALL_BALL_FRICTION } from "@baize/tables";
+import { BALL_BALL_FRICTION, getTablePreset } from "@baize/tables";
 import {
   buildTableGeometry,
   cushionContactDistance,
@@ -200,5 +200,86 @@ describe("regressions", () => {
     expect(result.tracks[0]?.segments[0]?.a.x).toBe(0);
     expect(eventsOf(result, "ball-cushion").filter((e) => e.t < 0.01)).toHaveLength(0);
     for (const s of result.tracks[0]?.segments ?? []) expect(s.r0.x).toBeGreaterThan(line - 1e-9);
+  });
+
+  test("a ball that slides back through a slot of its own width does not stop the clock", () => {
+    // Found by the review of the planner's combinations, once in 126,529 crowded shots. Three
+    // balls frozen in a line across a middle pocket's mouth, a fourth touching the middle one.
+    // The cue ball sends the fourth into the middle ball, which leaves the line by 0.8
+    // micrometres, rebounds off the jaw and heads back between its two still neighbours. It
+    // closes on both at 1 micrometre per second, though it would press in only 5e-12 m: every
+    // impulse off one ball pushed it onto the other, 20,000 times at the same instant.
+    const table = getTablePreset("chinese8-9@1");
+    if (!table) throw new Error("no table");
+    const x = 0.02751373370586951;
+    const at = (id: string, bx: number, y: number) => ({
+      id,
+      x: bx,
+      y,
+      radiusM: 0.028575,
+      massKg: 0.16300975796875,
+    });
+    const input: SimInput = {
+      table,
+      cloth: { slidingFriction: 0.2, rollingResistance: 0.01, spinningFriction: 0.0127 },
+      balls: [
+        at("b0", 0.6718889673077502, 0.6262285166140645),
+        at("b1", x, 1.4157169444765896),
+        at("b2", x, 1.3585669444765895),
+        at("b3", x, 1.3014169444765895),
+        at("b4", 0.0846637337058695, 1.3585669444765895),
+      ],
+      ballRestitution: 0.94,
+      shot: {
+        ballId: "b0",
+        aimAngleRad: 2.2708107241310396,
+        speedMps: 0.9360444944351911,
+        tipOffset: { side: 0, vertical: -0.172571815084666 },
+      },
+      models: { ballBall: frictionalBallBall(BALL_BALL_FRICTION), cushion: mathavanCushion },
+    };
+    const result = simulate(input);
+    expect(result.status).toBe("complete");
+    expect(result.stats.eventCount).toBeLessThan(200);
+    checkInvariants(result, input);
+    // The middle ball really gets out of the line, on the table side.
+    const end = sampleAt(result, result.durationS).find((b) => b.id === "b2");
+    expect(end?.position.x).toBeGreaterThan(x);
+  });
+
+  test("the same slot, with cloth friction steering the ball into one of its neighbours", () => {
+    // Found by a soak of balls frozen along a rail while fixing the scene above. The middle
+    // ball comes off the rail between its two neighbours with side spin, so friction keeps
+    // pushing it onto one of them: it closes on both and never slides clear on its own.
+    const table = getTablePreset("blackball-6@1");
+    if (!table) throw new Error("no table");
+    const rail = 0.024460000000000003;
+    const places: [number, number][] = [
+      [0.6902, 1.3460200000000002],
+      [rail, 0.27145],
+      [rail, 0.32225000000000004],
+      [rail, 0.37305000000000005],
+      [rail, 0.42385000000000006],
+      [rail, 0.47465],
+      [0.07526000000000001, 0.32225000000000004],
+      [0.11925000000000001, 0.37305000000000005],
+    ];
+    const input: SimInput = {
+      table,
+      cloth: { slidingFriction: 0.2, rollingResistance: 0.01, spinningFriction: 0.0127 },
+      balls: places.map(([x, y], i) => ({ id: `b${i}`, x, y, radiusM: 0.0254, massKg: 0.163 })),
+      ballRestitution: 0.94,
+      shot: {
+        ballId: "b0",
+        aimAngleRad: -2.125111819599065,
+        speedMps: 0.9864200592041016,
+        tipOffset: { side: 0.19583274722099303, vertical: -0.1713993787765503 },
+      },
+      models: { ballBall: frictionalBallBall(BALL_BALL_FRICTION), cushion: mathavanCushion },
+    };
+    const result = simulate(input);
+    expect(result.status).toBe("complete");
+    expect(result.stats.eventCount).toBeLessThan(300);
+    checkInvariants(result, input);
   });
 });

@@ -2,6 +2,7 @@ import fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import {
   NO_CROSSING,
+  CLOSING_SPEED_TOL,
   PENETRATION_TOL_M,
   ballArcTime,
   ballBallTime,
@@ -64,6 +65,23 @@ describe("ballBallTime", () => {
     expect(ballBallTime(kin(0, 0), kin(D, 0), D, 5)).toBe(NO_CROSSING);
     // Sliding past each other tangentially.
     expect(ballBallTime(kin(0, 0, 0, 1), kin(D, 0), D, 5)).toBe(NO_CROSSING);
+  });
+
+  test("touching balls taken as resting: closing counts only once it has pressed in", () => {
+    const v = 1e-4;
+    const closing = (resting: boolean) => ballBallTime(kin(0, 0, v, 0), kin(D, 0), D, 5, resting);
+    expect(closing(false)).toBe(0);
+    expect(closing(true)).toBeCloseTo(PENETRATION_TOL_M / v, 6);
+    // Sliding past the closest point, 5e-9 m nearer than now: closing, but it never presses in.
+    const off = Math.sqrt(2 * D * 5e-9);
+    const passing = (resting: boolean) =>
+      ballBallTime(kin(0, -off, 0, 0.1), kin(Math.sqrt(D * D - off * off), 0), D, 5, resting);
+    expect((0.1 * off) / D).toBeGreaterThan(CLOSING_SPEED_TOL);
+    expect(passing(false)).toBe(0);
+    expect(passing(true)).toBe(NO_CROSSING);
+    // Balls that are apart are not affected.
+    const apart = (resting: boolean) => ballBallTime(kin(0, 0, 1, 0), kin(1, 0), D, 5, resting);
+    expect(apart(true)).toBe(apart(false));
   });
 
   test("touching balls with slightly overlapping input still collide when driven together", () => {

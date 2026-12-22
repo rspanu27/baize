@@ -1,4 +1,11 @@
-import { NO_CROSSING, ballArcTime, ballBallTime, ballPocketTime, ballSegmentTime } from "./detect";
+import {
+  CLOSING_SPEED_TOL,
+  NO_CROSSING,
+  ballArcTime,
+  ballBallTime,
+  ballPocketTime,
+  ballSegmentTime,
+} from "./detect";
 import type { Kinematics } from "./detect";
 import { buildTableGeometry, cushionContactDistance, isPreparedTable } from "./geometry";
 import { frictionlessBallBall } from "./models/ballBall";
@@ -359,6 +366,8 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
   }
   // pairTime[i * n + j] for i < j: absolute time of the next collision between i and j.
   const pairTime = new Float64Array(n * n).fill(INF);
+  // The instant at which the cluster solver last left a pair closing (see `resolveCluster`).
+  const leftClosing = new Float64Array(n * n).fill(-1);
 
   const kinAt = (b: Body, now: number): Kinematics => {
     const s = b.seg;
@@ -451,7 +460,7 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
     range(kHi.y, kHi.vy, kHi.ay, T);
     if (loMinY - rangeOut.max > D || rangeOut.min - loMaxY > D) return;
     rootSearches++;
-    const t = ballBallTime(kLo, kHi, D, T);
+    const t = ballBallTime(kLo, kHi, D, T, leftClosing[slot] === now);
     if (t !== NO_CROSSING) {
       // Never later than the end of the segments the time was computed on.
       const at = now + t;
@@ -700,6 +709,14 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
    *      acceleration along their line of centres (the pressing-contact rule).
    * Contacts closing faster than `INELASTIC_SPEED` are left alone; they come back from the
    * event loop as ordinary collisions.
+   *
+   * One case has no answer here: a ball sliding through a slot of its own width between two
+   * others closes on both at once, and an impulse off either pushes it onto the other. The
+   * same event would come back at the same instant for ever. Pairs still closing at the end
+   * are therefore marked, and count as resting contact from this instant: they come back only
+   * once they have pressed in by the penetration tolerance. The slot bounds how far that can
+   * go: a ball far enough off the line of centres to press in further is separated by the
+   * impulses.
    */
   const resolveCluster = (a: Body, b: Body, now: number): void => {
     // Positions now, and the cluster of balls in contact with a or b, directly or in a chain.
@@ -841,6 +858,15 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
       let changed = false;
       for (const i of members) if (classifyMember(i)) changed = true;
       if (!changed) break;
+    }
+
+    for (const c of contacts) {
+      const vi = vel[c.i] as Vec2;
+      const vj = vel[c.j] as Vec2;
+      const closing = (vi.x - vj.x) * c.nx + (vi.y - vj.y) * c.ny;
+      if (closing > CLOSING_SPEED_TOL && closing < INELASTIC_SPEED) {
+        leftClosing[c.i * n + c.j] = now;
+      }
     }
 
     // 3: fresh segments, then share accelerations across contacts that would press.
