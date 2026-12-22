@@ -151,9 +151,43 @@ describe("names and ids", () => {
     const before = readLibrary(s);
     const result = saveDiagram(s, "one", "#b", 2);
     if (!result.ok || !result.replaced) throw new Error("nothing replaced");
-    restoreDiagram(s, result.replaced);
+    restoreDiagram(s, result.replaced, result.saved);
     expect(readLibrary(s)).toEqual(before);
     expect(saveDiagram(s, "Another", "#c", 3)).toMatchObject({ replaced: undefined });
+  });
+});
+
+describe("another tab in between", () => {
+  test("taking back a replace leaves what the other tab saved since", () => {
+    const s = memory();
+    saveDiagram(s, "A", "#first", 1);
+    const mine = saveDiagram(s, "A", "#mine", 2);
+    if (!mine.ok || !mine.replaced) throw new Error("nothing replaced");
+    saveDiagram(s, "A", "#theirs", 3);
+    restoreDiagram(s, mine.replaced, mine.saved);
+    expect(readLibrary(s).map((d) => [d.name, d.link])).toEqual([
+      ["A", "#theirs"],
+      ["A 2", "#first"],
+    ]);
+  });
+
+  test("undoing a delete leaves a diagram that got the same id from an older version", () => {
+    const s = memory();
+    saveDiagram(s, "Mine", "#mine", 1);
+    const mine = readLibrary(s)[0];
+    if (!mine) throw new Error("not saved");
+    s.setItem(
+      LIBRARY_KEY,
+      JSON.stringify({ v: 1, items: [{ id: mine.id, name: "Theirs", link: "#t", savedAt: 2 }] }),
+    );
+    restoreDiagram(s, mine);
+    expect(readLibrary(s).map((d) => d.link)).toEqual(["#t", "#mine"]);
+    expect(new Set(readLibrary(s).map((d) => d.id)).size).toBe(2);
+  });
+
+  test("renaming one that was deleted says so", () => {
+    const result = renameDiagram(memory(), 1, "x");
+    expect(!result.ok && result.problem).toMatch(/deleted in another tab/);
   });
 });
 

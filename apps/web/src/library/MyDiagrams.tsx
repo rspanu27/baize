@@ -214,7 +214,7 @@ export function MyDiagrams() {
         if (!deleted) return;
         const result = updateLibrary((s) => restoreDiagram(s, deleted));
         if (report(`“${deleted.name}” is back.`, result.ok ? undefined : result.problem)) {
-          focusNext.current = openId(deleted.id);
+          if (result.ok && result.saved) focusNext.current = openId(result.saved.id);
           setDeleted(undefined);
         }
       }}

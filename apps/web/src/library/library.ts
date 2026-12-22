@@ -201,16 +201,21 @@ export function deleteDiagram(storage: LibraryStorage | undefined, id: number): 
 }
 
 /**
- * Puts a diagram back as it was before it was deleted or replaced, under a free name if another
- * diagram has taken its own meanwhile.
+ * Puts a diagram back as it was before it was deleted, or replaced by `over`. Anything else that
+ * has its name or its id by now (saved from another tab) stays: the diagram then comes back
+ * beside it, under a free name.
  */
 export function restoreDiagram(
   storage: LibraryStorage | undefined,
   diagram: SavedDiagram,
+  over?: SavedDiagram,
 ): LibraryResult {
-  return change(storage, (items) => {
-    const others = items.filter((d) => d.id !== diagram.id);
-    const saved = { ...diagram, name: freeName(others, diagram.name) };
+  return change(storage, (items, nextId) => {
+    const there = items.find((d) => d.id === diagram.id);
+    const undone = there && over && there.link === over.link && there.savedAt === over.savedAt;
+    const others = undone ? items.filter((d) => d !== there) : items;
+    const id = there && !undone ? nextId : diagram.id;
+    const saved = { ...diagram, id, name: freeName(others, diagram.name) };
     return { items: [...others, saved], saved };
   });
 }
@@ -224,6 +229,9 @@ export function renameDiagram(
   const kept = cleanName(name);
   const items = readLibrary(storage);
   if (kept === "") return { ok: false, problem: "Give the diagram a name.", items };
+  if (!items.some((d) => d.id === id)) {
+    return { ok: false, problem: "This diagram was deleted in another tab.", items };
+  }
   const other = findByName(items, kept);
   if (other && other.id !== id) {
     return { ok: false, problem: `Another diagram is already called “${other.name}”.`, items };

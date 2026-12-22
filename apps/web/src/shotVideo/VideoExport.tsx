@@ -29,6 +29,7 @@ export type VideoState =
 
 const MAKE_ID = "shot-video-make";
 const CANCEL_ID = "shot-video-cancel";
+const DOWNLOAD_ID = "shot-video-download";
 
 export interface VideoExportViewProps {
   /** False without a shot to film. */
@@ -117,7 +118,7 @@ export function VideoExportView(props: VideoExportViewProps) {
         <>
           <video src={state.url} controls muted loop playsInline aria-label="The video made" />
           <div className="video-export-row">
-            <button type="button" onClick={props.onDownload}>
+            <button type="button" id={DOWNLOAD_ID} onClick={props.onDownload}>
               <Download {...ICON} />
               Download video
             </button>
@@ -192,20 +193,24 @@ export function VideoExport() {
     [url],
   );
 
-  // The button pressed is replaced by the other one: a keyboard's place goes with it.
-  const working = state.kind === "working";
-  const wasWorking = useRef(working);
+  // The buttons take each other's place. The focus goes along only when one of them had it: by
+  // the time a video is ready, the person may be doing something else.
+  const focusNext = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (wasWorking.current === working) return;
-    wasWorking.current = working;
-    if (document.activeElement !== document.body) return;
-    document.getElementById(working ? CANCEL_ID : MAKE_ID)?.focus({ preventScroll: true });
-  }, [working]);
+    const target = focusNext.current && document.getElementById(focusNext.current);
+    if (!target) return;
+    focusNext.current = undefined;
+    target.focus({ preventScroll: true });
+  });
+  const moveFocus = (from: string, to: string): void => {
+    if (document.activeElement?.id === from) focusNext.current = to;
+  };
 
   const make = (): void => {
     if (!scene || !result || !paths) return;
     const controller = new AbortController();
     running.current = controller;
+    moveFocus(MAKE_ID, CANCEL_ID);
     setState({ kind: "working", done: 0, total: 1 });
     makeShotVideo({
       scene,
@@ -228,6 +233,8 @@ export function VideoExport() {
         const name = exportFileName(scene.table.name, date, video.format);
         const made = new File([video.blob], name, { type: video.blob.type });
         file.current = made;
+        // Not to Make video, which would put this one away.
+        moveFocus(CANCEL_ID, DOWNLOAD_ID);
         setState({
           kind: "ready",
           url: URL.createObjectURL(made),
@@ -239,6 +246,7 @@ export function VideoExport() {
       (e: unknown) => {
         if (running.current !== controller) return;
         running.current = undefined;
+        moveFocus(CANCEL_ID, MAKE_ID);
         setState(isCancelled(e) ? { kind: "idle" } : { kind: "problem", text: videoProblem(e) });
       },
     );
@@ -257,6 +265,7 @@ export function VideoExport() {
       onTrails={setTrails}
       onMake={make}
       onCancel={() => {
+        moveFocus(CANCEL_ID, MAKE_ID);
         running.current?.abort();
         running.current = undefined;
         setState({ kind: "idle" });

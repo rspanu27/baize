@@ -36,10 +36,17 @@ async function stored(cacheName, url) {
   }
 }
 
+/** True for the page that goes with the files in the lists: during a deploy it may be another. */
+async function isThisVersion(page) {
+  const files = (await page.text()).match(/assets\/[\w.-]+\.(?:js|css)/g) ?? [];
+  return files.length > 0 && files.every((f) => SHELL_URLS.has(new URL(f, PAGE).href));
+}
+
 /** Fetches and stores one file of the shell; throws unless it is that file. */
 async function storeFile(cache, url) {
   const response = await fetch(new Request(url, { cache: "reload" }));
   if (!response.ok || (url !== PAGE && isPage(response))) throw new Error(`could not get ${url}`);
+  if (url === PAGE && !(await isThisVersion(response.clone()))) throw new Error("another version");
   await cache.put(url, response);
 }
 

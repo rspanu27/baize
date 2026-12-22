@@ -1,6 +1,7 @@
 import { Save } from "lucide-react";
 import { useId, useState } from "react";
 import { ICON } from "../components/ui/icons";
+import type { DiagramDoc } from "../doc/types";
 import { shareLink } from "../share/shareLink";
 import { useDoc, useEditor } from "../store/store";
 import {
@@ -85,7 +86,10 @@ export function SaveDiagram() {
   // Typed text, or undefined to follow the saved diagram that this one came from.
   const [typed, setTyped] = useState<string | undefined>(undefined);
   const [message, setMessage] = useState<SaveDiagramViewProps["message"]>(undefined);
-  const [replaced, setReplaced] = useState<SavedDiagram | undefined>(undefined);
+  /** What the last save replaced, by what, and the document that was saved. */
+  const [replaced, setReplaced] = useState<
+    { before: SavedDiagram; by: SavedDiagram; doc: DiagramDoc } | undefined
+  >(undefined);
   const origin = originOf(doc);
   const name = typed ?? items.find((d) => d.id === origin)?.name ?? "";
   const suggestion = freeName(items, "Diagram");
@@ -95,7 +99,11 @@ export function SaveDiagram() {
     void shareLink(doc, window.location.href).then(({ url, doc: kept, rounded }) => {
       const link = new URL(url).hash;
       const result = updateLibrary((storage) => saveDiagram(storage, wanted, link, Date.now()));
-      setReplaced(result.ok ? result.replaced : undefined);
+      setReplaced(
+        result.ok && result.replaced && result.saved
+          ? { before: result.replaced, by: result.saved, doc }
+          : undefined,
+      );
       if (!result.ok) {
         setMessage({ kind: "problem", text: result.problem });
         return;
@@ -106,18 +114,18 @@ export function SaveDiagram() {
         kind: "ok",
         text: `${result.replaced ? "Replaced" : "Saved as"} “${wanted}”. It is in the list under Open.`,
       });
-      // Edits made while it was being saved are edits of the same diagram.
-      const now = useEditor.getState().history.present;
-      setOrigin(now, result.saved?.id);
+      setOrigin(doc, result.saved?.id);
       // As with Share: show exactly what was saved (positions are kept to 0.01 mm), so the
       // shot plays the same when it is opened again. One undo step, and none if nothing moved.
-      if (rounded && now === doc) replaceDoc(kept, true);
+      if (rounded && useEditor.getState().history.present === doc) replaceDoc(kept, true);
     });
   };
 
   const undo = (): void => {
     if (!replaced) return;
-    const result = updateLibrary((storage) => restoreDiagram(storage, replaced));
+    const result = updateLibrary((storage) =>
+      restoreDiagram(storage, replaced.before, replaced.by),
+    );
     if (!result.ok) {
       setMessage({ kind: "problem", text: result.problem });
       return;
@@ -125,11 +133,10 @@ export function SaveDiagram() {
     setReplaced(undefined);
     setMessage({
       kind: "ok",
-      text: `“${replaced.name}” is as it was. The diagram on the table is not saved.`,
+      text: `“${result.saved?.name ?? replaced.before.name}” is as it was. The diagram on the table is not saved.`,
     });
-    // What is on the table is no longer that diagram, so it is not offered again.
-    const now = useEditor.getState().history.present;
-    if (originOf(now) === replaced.id) setOrigin(now, undefined);
+    // What was saved is no longer that diagram, so it is not offered again.
+    if (originOf(replaced.doc) === replaced.before.id) setOrigin(replaced.doc, undefined);
     // The Undo button that had the focus goes away.
     document.getElementById(SAVE_ID)?.focus();
   };

@@ -73,7 +73,7 @@ for (const [shape, button, line] of [
     await page.getByRole("button", { name: "Make video" }).click();
     await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
     await expect(page.getByLabel("The video made")).toBeVisible({ timeout: 45_000 });
-    await expect(page.getByRole("button", { name: "Make video" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Download video" })).toBeFocused();
     const downloading = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download video" }).click();
     const download = await downloading;

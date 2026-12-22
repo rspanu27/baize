@@ -6,6 +6,9 @@ import type { SegmentedOption } from "./ui/Segmented";
 import { ICON, sliderFill } from "./ui/icons";
 import "./PlayBar.css";
 
+/** The Play button, when there is a shot to play. */
+export const PLAY_BUTTON_ID = "play-shot";
+
 export interface PlayBarProps {
   hasCueBall: boolean;
   hasShot: boolean;
@@ -92,6 +95,7 @@ export function PlayBar({
       ) : (
         <button
           type="button"
+          id={PLAY_BUTTON_ID}
           className="play-main"
           onClick={playback.play}
           title="Space bar"

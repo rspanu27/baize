@@ -59,6 +59,15 @@ test("a link is opened without the card, and tips about the example go with it",
   await other.context().close();
 });
 
+test("after the tips the space bar plays the shot, as they say", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Show me an example" }).click();
+  await page.getByRole("button", { name: "Got it" }).click();
+  await expect(page.getByRole("button", { name: "Play shot" })).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+});
+
 test("save, change, reopen after a reload, rename, delete and undo", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Show me an example" }).click();

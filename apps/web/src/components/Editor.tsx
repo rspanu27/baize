@@ -18,7 +18,7 @@ import { MeasurePanel } from "./MeasurePanel";
 import { tabPanelId, toolForTab, usePanelTab } from "./panelTabs";
 import type { PanelTabId } from "./panelTabs";
 import { PathsLayer } from "./PathsLayer";
-import { PlayBar } from "./PlayBar";
+import { PLAY_BUTTON_ID, PlayBar } from "./PlayBar";
 import { PlaybackLayer } from "./PlaybackLayer";
 import { PlannerPanel } from "./PlannerPanel";
 import { RouteLayer } from "./RouteLayer";
@@ -116,8 +116,12 @@ export function Editor() {
               start={welcome.open}
               onClose={() => {
                 welcome.close();
-                // The card's button had the focus: go on from the open tab's panel.
-                document.getElementById(tabPanelId(tab))?.focus({ preventScroll: true });
+                // The card's button had the focus: go on to playing the shot, which the tips
+                // speak of, or else to the open tab's panel.
+                const next =
+                  document.getElementById(PLAY_BUTTON_ID) ??
+                  document.getElementById(tabPanelId(tab));
+                next?.focus({ preventScroll: true });
               }}
             />
           ) : null

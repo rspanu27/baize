@@ -33,6 +33,11 @@ describe("the saved diagram a document came from", () => {
     expect(origin()).toBeUndefined();
     editor().undo();
     expect(origin()).toBe(5);
+    const cue = editor().history.present.balls[0]?.id ?? "";
+    editor().continueFromShot([{ ballId: cue, position: { x: 0.7, y: 1.4 } }]);
+    expect(origin()).toBeUndefined();
+    editor().undo();
+    expect(origin()).toBe(5);
     editor().clearBalls();
     expect(origin()).toBeUndefined();
     editor().undo();
@@ -45,5 +50,17 @@ describe("the saved diagram a document came from", () => {
     editor().openDoc(newDoc("snooker-12@1"));
     editor().addBall("cue", { x: 0.4, y: 0.6 });
     expect(origin()).toBeUndefined();
+  });
+
+  test("a save that finishes late marks the diagram it saved, with its edits, and no other", () => {
+    const saved = editor().history.present;
+    editor().addBall("9", { x: 0.5, y: 1 });
+    editor().replaceDoc(newDoc("snooker-12@1"));
+    setOrigin(saved, 8);
+    expect(origin()).toBeUndefined();
+    editor().undo();
+    expect(origin()).toBe(8);
+    editor().undo();
+    expect(origin()).toBe(8);
   });
 });

@@ -21,7 +21,7 @@ import {
 import type { LoadLayoutOptions, ShotFinal } from "../doc/ops";
 import { newDoc } from "../doc/resolve";
 import type { DiagramDoc, DiagramStyle, DocBallSet, DocShot, DocTable } from "../doc/types";
-import { originOf, setOrigin } from "../library/origin";
+import { sameDiagram as continueLine } from "../library/origin";
 import { commit, createHistory, endGesture, live, redo, undo } from "./history";
 import type { History } from "./history";
 
@@ -100,9 +100,7 @@ export const useEditor = create<EditorState>((set) => {
       const next = op(state.history.present);
       const history = mode === "live" ? live(state.history, next) : commit(state.history, next);
       if (history === state.history) return state;
-      if (!another && next !== state.history.present) {
-        setOrigin(next, originOf(state.history.present));
-      }
+      if (!another && next !== state.history.present) continueLine(next, state.history.present);
       // A selected ball that no longer exists is deselected.
       const selected =
         state.selectedBallId !== undefined &&
@@ -186,7 +184,8 @@ export const useEditor = create<EditorState>((set) => {
       set({ aimHandleM: distanceM });
     },
     continueFromShot: (finals) => {
-      change((doc) => continueFromShot(doc, finals));
+      // The position after the shot is another diagram: saving it must not replace the first.
+      change((doc) => continueFromShot(doc, finals), "commit", true);
     },
 
     addMeasure: (from, to) => {

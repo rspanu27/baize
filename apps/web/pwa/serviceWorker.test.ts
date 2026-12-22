@@ -15,7 +15,8 @@ const source = readFileSync(new URL("./serviceWorker.js", import.meta.url), "utf
   .replace("__SHELL__", JSON.stringify(["assets/index-a.js", "./"]))
   .replace("__LARGE__", JSON.stringify([MODEL]));
 
-const page = () => new Response("<html>", { headers: { "content-type": "text/html" } });
+const HTML = `<html><script src="./assets/index-a.js"></script>`;
+const page = (html = HTML) => new Response(html, { headers: { "content-type": "text/html" } });
 const script = (text = "js") =>
   new Response(text, { headers: { "content-type": "text/javascript" } });
 
@@ -99,6 +100,14 @@ describe("installing", () => {
     expect(keptIn(sw.stores, "baize-shell-new")).not.toContain(`${SITE}assets/index-a.js`);
   });
 
+  test("fails when the page is of another version, or names no script at all", async () => {
+    for (const html of [HTML.replace("index-a", "index-b"), "<html>Back soon"]) {
+      const sw = start((url) => (url === SITE ? page(html) : script()));
+      await expect(sw.run("install")).rejects.toThrow("another version");
+      expect(keptIn(sw.stores, "baize-shell-new")).not.toContain(SITE);
+    }
+  });
+
   test("fails on an error answer", async () => {
     const sw = start((url) => (url === SITE ? page() : new Response("", { status: 503 })));
     await expect(sw.run("install")).rejects.toThrow();
@@ -141,7 +150,7 @@ describe("files", () => {
     sw.caches.broken = true;
     expect(await text(sw.get("assets/index-a.js"))).toBe("js");
     expect(await text(sw.get(MODEL))).toBe("js");
-    expect(await text(sw.get("./", { mode: "navigate" }))).toBe("<html>");
+    expect(await text(sw.get("./", { mode: "navigate" }))).toBe(HTML);
   });
 
   test("anything not in the lists, or not a GET, is left alone", () => {
@@ -157,7 +166,7 @@ describe("opening the page", () => {
   const withStored = () => new Map([["baize-shell-new", new Map([[SITE, script("stored page")]])]]);
 
   test("the network's answer when it comes", async () => {
-    expect(await text(open(start(healthy, withStored())))).toBe("<html>");
+    expect(await text(open(start(healthy, withStored())))).toBe(HTML);
   });
 
   test("the stored page with no network, or when the host is in trouble", async () => {
