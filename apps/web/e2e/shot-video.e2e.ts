@@ -50,11 +50,13 @@ async function look(page: Page, base64: string, times: number[], points: [number
   );
 }
 
-for (const [shape, button] of [
-  ["wide", "Wide"],
-  ["tall", "Tall (phone)"],
+for (const [shape, button, line] of [
+  ["wide", "Wide", "Solid"],
+  ["tall", "Tall (phone)", "Dashed"],
 ] as const) {
-  test(`the shot is saved as a ${shape} video, and nothing is sent`, async ({ page }) => {
+  test(`the shot is saved as a ${shape} video, ${line.toLowerCase()} paths, and nothing is sent`, async ({
+    page,
+  }) => {
     test.setTimeout(60_000);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -66,9 +68,12 @@ for (const [shape, button] of [
       if (!own || r.method() !== "GET") sent.push(r.url());
     });
 
+    await page.getByRole("button", { name: line }).click();
     await page.getByRole("button", { name: button }).click();
     await page.getByRole("button", { name: "Make video" }).click();
+    await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
     await expect(page.getByLabel("The video made")).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByRole("button", { name: "Make video" })).toBeFocused();
     const downloading = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download video" }).click();
     const download = await downloading;
@@ -117,6 +122,21 @@ for (const [shape, button] of [
       const three = doc.balls.find((b) => b.id === "b2");
       return {
         three: share(three && { x: three.x - 0.018, y: three.y }),
+        // On the cue ball's path to the 3, well after it stopped sliding.
+        leg: Array.from({ length: 80 }, (_, i) => {
+          const hit = paths.marks.find((m) => m.firstContact)?.t ?? 0;
+          const t = hit * (0.6 + (0.3 * i) / 80);
+          const piece = paths.paths
+            .find((p) => p.role === "cue")
+            ?.pieces.find((p) => p.t0 <= t && t <= p.t1);
+          if (!piece) throw new Error("no path");
+          const u = (t - piece.t0) / (piece.t1 - piece.t0);
+          const at = (k: "x" | "y") =>
+            (1 - u) ** 2 * piece.from[k] +
+            2 * u * (1 - u) * piece.control[k] +
+            u ** 2 * piece.to[k];
+          return share({ x: at("x"), y: at("y") });
+        }),
         cueStop: share(paths.finals.find((f) => f.ballId === "b1")?.position),
         durationS: outcome.result.durationS,
         size: [l.widthPx, l.heightPx],
@@ -128,7 +148,7 @@ for (const [shape, button] of [
       page,
       file.toString("base64"),
       [0.2, 2, end],
-      [where.three, where.cueStop],
+      [where.three, where.cueStop, ...where.leg],
     );
     mkdirSync("test-results/shot-video", { recursive: true });
     const { writeFile } = await import("node:fs/promises");
@@ -144,12 +164,22 @@ for (const [shape, button] of [
     expect(red(start?.colours[0]), "the 3 at the start").toBe(true);
     expect(white(start?.colours[1]), "no cue ball yet where it will stop").toBe(false);
     expect(white(last?.colours[1]), "the cue ball where it stops").toBe(true);
+    const drawn = (last?.colours.slice(2) ?? []).filter(white).length;
+    if (line === "Solid") expect(drawn, "an unbroken path").toBe(80);
+    else {
+      expect(drawn, "the dashes").toBeGreaterThan(20);
+      expect(drawn, "the gaps between them").toBeLessThan(70);
+    }
     expect(sent).toEqual([]);
     expect(errors).toEqual([]);
 
     // Any change to the diagram puts the video away.
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(page.getByLabel("The video made")).toHaveCount(0);
+    // Choosing the dashes was an undo step of its own; one more takes the example away.
+    if (line === "Dashed") {
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+    }
     await expect(page.getByRole("button", { name: "Make video" })).toBeDisabled();
   });
 }

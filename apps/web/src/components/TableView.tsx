@@ -4,7 +4,13 @@ import { useId, useMemo } from "react";
 import type { ReactNode } from "react";
 import type { Scene } from "../doc/resolve";
 import type { DiagramStyle } from "../doc/types";
-import { CAPTION_UNITS, captionLayout, withCaptionBand } from "../view/caption";
+import {
+  CAPTION_UNITS,
+  CHAR_WIDTH_EM,
+  LINE_HEIGHT,
+  captionLayout,
+  withCaptionBand,
+} from "../view/caption";
 import type { CaptionLayout } from "../view/caption";
 import {
   CUSHION_DARKEN,
@@ -54,17 +60,9 @@ export interface TableViewProps {
   children?: ReactNode;
 }
 
-/** The caption, in a band under the table: one centred line, squeezed to fit if it is long. */
-function CaptionBand({
-  text,
-  layout,
-  colours,
-}: {
-  text: string;
-  layout: CaptionLayout;
-  colours: ThemeColours;
-}) {
-  const { band } = layout;
+/** The caption, in a band under the table: centred, squeezed to fit if a line is too long. */
+function CaptionBand({ layout, colours }: { layout: CaptionLayout; colours: ThemeColours }) {
+  const { band, textLength } = layout;
   return (
     <g data-caption="">
       <rect
@@ -74,18 +72,26 @@ function CaptionBand({
         height={band.height}
         fill={colours.captionBackground}
       />
-      <text
-        transform={`translate(${String(layout.x)} ${String(layout.y)}) scale(${String(layout.scale)})`}
-        textAnchor="middle"
-        dominantBaseline="central"
-        fontSize={CAPTION_UNITS}
-        fontFamily="system-ui, sans-serif"
-        fill={colours.captionText}
-        textLength={layout.textLength}
-        lengthAdjust={layout.textLength === undefined ? undefined : "spacingAndGlyphs"}
-      >
-        {text}
-      </text>
+      {layout.lines.map((line, i) => {
+        const y = layout.y + i * LINE_HEIGHT * layout.fontSize;
+        const squeezed =
+          textLength !== undefined && [...line].length * CHAR_WIDTH_EM * CAPTION_UNITS > textLength;
+        return (
+          <text
+            key={i}
+            transform={`translate(${String(layout.x)} ${String(y)}) scale(${String(layout.scale)})`}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize={CAPTION_UNITS}
+            fontFamily="system-ui, sans-serif"
+            fill={colours.captionText}
+            textLength={squeezed ? textLength : undefined}
+            lengthAdjust={squeezed ? "spacingAndGlyphs" : undefined}
+          >
+            {line}
+          </text>
+        );
+      })}
     </g>
   );
 }
@@ -264,9 +270,7 @@ export function TableView({ scene, orientation, style, children }: TableViewProp
                 );
             }
           })}
-          {caption && draw.caption !== undefined ? (
-            <CaptionBand text={draw.caption} layout={caption} colours={colours} />
-          ) : null}
+          {caption ? <CaptionBand layout={caption} colours={colours} /> : null}
           <BallGradientContext.Provider value={realistic ? ballIds : undefined}>
             {children}
           </BallGradientContext.Provider>

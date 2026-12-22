@@ -3,6 +3,7 @@
  * that is on screen is copied, made self-contained, and handed to the browser as a download.
  */
 
+import { CHAR_WIDTH_EM } from "../view/caption";
 import { THEMES } from "../view/theme";
 import type { ThemeColours } from "../view/theme";
 
@@ -102,6 +103,20 @@ export function exportFileName(tableName: string, date: string, extension: strin
   return `baize-${slug || "diagram"}-${date}.${extension}`;
 }
 
+/** The note's font size, in the units it is drawn in before it is scaled. */
+const NOTE_UNITS = 11;
+/** Room kept beside the note on each side, metres. */
+const NOTE_MARGIN_M = 0.03;
+
+/** Scale of the note: in proportion to the drawing, smaller where it would not fit across. */
+export function noteScale(text: string, box: { width: number; height: number }): number {
+  const natural = text.length * CHAR_WIDTH_EM * NOTE_UNITS;
+  return Math.min(
+    Math.max(box.width, box.height) / 1400,
+    Math.max(0, box.width - 2 * NOTE_MARGIN_M) / natural,
+  );
+}
+
 /**
  * A self-contained copy of the table drawing as SVG text: controls removed, styles from the
  * page written onto the elements, a pixel size set, and the physics note added. The drawing's
@@ -143,18 +158,19 @@ export function svgText(svg: SVGSVGElement, longSidePx = PNG_LONG_SIDE_PX, tuned
   // normal font size and scaled to the drawing, in the colour the theme gives rails.
   const theme = themeNamed(svg.dataset.theme);
   const band = Number(svg.dataset.captionBand ?? 0);
-  const scale = Math.max(box.width, box.height) / 1400;
+  const text = tuned ? EXPORT_NOTE + EXPORT_TUNED_NOTE : EXPORT_NOTE;
+  const scale = noteScale(text, box);
   const note = document.createElementNS("http://www.w3.org/2000/svg", "text");
   note.setAttribute(
     "transform",
-    `translate(${String(box.x + box.width - 0.03)} ${String(box.y + box.height - (Number.isFinite(band) ? band : 0) - 0.02)}) scale(${String(scale)})`,
+    `translate(${String(box.x + box.width - NOTE_MARGIN_M)} ${String(box.y + box.height - (Number.isFinite(band) ? band : 0) - 0.02)}) scale(${String(scale)})`,
   );
   note.setAttribute("text-anchor", "end");
-  note.setAttribute("font-size", "11");
+  note.setAttribute("font-size", String(NOTE_UNITS));
   note.setAttribute("font-family", "system-ui, sans-serif");
   note.setAttribute("fill", theme.note);
   note.setAttribute("fill-opacity", String(theme.noteOpacity));
-  note.textContent = tuned ? EXPORT_NOTE + EXPORT_TUNED_NOTE : EXPORT_NOTE;
+  note.textContent = text;
   copy.appendChild(note);
 
   const markup = scopeIds(new XMLSerializer().serializeToString(copy));

@@ -27,9 +27,14 @@ export type VideoState =
   | { kind: "ready"; url: string; summary: string; canShare: boolean }
   | { kind: "problem"; text: string };
 
+const MAKE_ID = "shot-video-make";
+const CANCEL_ID = "shot-video-cancel";
+
 export interface VideoExportViewProps {
   /** False without a shot to film. */
   hasShot: boolean;
+  /** Why there is none, when a shot was set up but cannot be played. */
+  problem?: string | undefined;
   shape: VideoShape;
   rate: number;
   trails: boolean;
@@ -92,13 +97,14 @@ export function VideoExportView(props: VideoExportViewProps) {
             value={state.done}
             max={Math.max(1, state.total)}
           />
-          <button type="button" onClick={props.onCancel}>
+          <button type="button" id={CANCEL_ID} onClick={props.onCancel}>
             Cancel
           </button>
         </div>
       ) : (
         <button
           type="button"
+          id={MAKE_ID}
           className="btn-block"
           disabled={!props.hasShot}
           onClick={props.onMake}
@@ -136,10 +142,17 @@ export function VideoExportView(props: VideoExportViewProps) {
               ? "Making the video. Keep this page open."
               : props.hasShot
                 ? "The shot as it plays, with the look chosen above. Made on this device."
-                : "Add a shot to make a video of it."}
+                : (props.problem ?? "Add a shot to make a video of it.")}
       </p>
     </section>
   );
+}
+
+/** What went wrong, for people: the encoder's own errors say nothing to anyone else. */
+export function videoProblem(e: unknown): string {
+  return e instanceof Error && e.name === "ClipError"
+    ? e.message
+    : "The video could not be made. Try the other shape or a faster speed, or a recent Chrome, Edge, Firefox or Safari on a computer.";
 }
 
 function megabytes(bytes: number): string {
@@ -151,7 +164,7 @@ function megabytes(bytes: number): string {
 export function VideoExport() {
   const doc = useDoc();
   const tuning = useTuning();
-  const { scene, outcome, paths } = useSimulation(doc);
+  const { scene, outcome, paths, problems } = useSimulation(doc);
   const result = outcome.result;
   const [shape, setShape] = useState<VideoShape>("wide");
   const [rate, setRate] = useState(1);
@@ -178,6 +191,16 @@ export function VideoExport() {
     },
     [url],
   );
+
+  // The button pressed is replaced by the other one: a keyboard's place goes with it.
+  const working = state.kind === "working";
+  const wasWorking = useRef(working);
+  useEffect(() => {
+    if (wasWorking.current === working) return;
+    wasWorking.current = working;
+    if (document.activeElement !== document.body) return;
+    document.getElementById(working ? CANCEL_ID : MAKE_ID)?.focus({ preventScroll: true });
+  }, [working]);
 
   const make = (): void => {
     if (!scene || !result || !paths) return;
@@ -216,14 +239,7 @@ export function VideoExport() {
       (e: unknown) => {
         if (running.current !== controller) return;
         running.current = undefined;
-        setState(
-          isCancelled(e)
-            ? { kind: "idle" }
-            : {
-                kind: "problem",
-                text: e instanceof Error ? e.message : "The video could not be made.",
-              },
-        );
+        setState(isCancelled(e) ? { kind: "idle" } : { kind: "problem", text: videoProblem(e) });
       },
     );
   };
@@ -231,6 +247,7 @@ export function VideoExport() {
   return (
     <VideoExportView
       hasShot={result !== undefined}
+      problem={problems[0]}
       shape={shape}
       rate={rate}
       trails={trails}

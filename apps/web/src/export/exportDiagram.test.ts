@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { fnv1a, localPaint, scopeIds } from "./exportDiagram";
+import {
+  EXPORT_NOTE,
+  EXPORT_TUNED_NOTE,
+  fnv1a,
+  localPaint,
+  noteScale,
+  scopeIds,
+} from "./exportDiagram";
 
 describe("localPaint", () => {
   test("gradient references read from the page point at the file's own gradient", () => {
@@ -86,4 +93,12 @@ describe("scopeIds", () => {
     expect(fnv1a("a")).toBe((0xe40c292c).toString(36));
     expect(fnv1a("foobar")).toBe((0xbf9cf968).toString(36));
   });
+});
+
+test("the note keeps its size on a normal drawing and shrinks to fit a narrow one", () => {
+  const tuned = EXPORT_NOTE + EXPORT_TUNED_NOTE;
+  expect(noteScale(tuned, { width: 2.84, height: 1.57 })).toBeCloseTo(2.84 / 1400, 12);
+  const narrow = noteScale(tuned, { width: 0.8, height: 4.8 });
+  expect(narrow).toBeLessThan(4.8 / 1400);
+  expect(narrow * tuned.length * 0.52 * 11).toBeLessThanOrEqual(0.74 + 1e-9);
 });

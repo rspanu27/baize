@@ -96,3 +96,18 @@ export function curveBetween(p: TimedCurve, from: number, to: number): TimedCurv
   const control = mix(mix(p.from, p.control, u0), mix(p.control, p.to, u0), u1);
   return { from: at(u0), control, to: at(u1), t0, t1 };
 }
+
+/** The pieces a ball has travelled by time `t`, the last one cut where the ball is. */
+export function piecesUntil<P extends TimedCurve>(pieces: readonly P[], t: number): P[] {
+  const out: P[] = [];
+  for (const p of pieces) {
+    if (p.t1 <= t) {
+      out.push(p);
+      continue;
+    }
+    const part = curveBetween(p, p.t0, t);
+    if (part) out.push({ ...p, ...part });
+    break;
+  }
+  return out;
+}

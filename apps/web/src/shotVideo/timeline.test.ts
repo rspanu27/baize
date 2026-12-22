@@ -5,6 +5,7 @@ import {
   VIDEO_FPS,
   curveBetween,
   frameCount,
+  piecesUntil,
   shotTime,
   videoLayout,
 } from "./timeline";
@@ -70,4 +71,22 @@ describe("curveBetween", () => {
     expect(curveBetween(piece, 2, 2)).toBeUndefined();
     expect(curveBetween(piece, 0, 9)).toEqual(piece);
   });
+});
+
+test("piecesUntil: the whole pieces gone by, and the one under way cut where the ball is", () => {
+  const line = (t0: number) => ({
+    from: { x: t0, y: 0 },
+    control: { x: t0 + 0.5, y: 0 },
+    to: { x: t0 + 1, y: 0 },
+    t0,
+    t1: t0 + 1,
+    sliding: t0 === 0,
+  });
+  const pieces = [line(0), line(1), line(2)];
+  expect(piecesUntil(pieces, 0)).toEqual([]);
+  expect(piecesUntil(pieces, 1)).toEqual([pieces[0]]);
+  const half = piecesUntil(pieces, 1.5);
+  expect(half).toHaveLength(2);
+  expect(half[1]).toMatchObject({ from: { x: 1 }, to: { x: 1.5 }, t1: 1.5, sliding: false });
+  expect(piecesUntil(pieces, 9)).toEqual(pieces);
 });

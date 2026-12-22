@@ -4,16 +4,15 @@ import type { Scene } from "../doc/resolve";
 import type { DiagramStyle } from "../doc/types";
 import type { PathModel } from "../sim/pathModel";
 import type { ClipFormat, ClipWriter } from "../video/media";
-import { ballLook } from "../view/ballLook";
 import { RAIL_WIDTH_M } from "../view/constants";
-import { pathColour, pathStyle, weighted } from "../view/pathArt";
 import { resolveDrawStyle } from "../view/theme";
 import { EDITOR_ORIENTATION, makeViewTransform } from "../view/transform";
 import type { Point } from "../view/transform";
 import { withCaptionBand } from "../view/caption";
 import { makeArtwork } from "./artwork";
-import { VIDEO_FPS, curveBetween, frameCount, shotTime, videoLayout } from "./timeline";
+import { VIDEO_FPS, frameCount, shotTime, videoLayout } from "./timeline";
 import type { VideoShape } from "./timeline";
+import { trailPainter } from "./trails";
 
 /**
  * Saving a simulated shot as a video (task 9.4): the diagram with the balls moving and, if
@@ -86,55 +85,30 @@ export async function makeShotVideo(req: ShotVideoRequest): Promise<ShotVideo> {
     y: layout.y + (p.y - art.box.y) * scale,
   });
 
-  // The table does not change, and the paths only grow: both live on a canvas of their own.
+  // The table does not change.
   const backdrop = canvasOf(widthPx, heightPx);
   const back = context2d(backdrop);
   back.fillStyle = draw.colours.sheet ?? SURROUND;
   back.fillRect(0, 0, widthPx, heightPx);
   back.drawImage(art.table, layout.x, layout.y, art.box.width * scale, art.box.height * scale);
-  back.lineCap = "round";
-  back.lineJoin = "round";
-  const showAll = req.style?.showAllPaths === true;
-  const trails = req.trails
-    ? req.paths.paths.flatMap((path) => {
-        const look = pathStyle(path.role, showAll);
-        if (!look.visible) return [];
-        return [
-          {
-            path,
-            colour: pathColour(path.role, ballLook(path.kind).colour, draw.colours),
-            width: weighted(look.widthM, draw.pathWeight) * scale,
-          },
-        ];
-      })
-    : [];
-  const growTrails = (from: number, to: number): void => {
-    for (const { path, colour, width } of trails) {
-      back.beginPath();
-      for (const piece of path.pieces) {
-        const part = curveBetween(piece, from, to);
-        if (!part) continue;
-        const [a, c, b] = [part.from, part.control, part.to].map((p) => toPx(view.toScreen(p)));
-        if (!a || !b || !c) continue;
-        back.moveTo(a.x, a.y);
-        back.quadraticCurveTo(c.x, c.y, b.x, b.y);
-      }
-      back.strokeStyle = colour;
-      back.lineWidth = width;
-      back.stroke();
-    }
-  };
+  const drawTrails = req.trails
+    ? trailPainter(req.paths, view, draw, req.style?.showAllPaths === true)
+    : undefined;
 
   const total = frameCount(result.durationS, rate);
   const writer: ClipWriter = await createClipWriter(canvas, "mp4", VIDEO_FPS);
   try {
-    let drawnTo = 0;
     for (let i = 0; i < total; i++) {
       signal.throwIfAborted();
       const t = shotTime(i, result.durationS, rate);
-      growTrails(drawnTo, t);
-      drawnTo = t;
       ctx.drawImage(backdrop, 0, 0);
+      if (drawTrails) {
+        const origin = toPx({ x: 0, y: 0 });
+        ctx.save();
+        ctx.setTransform(scale, 0, 0, scale, origin.x, origin.y);
+        drawTrails(ctx, t);
+        ctx.restore();
+      }
       const at = new Map(sampleAt(result, t).map((b) => [b.id, b] as const));
       const shown = art.balls.flatMap((ball) => {
         const now = at.get(ball.id);

@@ -1,12 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
-import { VideoExportView } from "./VideoExport";
+import { VideoExportView, videoProblem } from "./VideoExport";
 import type { VideoState } from "./VideoExport";
 
-const view = (state: VideoState, hasShot = true): string =>
+const view = (state: VideoState, hasShot = true, problem?: string): string =>
   renderToStaticMarkup(
     <VideoExportView
       hasShot={hasShot}
+      problem={problem}
       shape="wide"
       rate={1}
       trails
@@ -51,4 +52,16 @@ describe("VideoExportView", () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain("This browser cannot write video.");
   });
+});
+
+test("a shot that cannot be played says why, not that there is none", () => {
+  const html = view({ kind: "idle" }, false, "Two balls overlap.");
+  expect(html).toContain("Two balls overlap.");
+  expect(html).not.toContain("Add a shot");
+});
+
+test("the encoder's own errors are put in plain words", () => {
+  expect(videoProblem(new Error("Encoder creation error."))).toMatch(/could not be made/);
+  const ours = Object.assign(new Error("This browser cannot write video."), { name: "ClipError" });
+  expect(videoProblem(ours)).toBe("This browser cannot write video.");
 });
