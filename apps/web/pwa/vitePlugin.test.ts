@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { previewAddress, sortFiles } from "./vitePlugin";
+import { previewAddress, sortFiles, withVersion } from "./vitePlugin";
 
 describe("sortFiles", () => {
   test("keeps the page and its parts at once, the large files on first use, the rest never", () => {
@@ -32,4 +32,9 @@ describe("previewAddress", () => {
     expect(previewAddress(undefined)).toBe("./preview.png");
     expect(previewAddress("")).toBe("./preview.png");
   });
+});
+
+test("only the model's address carries a version", () => {
+  expect(withVersion("models/ball-detector.onnx", "abc")).toBe("models/ball-detector.onnx?v=abc");
+  expect(withVersion("assets/ort-a1.wasm", "abc")).toBe("assets/ort-a1.wasm");
 });

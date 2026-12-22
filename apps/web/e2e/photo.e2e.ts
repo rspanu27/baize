@@ -181,7 +181,7 @@ test("without the model, the hand-written ball finder is used", async ({ page })
   // The model file is missing from the site: the import must still find the balls.
   await page
     .context()
-    .route("**/models/ball-detector.onnx", (route) => route.fulfill({ status: 404, body: "" }));
+    .route("**/models/ball-detector.onnx?v=*", (route) => route.fulfill({ status: 404, body: "" }));
   const dialog = await openReview(page);
   await expect(dialog).toHaveAttribute("data-ball-finder", "hand-written");
   await expect(dialog.getByRole("status").first()).toContainText(/\d+ balls? found/);

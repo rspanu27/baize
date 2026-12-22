@@ -114,11 +114,15 @@ if (!served("sw.js")) {
   const list = (name) =>
     JSON.parse(new RegExp(`const ${name} = (\\[.*?\\]);`).exec(sw)?.[1] ?? "[]");
   const kept = [...list("SHELL"), ...list("LARGE")];
-  if (!kept.includes("./") || !kept.includes("models/ball-detector.onnx")) {
+  if (
+    !kept.includes("./") ||
+    !kept.some((f) => /^models\/ball-detector\.onnx\?v=[0-9a-f]{12}$/.test(f))
+  ) {
     problems.push("sw.js does not keep the page and the ball finder's model");
   }
   for (const path of kept) {
-    if (!served(path === "./" ? "index.html" : path)) problems.push(`sw.js names ${path}, missing`);
+    if (!served(path === "./" ? "index.html" : path.split("?")[0]))
+      problems.push(`sw.js names ${path}, missing`);
   }
 }
 const LIMIT = 25 * 1024 * 1024;

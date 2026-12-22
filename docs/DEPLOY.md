@@ -67,7 +67,7 @@ Without it the site works the same, but some apps show no picture. Chat apps rem
 
 ## Installed copies and updates
 
-The build writes a service worker (`sw.js`) that keeps the editor on the device, so it opens offline and can be installed as an app. An online visit always gets the newest page. A copy that is open while a new version is published keeps running its own version until it is closed.
+The build writes a service worker (`sw.js`) that keeps the editor on the device, so it opens offline and can be installed as an app. An online visit gets the newest page, unless the network takes more than 4 seconds or the host fails: then the stored one is shown. A copy that is open while a new version is published keeps running its own version until it is closed.
 
 ## Keeping the cost at zero
 

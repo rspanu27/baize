@@ -21,13 +21,35 @@ const SHELL_URLS = new Set(SHELL.map(address));
 const LARGE_URLS = new Set(LARGE.map(address));
 const PAGE = address("./");
 
+/**
+ * True for the site's page. The host answers a file it does not have with the page, status 200,
+ * so a file that arrives as a page is a file that is missing.
+ */
+const isPage = (response) => (response.headers.get("content-type") ?? "").includes("text/html");
+
+/** Something stored, or undefined; storage that fails must not stop the network being used. */
+async function stored(cacheName, url) {
+  try {
+    return await (await caches.open(cacheName)).match(url);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Fetches and stores one file of the shell; throws unless it is that file. */
+async function storeFile(cache, url) {
+  const response = await fetch(new Request(url, { cache: "reload" }));
+  if (!response.ok || (url !== PAGE && isPage(response))) throw new Error(`could not get ${url}`);
+  await cache.put(url, response);
+}
+
 self.addEventListener("install", (event) => {
+  // All or nothing: a file that cannot be had fails the install, and the browser tries again on
+  // a later visit. Until then the page works from the network, or from the previous version.
   event.waitUntil(
     caches
       .open(SHELL_CACHE)
-      .then((cache) =>
-        cache.addAll(SHELL.map((p) => new Request(address(p), { cache: "reload" }))),
-      ),
+      .then((cache) => Promise.all([...SHELL_URLS].map((url) => storeFile(cache, url)))),
   );
   // No skipWaiting: an open page keeps the scripts it was built with until it is closed.
 });
@@ -49,8 +71,11 @@ self.addEventListener("activate", (event) => {
 
 /** The page itself: the newest from the network, or the stored one when that fails or stalls. */
 async function openPage(request) {
-  const stored = () => caches.match(PAGE, { cacheName: SHELL_CACHE });
-  const fresh = fetch(request);
+  const fresh = fetch(request).then((response) => {
+    // The host is in trouble: as good as no network, if there is a stored page.
+    if (response.status >= 500) throw new ServerTrouble(response);
+    return response;
+  });
   // Handled here so that a late failure, after the stored page was shown, is not an error.
   fresh.catch(() => undefined);
   const wait = new Promise((resolve) => {
@@ -58,29 +83,39 @@ async function openPage(request) {
   });
   try {
     const first = await Promise.race([fresh, wait]);
-    if (first) return first;
-    return (await stored()) ?? (await fresh);
+    return first ?? (await stored(SHELL_CACHE, PAGE)) ?? (await fresh);
   } catch (error) {
-    const page = await stored();
+    const page = await stored(SHELL_CACHE, PAGE);
     if (page) return page;
+    if (error instanceof ServerTrouble) return error.response;
     throw error;
   }
 }
 
+class ServerTrouble extends Error {
+  constructor(response) {
+    super("server trouble");
+    this.response = response;
+  }
+}
+
 async function fromShell(request) {
-  return (await caches.match(request.url, { cacheName: SHELL_CACHE })) ?? fetch(request);
+  const file = await stored(SHELL_CACHE, request.url);
+  // Never a page in place of a file, however it got there.
+  return file && (request.url === PAGE || !isPage(file)) ? file : fetch(request);
 }
 
 async function fromLarge(request) {
-  const cache = await caches.open(LARGE_CACHE);
-  const stored = await cache.match(request.url);
-  if (stored) return stored;
+  const file = await stored(LARGE_CACHE, request.url);
+  if (file) return file;
   const response = await fetch(request);
-  // A missing file is answered with the page (status 200), which must not be kept as a model.
-  const isPage = (response.headers.get("content-type") ?? "").includes("text/html");
-  if (response.status === 200 && !isPage) {
+  if (response.status === 200 && !isPage(response)) {
+    const copy = response.clone();
     // A full disk must not stop the page getting its file.
-    await cache.put(request.url, response.clone()).catch(() => undefined);
+    await caches
+      .open(LARGE_CACHE)
+      .then((cache) => cache.put(request.url, copy))
+      .catch(() => undefined);
   }
   return response;
 }

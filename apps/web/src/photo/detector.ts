@@ -20,8 +20,11 @@ import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
  * hand-written ball finder instead.
  */
 
-/** Where the site serves the model (apps/web/public/models). */
-export const MODEL_PATH = "models/ball-detector.onnx";
+/**
+ * Where the site serves the model (apps/web/public/models), with the version of its contents, so
+ * that no cache can hand this page the model of an older one.
+ */
+export const MODEL_PATH = `models/ball-detector.onnx?v=${import.meta.env.MODEL_VERSION}`;
 /** A real model is megabytes; anything this small is not one. */
 const MIN_MODEL_BYTES = 1024;
 
