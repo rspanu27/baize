@@ -718,7 +718,7 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
    * same event would come back at the same instant for ever. Pairs still closing at the end
    * are therefore marked, and count as resting contact from this instant: they come back only
    * once they have pressed in by the penetration tolerance. The slot bounds how far that can
-   * go: over a shot, to about the overlap the balls started with (at most
+   * go: with nothing else pressing on the slot, over a shot, to about the overlap the balls started with (at most
    * `INPUT_OVERLAP_TOL_M` each) plus a micrometre or two; a ball far enough off the line of
    * centres to press in further is separated by the impulses. A slot between a ball and a jaw,
    * which is not a contact here, is ended where slow cushion contacts are resolved, by the

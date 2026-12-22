@@ -231,6 +231,18 @@ describe("ballArcTime", () => {
   test("a glancing pass that misses", () => {
     expect(ballArcTime(kin(1, 0.0701, -1, 0), ARC, DC, 10)).toBe(NO_CROSSING);
   });
+
+  test("a ball that comes into the arc's range already touching is seen there", () => {
+    // Just below the +x end of the arc, 1e-8 m inside its circle, moving up along the tangent
+    // and slowly inwards.
+    const R = ARC.radiusM + DC;
+    const ball = kin(R - 1e-8, -1e-5, -1e-3, 0.1);
+    expect(ballArcTime(ball, ARC, DC, 1)).toBeCloseTo(1e-4, 9);
+    // Moving outwards, or stopped before the end, it is not; nor deep inside the circle.
+    expect(ballArcTime(kin(R - 1e-8, -1e-5, 1e-3, 0.1), ARC, DC, 1)).toBe(NO_CROSSING);
+    expect(ballArcTime(ball, ARC, DC, 0.9e-4)).toBe(NO_CROSSING);
+    expect(ballArcTime(kin(R - 0.01, -1e-5, -1e-3, 0.1), ARC, DC, 1)).toBe(NO_CROSSING);
+  });
 });
 
 const POCKET: PocketZone = { id: "corner-bl", centre: { x: 0, y: 0 }, radiusM: 0.06 };

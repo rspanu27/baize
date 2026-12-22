@@ -34,7 +34,7 @@ export const CLOSING_SPEED_TOL = 1e-6;
 const EXTENT_TOL = 1e-9;
 
 /**
- * A ball coming onto the end of a segment counts as touching it up to this deep, metres. Design
+ * A ball coming onto the end of a segment or an arc counts as touching it up to this deep, metres. Design
  * tolerance: twice the largest overlap accepted in an input.
  */
 const END_DEPTH_M = 1e-4;
@@ -163,15 +163,53 @@ export function ballArcTime(
     return arc.from.x * uy - arc.from.y * ux >= -slack && ux * arc.to.y - uy * arc.to.x >= -slack;
   };
   const scale = 2 * D;
-  return firstDownCrossing(
+  const options = {
+    closingTol: scale * CLOSING_SPEED_TOL,
+    penetrationTol: scale * PENETRATION_TOL_M,
+  };
+  const t = firstDownCrossing(
     cx * cx + cy * cy - D * D,
     2 * (cx * ball.vx + cy * ball.vy),
     ball.vx * ball.vx + ball.vy * ball.vy + 2 * (cx * hx + cy * hy),
     2 * (ball.vx * hx + ball.vy * hy),
     hx * hx + hy * hy,
     T,
-    { closingTol: scale * CLOSING_SPEED_TOL, penetrationTol: scale * PENETRATION_TOL_M, accept },
+    { ...options, accept },
   );
+  if (t !== NO_CROSSING || accept(0)) return t;
+
+  // As for a segment: a ball that comes from the rail into the arc's range already touching is
+  // looked at again from the moment it is in the range.
+  let enter = Number.POSITIVE_INFINITY;
+  for (const e of [arc.from, arc.to]) {
+    const n = quadraticRoots(
+      e.x * hy - e.y * hx,
+      e.x * ball.vy - e.y * ball.vx,
+      e.x * cy - e.y * cx,
+      rootScratch,
+    );
+    for (let i = 0; i < n; i++) {
+      const root = rootScratch[i] as number;
+      if (root > 0 && root < enter && accept(root)) enter = root;
+    }
+  }
+  if (!(enter < T)) return NO_CROSSING;
+  const ux = cx + enter * (ball.vx + hx * enter);
+  const uy = cy + enter * (ball.vy + hy * enter);
+  const vx = ball.vx + ball.ax * enter;
+  const vy = ball.vy + ball.ay * enter;
+  const depth = Math.sqrt(ux * ux + uy * uy) - D;
+  if (depth > PENETRATION_TOL_M || depth < -END_DEPTH_M) return NO_CROSSING;
+  const later = firstDownCrossing(
+    ux * ux + uy * uy - D * D,
+    2 * (ux * vx + uy * vy),
+    vx * vx + vy * vy + 2 * (ux * hx + uy * hy),
+    2 * (vx * hx + vy * hy),
+    hx * hx + hy * hy,
+    T - enter,
+    options,
+  );
+  return later !== NO_CROSSING && accept(enter + later) ? enter + later : NO_CROSSING;
 }
 
 const POCKET_OPTIONS = { closingTol: Number.NEGATIVE_INFINITY, penetrationTol: 0 };

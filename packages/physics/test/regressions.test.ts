@@ -394,4 +394,46 @@ describe("regressions", () => {
     }
     expect(beside).toBeGreaterThan(100);
   });
+
+  test("a ball pushed off the end of a rail does not go into the jaw", () => {
+    // Found by the review of the scenes above; older than them. The ball touches the rail a
+    // hair from its end, so it also touches the jaw's circle just outside the jaw's range.
+    // Moving towards the jaw, the contact was turned down there and never looked at again.
+    const table = getTablePreset("pool-9@1");
+    if (!table) throw new Error("no table");
+    const radiusM = 0.028575;
+    const input: SimInput = {
+      table,
+      cloth: { slidingFriction: 0.2, rollingResistance: 0.01, spinningFriction: 0.0127 },
+      balls: [
+        { id: "b0", x: 0.6692673679254949, y: 0.3401628879830241, radiusM, massKg: 0.15 },
+        { id: "b1", x: 0.027510000000000003, y: 1.20357, radiusM, massKg: 0.15 },
+      ],
+      ballRestitution: 0.94,
+      shot: {
+        ballId: "b0",
+        aimAngleRad: 2.1690834920095887,
+        speedMps: 1.4337819337844848,
+        tipOffset: { side: 0.356885520555079, vertical: 0.2820372421294451 },
+      },
+      models: { ballBall: frictionalBallBall(BALL_BALL_FRICTION), cushion: mathavanCushion },
+    };
+    const result = simulate(input);
+    expect(result.status).toBe("complete");
+    const contact = cushionContactDistance(radiusM, table.cushion.noseHeightM);
+    const { arcs } = buildTableGeometry(table);
+    let deepest = 0;
+    for (let i = 0; i <= 20000; i++) {
+      for (const b of sampleAt(result, (i / 20000) * result.durationS)) {
+        if (b.state === "pocketed") continue;
+        for (const arc of arcs) {
+          const x = b.position.x - arc.centre.x;
+          const y = b.position.y - arc.centre.y;
+          if (arc.from.x * y < arc.from.y * x || x * arc.to.y < y * arc.to.x) continue;
+          deepest = Math.max(deepest, arc.radiusM + contact - Math.sqrt(x * x + y * y));
+        }
+      }
+    }
+    expect(deepest).toBeLessThan(3e-5);
+  });
 });
