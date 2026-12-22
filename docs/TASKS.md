@@ -196,3 +196,16 @@ docs/DESIGN.md. Asked for by the owner on 2026-11-28. Tokens in `apps/web/src/to
 | 8.7 | Racks and touching balls keep their arrangement when the table changes size or kind (no spreading or squeezing); groups anchored on shared spots | L | 8.6 | A carried rack equals the new table's own rack in unit tests and in `e2e/smoke.e2e.ts`; `pnpm check` and e2e pass | done (2026-12-13): `carryLayout`; see decisions log |
 | 8.8 | Other balls' paths only with "Show every ball's path"; final-position rings in each ball's colour | L | - | Paths layer unit tests and an e2e test in `e2e/smoke.e2e.ts`; `pnpm check` and e2e pass | done (2026-12-13): see decisions log |
 | 8.9 | Independent review of 8.5–8.8 (added after the Phase 8 review), fixes | R, L | 8.5-8.8 | Findings closed; `pnpm check` and e2e pass | done (2026-12-14): no high, 3 medium, 4 low. Fixed: picking another table of the same game dropped a chosen ball style (`ballSetForPreset`); a rack moved between pool and UK tables did not land in the rack's place (the 8 or black of each table's own rack now counts as a shared spot); final-position rings close to the cloth's colour got an edge; a frozen cue ball of another size ratio stays touching; SPEC wording for the phone's photo chooser; a Share tooltip; small upright phones (375x667, 360x640) added to the layout e2e (they already passed) |
+
+## Phase 9: sharing, saving and more shots
+
+Chosen by the owner on 2026-12-22 from a list of ideas. Not chosen for now: labels and arrows, multi-shot sequences, ball numbers from photos, swerve, practice mode, real-phone testing.
+
+| ID | Task | Owner | Deps | Done-check | Status |
+|---|---|---|---|---|---|
+| 9.1 | Link preview picture and install as an app: Open Graph tags, icons, web app manifest, a service worker so the editor opens offline | L | - | The built site opens with the network off; the build check covers the new files | started (2026-12-22) |
+| 9.2 | My diagrams: save, name, reopen, rename and delete diagrams on the device | U | - | Unit and e2e tests: a saved diagram reopens identically after a reload; blocked or full storage gives a plain message | todo |
+| 9.3 | Guided first visit: a welcome card with an example shot and short tips, once per browser, and a way to see it again | U | - | e2e: shown once, the example loads as one undo step, not shown when a link is opened | todo |
+| 9.4 | Save the shot as a video from the editor, in the browser | L | 7.9 | A playable file with the shot in Chromium; browsers that cannot encode get a plain message | todo |
+| 9.5 | Planner: kicks off a cushion, bank pots and combinations, within the speed targets | L | 6.12 | Benchmark layouts where only such a shot is on are solved and replay in the editor's physics; earlier benchmarks keep their routes or better; first route within 1 s, three shots within 5 s | todo |
+| 9.6 | Independent review, fixes, PROGRESS entry | R, L | all | Findings closed; `pnpm check` and e2e pass | todo |
