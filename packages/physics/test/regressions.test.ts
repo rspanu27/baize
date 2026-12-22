@@ -282,4 +282,46 @@ describe("regressions", () => {
     expect(result.stats.eventCount).toBeLessThan(300);
     checkInvariants(result, input);
   });
+
+  test("a slot between a pocket's jaw and a still ball does not stop the clock either", () => {
+    // Found by the review of the two scenes above. The cue ball touches a jaw and a ball, and is
+    // struck through between them: stopping it at the jaw left it closing on the ball, and
+    // stopping it at the ball left it closing on the jaw, at time zero, for ever.
+    const table = getTablePreset("pool-9@1");
+    if (!table) throw new Error("no table");
+    const input: SimInput = {
+      table,
+      cloth: { slidingFriction: 0.2, rollingResistance: 0.01, spinningFriction: 0.0127 },
+      balls: [
+        {
+          id: "cue",
+          x: 0.08134000000000001,
+          y: 2.5125200000000003,
+          radiusM: 0.028575,
+          massKg: 0.163,
+        },
+        {
+          id: "a",
+          x: 0.07861000000000001,
+          y: 2.4554400000000003,
+          radiusM: 0.028575,
+          massKg: 0.163,
+        },
+      ],
+      ballRestitution: 0.94,
+      shot: {
+        ballId: "cue",
+        aimAngleRad: -0.04729126243563378,
+        speedMps: 1.577966999448836,
+        tipOffset: { side: -0.08246932914480568, vertical: -0.11389357326552273 },
+      },
+      models: { ballBall: frictionalBallBall(BALL_BALL_FRICTION), cushion: mathavanCushion },
+    };
+    const result = simulate(input);
+    expect(result.status).toBe("complete");
+    expect(result.stats.eventCount).toBeLessThan(200);
+    checkInvariants(result, input, 6e-5);
+    // It really gets away: the shot is played up the table.
+    expect(result.durationS).toBeGreaterThan(1);
+  });
 });

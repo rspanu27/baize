@@ -266,7 +266,7 @@ What is new:
 
 Checks: `pnpm check` (tables 257, physics 402, planner 170, vision 172, web 998 tests), the build and its check, and 48 Playwright tests, among them the built site with the network off and the saved videos read back.
 
-Independent review (9.6): 9.1 to 9.4 had one high finding (an install during a deploy could store the page as a script and leave the editor blank), six medium and eleven low; a second pass found one medium and six low, a third two low. 9.5 had one high (the search stopped with an error when a ball came to rest in a pocket's mouth, an older defect) and six low; a second pass found one low. All are fixed. The review of 9.5 also met a stuck simulation (9.7): a ball in a slot of its own width between two still balls. It looked very rare (one in 126,529 crowded shots), but with balls frozen along a rail it was 3 % of random shots; it is fixed, with every golden recording unchanged.
+Independent review (9.6): 9.1 to 9.4 had one high finding (an install during a deploy could store the page as a script and leave the editor blank), six medium and eleven low; a second pass found one medium and six low, a third two low. 9.5 had one high (the search stopped with an error when a ball came to rest in a pocket's mouth, an older defect) and six low; a second pass found one low. All are fixed. The review of 9.5 also met a stuck simulation (9.7): a ball in a slot of its own width between two still balls. It looked very rare (one in 126,529 crowded shots), but with balls frozen along a rail it was 3 % of random shots; it is fixed, also for a ball between a pocket jaw and a still ball, with every golden recording unchanged.
 
 Known gaps:
 - The preview picture needs `SITE_URL` in the host's build settings (docs/DEPLOY.md).

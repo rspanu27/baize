@@ -103,12 +103,16 @@ export function ballSegmentTime(
   );
 }
 
-/** Time at which a ball touches a convex jaw arc (or sharp point when the radius is 0). */
+/**
+ * Time at which a ball touches a convex jaw arc (or sharp point when the radius is 0).
+ * `resting` as for `ballBallTime`.
+ */
 export function ballArcTime(
   ball: Kinematics,
   arc: CushionArc,
   contactDist: number,
   T: number,
+  resting = false,
 ): number {
   const D = arc.radiusM + contactDist;
   const cx = ball.x - arc.centre.x;
@@ -129,7 +133,12 @@ export function ballArcTime(
     2 * (ball.vx * hx + ball.vy * hy),
     hx * hx + hy * hy,
     T,
-    { closingTol: scale * CLOSING_SPEED_TOL, penetrationTol: scale * PENETRATION_TOL_M, accept },
+    {
+      closingTol: scale * CLOSING_SPEED_TOL,
+      penetrationTol: scale * PENETRATION_TOL_M,
+      accept,
+      resting,
+    },
   );
 }
 
