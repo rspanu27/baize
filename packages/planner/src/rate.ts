@@ -54,8 +54,9 @@ export function rateShot(input: PlanInput, shot: ShotParams): ShotRating {
   }
   const intended = { targetId: firstPot.ballId, pocketId: firstPot.pocketId };
   const pots = (aimRad: number, speedMps: number): boolean => {
-    const j = judgeShot(run(aimRad, speedMps), input.balls, input.cueBallId, input.state, intended);
-    return j.intendedPotted && !j.foul;
+    const r = run(aimRad, speedMps);
+    const j = judgeShot(r, input.balls, input.cueBallId, input.state, intended);
+    return r.status === "complete" && j.intendedPotted && !j.foul;
   };
   const window = windowAround((a) => pots(a, shot.speedMps), shot.aimAngleRad, 2e-4);
   let speedShare = 0;
@@ -65,7 +66,7 @@ export function rateShot(input: PlanInput, shot: ShotParams): ShotRating {
     const r = node.z === 0 ? result : run(shot.aimAngleRad, speedMps);
     const j =
       node.z === 0 ? judgement : judgeShot(r, input.balls, input.cueBallId, input.state, intended);
-    const ok = node.z === 0 ? true : j.intendedPotted && !j.foul;
+    const ok = node.z === 0 || (r.status === "complete" && j.intendedPotted && !j.foul);
     if (!ok) continue;
     speedShare += node.weight;
     if (!j.finished) {

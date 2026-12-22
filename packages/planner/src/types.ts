@@ -4,6 +4,11 @@ import type { BallKind, ClothSpec, TableSpec } from "@baize/tables";
 /** A ball as the planner sees it: the physics input plus what it is. */
 export interface PlanBall extends BallInput {
   readonly kind: BallKind;
+  /**
+   * How sure the photo import is of the ball (0 to 1; absent: certain). When two balls have to be
+   * moved apart the less certain one gives way, as in the editor.
+   */
+  readonly confidence?: number;
 }
 
 /** How a shot is played: what the planner chooses. The struck ball is always the cue ball. */

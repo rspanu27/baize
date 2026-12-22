@@ -443,31 +443,64 @@ describe("a ball left in a pocket's mouth", () => {
     expect(planRoute(input).done).toBe(true);
   });
 
-  test("is played from just inside, clear of the others", () => {
-    const shot = {
-      ballId: "cue",
-      aimAngleRad: 1,
-      speedMps: 1,
-      tipOffset: { side: 0, vertical: 0 },
-    };
-    const result = input.run(balls, shot);
-    // The same result, with the 1 stopped in the corner's mouth and the 2 where it would go.
-    const mouth = { x: 0.02, y: 0.045 };
+  const shot = { ballId: "cue", aimAngleRad: 1, speedMps: 1, tipOffset: { side: 0, vertical: 0 } };
+
+  /** The balls after a shot that stops the 1 and the 2 at given places. */
+  const after = (
+    from: readonly PlanBall[],
+    places: Record<string, { x: number; y: number }>,
+  ): PlanBall[] => {
+    const result = input.run(from, shot);
     const moved: typeof result = {
       ...result,
       tracks: result.tracks.map((t) => {
-        const last = must(t.segments.at(-1), "segment");
-        const to = t.id === "n1" ? mouth : t.id === "n2" ? { x: 0.0285, y: 0.05 } : undefined;
+        const to = places[t.id];
         if (!to) return t;
+        const last = must(t.segments.at(-1), "segment");
         const still = { ...last, state: "stationary" as const, r0: to };
         return { ...t, segments: [{ ...still, v0: { x: 0, y: 0 }, a: { x: 0, y: 0 } }] };
       }),
     };
-    const judgement = judgeShot(result, balls, "cue", input.state);
-    const next = afterShot(moved, balls, "cue", input.state, custom, judgement);
-    expect(next.balls.map((b) => b.id)).toEqual(balls.map((b) => b.id));
-    expect(() => input.run(next.balls, shot)).not.toThrow();
+    const judgement = judgeShot(result, from, "cue", input.state);
+    return afterShot(moved, from, "cue", input.state, custom, judgement).balls;
+  };
+
+  test("is played from just inside, clear of the others", () => {
+    const next = after(balls, { n1: { x: 0.02, y: 0.045 }, n2: { x: 0.0285, y: 0.05 } });
+    expect(next.map((b) => b.id)).toEqual(balls.map((b) => b.id));
+    expect(() => input.run(next, shot)).not.toThrow();
   });
+
+  test.each(["n1", "n2"])("the less certain of two balls gives way (%s)", (unsure) => {
+    // The 1 past the cushion line, touching the 2: once it is inside, one of them must move.
+    const places = { n1: { x: 0.02, y: 0.5 }, n2: { x: 0.02 + 0.05716, y: 0.5 } };
+    const from = balls.map((b) => (b.id === unsure ? { ...b, confidence: 0.4 } : b));
+    const next = after(from, places);
+    const byId = (id: string) =>
+      must(
+        next.find((b) => b.id === id),
+        id,
+      );
+    expect(byId(unsure).confidence).toBe(0.4);
+    if (unsure === "n1") {
+      expect(byId("n2")).toMatchObject(places.n2);
+    } else {
+      expect(byId("n1").y).toBe(places.n1.y);
+      expect(byId("n2").x).toBeGreaterThan(places.n2.x);
+    }
+    expect(() => input.run(next, shot)).not.toThrow();
+  });
+});
+
+test("a simulation stopped at its limits is not taken for a pot", () => {
+  const input = inputOf(custom, must(ONLY[1], "bank").layout, REDS);
+  const cutOff: PlanInput = {
+    ...input,
+    run: (balls, shot) => ({ ...input.run(balls, shot), status: "eventLimit" }),
+  };
+  const pos = positionOf(input);
+  expect(indirectCandidates(makeContext(input), pos, [])).not.toEqual([]);
+  expect(indirectCandidates(makeContext(cutOff), pos, [])).toEqual([]);
 });
 
 describe("chances are honest", () => {

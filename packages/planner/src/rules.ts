@@ -354,7 +354,8 @@ function respotPosition(
 }
 
 function atRest(ball: PlanBall, x: number, y: number): PlanBall {
-  return { id: ball.id, kind: ball.kind, radiusM: ball.radiusM, massKg: ball.massKg, x, y };
+  const { id, kind, radiusM, massKg, confidence } = ball;
+  return { id, kind, radiusM, massKg, x, y, ...(confidence === undefined ? {} : { confidence }) };
 }
 
 /**
@@ -379,7 +380,9 @@ function playable(
   const object = there.find(({ ball }) => ball.kind !== "cue")?.ball ?? cue;
   if (!object) return [...ends];
   const { layout, removed } = sanitizeLayout(
-    { balls: there.map(({ ball }) => ({ kind: ball.kind, x: ball.x, y: ball.y })) },
+    {
+      balls: there.map(({ ball: { kind, x, y, confidence = 1 } }) => ({ kind, x, y, confidence })),
+    },
     table,
     {
       id: "planned",

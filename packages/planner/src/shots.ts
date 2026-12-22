@@ -264,7 +264,9 @@ export function playPot(
     targetId,
     pocketId,
   });
-  return { result, judgement, success: judgement.intendedPotted && !judgement.foul };
+  // A simulation stopped at its limits left balls still moving: nothing is known of its end.
+  const success = result.status === "complete" && judgement.intendedPotted && !judgement.foul;
+  return { result, judgement, success };
 }
 
 /**

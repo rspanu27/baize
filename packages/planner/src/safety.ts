@@ -164,10 +164,12 @@ export function* safetyShotSteps(
           const judgement = judgeShot(result, pos.balls, pos.cueBallId, pos.state, {
             targetId: target.id,
           });
-          return { weight, speedMps: speed, result, judgement, success: !judgement.foul };
+          // A simulation stopped at its limits says nothing of where the balls end.
+          const success = result.status === "complete" && !judgement.foul;
+          return { weight, speedMps: speed, result, judgement, success };
         };
         const planned = play(aim, speedMps, 1 / 3);
-        if (planned.judgement.foul || planned.judgement.potted.length > 0) continue;
+        if (!planned.success || planned.judgement.potted.length > 0) continue;
         // The planned shot, the aim errors and the speed errors: a star of five shots.
         const outcomes: ShotOutcome[] = [planned];
         for (const n of aimNodes) {
