@@ -3,10 +3,20 @@ import { useId, useState } from "react";
 import { ICON } from "../components/ui/icons";
 import { shareLink } from "../share/shareLink";
 import { useDoc, useEditor } from "../store/store";
-import { NAME_MAX_LENGTH, cleanName, findByName, freeName, saveDiagram } from "./library";
+import {
+  NAME_MAX_LENGTH,
+  cleanName,
+  findByName,
+  freeName,
+  restoreDiagram,
+  saveDiagram,
+} from "./library";
 import type { SavedDiagram } from "./library";
+import { originOf, setOrigin } from "./origin";
 import { askToKeep, updateLibrary, useLibrary } from "./useLibrary";
 import "./library.css";
+
+const SAVE_ID = "library-save";
 
 export interface SaveDiagramViewProps {
   name: string;
@@ -17,6 +27,9 @@ export interface SaveDiagramViewProps {
   message: { kind: "ok" | "problem"; text: string } | undefined;
   onName: (name: string) => void;
   onSave: () => void;
+  /** After a save that replaced a diagram: Undo puts the one before back. */
+  canUndo: boolean;
+  onUndo: () => void;
 }
 
 export function SaveDiagramView(props: SaveDiagramViewProps) {
@@ -45,33 +58,36 @@ export function SaveDiagramView(props: SaveDiagramViewProps) {
           }}
         />
       </div>
-      <button type="submit" className="btn-block library-save">
+      <button type="submit" id={SAVE_ID} className="btn-block library-save">
         <Save {...ICON} />
         <span>{replaces ? `Replace “${replaces.name}”` : "Save diagram"}</span>
       </button>
-      <p className={message?.kind === "problem" ? "hint error" : "hint"} role="status">
-        {message?.text ??
-          "Kept in this browser only and listed under Open. Clearing the browser’s data removes it; a link from Share does not depend on this device."}
-      </p>
+      <div className="library-message">
+        <p className={message?.kind === "problem" ? "hint error" : "hint"} role="status">
+          {message?.text ??
+            "Kept in this browser only and listed under Open. Clearing the browser’s data removes it; a link from Share does not depend on this device."}
+        </p>
+        {props.canUndo ? (
+          <button type="button" aria-label="Undo replacing" onClick={props.onUndo}>
+            Undo
+          </button>
+        ) : null}
+      </div>
     </form>
   );
-}
-
-/** The name last saved or opened, so that saving again offers to replace the same diagram. */
-let lastName = "";
-export function setLastName(name: string): void {
-  lastName = name;
 }
 
 /** Saves the diagram in this browser under a name. */
 export function SaveDiagram() {
   const doc = useDoc();
   const replaceDoc = useEditor((s) => s.replaceDoc);
-  const items = useLibrary();
-  // Typed text, or undefined to follow the diagram last opened or saved.
+  const { items } = useLibrary();
+  // Typed text, or undefined to follow the saved diagram that this one came from.
   const [typed, setTyped] = useState<string | undefined>(undefined);
   const [message, setMessage] = useState<SaveDiagramViewProps["message"]>(undefined);
-  const name = typed ?? (findByName(items, lastName) ? lastName : "");
+  const [replaced, setReplaced] = useState<SavedDiagram | undefined>(undefined);
+  const origin = originOf(doc);
+  const name = typed ?? items.find((d) => d.id === origin)?.name ?? "";
   const suggestion = freeName(items, "Diagram");
 
   const save = (): void => {
@@ -79,18 +95,43 @@ export function SaveDiagram() {
     void shareLink(doc, window.location.href).then(({ url, doc: kept, rounded }) => {
       const link = new URL(url).hash;
       const result = updateLibrary((storage) => saveDiagram(storage, wanted, link, Date.now()));
+      setReplaced(result.ok ? result.replaced : undefined);
       if (!result.ok) {
         setMessage({ kind: "problem", text: result.problem });
         return;
       }
       askToKeep();
-      setLastName(wanted);
       setTyped(undefined);
-      setMessage({ kind: "ok", text: `Saved as “${wanted}”. It is in the list under Open.` });
+      setMessage({
+        kind: "ok",
+        text: `${result.replaced ? "Replaced" : "Saved as"} “${wanted}”. It is in the list under Open.`,
+      });
+      // Edits made while it was being saved are edits of the same diagram.
+      const now = useEditor.getState().history.present;
+      setOrigin(now, result.saved?.id);
       // As with Share: show exactly what was saved (positions are kept to 0.01 mm), so the
       // shot plays the same when it is opened again. One undo step, and none if nothing moved.
-      if (rounded && useEditor.getState().history.present === doc) replaceDoc(kept);
+      if (rounded && now === doc) replaceDoc(kept, true);
     });
+  };
+
+  const undo = (): void => {
+    if (!replaced) return;
+    const result = updateLibrary((storage) => restoreDiagram(storage, replaced));
+    if (!result.ok) {
+      setMessage({ kind: "problem", text: result.problem });
+      return;
+    }
+    setReplaced(undefined);
+    setMessage({
+      kind: "ok",
+      text: `“${replaced.name}” is as it was. The diagram on the table is not saved.`,
+    });
+    // What is on the table is no longer that diagram, so it is not offered again.
+    const now = useEditor.getState().history.present;
+    if (originOf(now) === replaced.id) setOrigin(now, undefined);
+    // The Undo button that had the focus goes away.
+    document.getElementById(SAVE_ID)?.focus();
   };
 
   return (
@@ -102,8 +143,11 @@ export function SaveDiagram() {
       onName={(next) => {
         setTyped(next);
         setMessage(undefined);
+        setReplaced(undefined);
       }}
       onSave={save}
+      canUndo={replaced !== undefined}
+      onUndo={undo}
     />
   );
 }

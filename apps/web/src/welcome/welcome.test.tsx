@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 import { WelcomeCardView } from "./WelcomeCard";
 import { WELCOMED_KEY, rememberWelcome, shouldWelcome } from "./useWelcome";
-import type { WelcomeStorage } from "./useWelcome";
+import type { WelcomeStart, WelcomeStorage } from "./useWelcome";
 
 function memory(start: Record<string, string> = {}): WelcomeStorage {
   const data = new Map(Object.entries(start));
@@ -41,11 +41,19 @@ describe("who is welcomed", () => {
   });
 });
 
-test("the card offers the example first and the tips once it is on the table", () => {
-  const view = (loaded: boolean) =>
-    renderToStaticMarkup(<WelcomeCardView loaded={loaded} onExample={vi.fn()} onClose={vi.fn()} />);
-  expect(view(false)).toContain("Show me an example");
-  expect(view(false)).not.toContain("<li>");
-  expect(view(true)).not.toContain("Show me an example");
-  expect(view(true).match(/<li>/g)).toHaveLength(5);
+test("the card greets with the example, and the tips speak of it only while it is there", () => {
+  const view = (show: WelcomeStart, example: boolean) =>
+    renderToStaticMarkup(
+      <WelcomeCardView show={show} example={example} onExample={vi.fn()} onClose={vi.fn()} />,
+    );
+  expect(view("greeting", false)).toContain("Show me an example");
+  expect(view("greeting", false)).not.toContain("<li>");
+  const withExample = view("tips", true);
+  expect(withExample).not.toContain("Show me an example");
+  expect(withExample.match(/<li>/g)).toHaveLength(5);
+  expect(withExample).toContain("The 3 drops");
+  const without = view("tips", false);
+  expect(without.match(/<li>/g)).toHaveLength(5);
+  expect(without).not.toContain("The 3 drops");
+  expect(without).toContain("Show me an example");
 });

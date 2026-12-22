@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { LIBRARY_KEY, readLibrary } from "./library";
+import { LIBRARY_KEY, openLibrary } from "./library";
 import type { LibraryResult, LibraryStorage, SavedDiagram } from "./library";
 
 /** The library in this browser, kept in step between the panels and between open tabs. */
@@ -12,12 +12,19 @@ export function browserStorage(): LibraryStorage | undefined {
   }
 }
 
-const EMPTY: readonly SavedDiagram[] = [];
-let current: readonly SavedDiagram[] | undefined;
+export interface LibraryNow {
+  items: readonly SavedDiagram[];
+  /** Why some saved diagrams are not listed. Stays for the visit, also once they are put aside. */
+  problem: string | undefined;
+}
+
+const EMPTY: LibraryNow = { items: [], problem: undefined };
+let current: LibraryNow | undefined;
 const listeners = new Set<() => void>();
 
 function refresh(): void {
-  current = readLibrary(browserStorage());
+  const { items, problem } = openLibrary(browserStorage());
+  current = { items, problem: problem ?? current?.problem };
   for (const l of listeners) l();
 }
 
@@ -36,18 +43,25 @@ function onStorage(e: StorageEvent): void {
 }
 
 function subscribe(listener: () => void): () => void {
-  if (listeners.size === 0) window.addEventListener("storage", onStorage);
+  if (listeners.size === 0) {
+    window.addEventListener("storage", onStorage);
+    // A page brought back by the Back button was not told what changed while it was away.
+    window.addEventListener("pageshow", refresh);
+  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) window.removeEventListener("storage", onStorage);
+    if (listeners.size === 0) {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", refresh);
+    }
   };
 }
 
-export function useLibrary(): readonly SavedDiagram[] {
+export function useLibrary(): LibraryNow {
   return useSyncExternalStore(
     subscribe,
-    () => (current ??= readLibrary(browserStorage())),
+    () => (current ??= openLibrary(browserStorage())),
     () => EMPTY,
   );
 }

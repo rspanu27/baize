@@ -6,12 +6,13 @@ import {
   deleteDiagram,
   findByName,
   freeName,
+  openLibrary,
   readLibrary,
   renameDiagram,
   restoreDiagram,
   saveDiagram,
 } from "./library";
-import type { LibraryStorage } from "./library";
+import type { LibraryStorage, SavedDiagram } from "./library";
 
 function memory(
   start: Record<string, string> = {},
@@ -103,6 +104,59 @@ describe("renaming and deleting", () => {
   });
 });
 
+describe("names and ids", () => {
+  test.each([76, 77, 78, 79, 80])(
+    "a taken name of %i characters still gets a free one",
+    (length) => {
+      const s = memory();
+      const name = "x".repeat(length);
+      saveDiagram(s, name, "#a", 1);
+      const first = readLibrary(s)[0];
+      if (!first) throw new Error("not saved");
+      deleteDiagram(s, first.id);
+      saveDiagram(s, name, "#b", 2);
+      restoreDiagram(s, first);
+      const names = readLibrary(s).map((d) => d.name);
+      expect(new Set(names).size).toBe(2);
+      expect(names.every((n) => [...n].length <= NAME_MAX_LENGTH)).toBe(true);
+      expect(names.some((n) => n.endsWith("x 2"))).toBe(true);
+    },
+  );
+
+  test("a hundred diagrams with the same long name", () => {
+    const items: SavedDiagram[] = [];
+    for (let id = 1; id <= 100; id++) {
+      items.push({ id, name: freeName(items, "y".repeat(80)), link: "#a", savedAt: id });
+    }
+    expect(new Set(items.map((d) => d.name)).size).toBe(100);
+  });
+
+  test("an id is never used twice, also after the newest was deleted", () => {
+    const s = memory();
+    saveDiagram(s, "One", "#a", 1);
+    saveDiagram(s, "Two", "#b", 2);
+    deleteDiagram(s, 2);
+    expect(saveDiagram(s, "Three", "#c", 3)).toMatchObject({ ok: true, saved: { id: 3 } });
+  });
+
+  test("a library written before ids were counted goes on after its highest", () => {
+    const old = { v: 1, items: [{ id: 7, name: "Old", link: "#a", savedAt: 1 }] };
+    const s = memory({ [LIBRARY_KEY]: JSON.stringify(old) });
+    expect(saveDiagram(s, "New", "#b", 2)).toMatchObject({ saved: { id: 8 } });
+  });
+
+  test("a save that replaced a diagram can be taken back", () => {
+    const s = memory();
+    saveDiagram(s, "One", "#a", 1);
+    const before = readLibrary(s);
+    const result = saveDiagram(s, "one", "#b", 2);
+    if (!result.ok || !result.replaced) throw new Error("nothing replaced");
+    restoreDiagram(s, result.replaced);
+    expect(readLibrary(s)).toEqual(before);
+    expect(saveDiagram(s, "Another", "#c", 3)).toMatchObject({ replaced: undefined });
+  });
+});
+
 describe("storage that misbehaves", () => {
   test("blocked or missing: a plain message and no exception", () => {
     const blocked: LibraryStorage = {
@@ -146,5 +200,48 @@ describe("storage that misbehaves", () => {
     const good = { id: 1, name: "Good", link: "#a", savedAt: 1 };
     const s = memory({ [LIBRARY_KEY]: JSON.stringify({ v: 1, items: [{ id: "x" }, good, null] }) });
     expect(readLibrary(s)).toEqual([good]);
+  });
+
+  test("when an entry is dropped, all that was stored is put aside first, and it is said", () => {
+    const good = { id: 1, name: "Good", link: "#a", savedAt: 1 };
+    const text = JSON.stringify({ v: 1, items: [{ id: "x", name: "Lost" }, good] });
+    const s = memory({ [LIBRARY_KEY]: text });
+    expect(openLibrary(s).problem).toMatch(/could not be read/);
+    saveDiagram(s, "New", "#b", 2);
+    expect(s.data.get(DAMAGED_KEY)).toBe(text);
+    expect(readLibrary(s).map((d) => d.name)).toEqual(["New", "Good"]);
+    expect(openLibrary(s).problem).toBeUndefined();
+  });
+
+  test("a second damage does not write over the first copy", () => {
+    const s = memory({ [LIBRARY_KEY]: "{one" });
+    saveDiagram(s, "A", "#a", 1);
+    s.setItem(LIBRARY_KEY, "{two");
+    saveDiagram(s, "B", "#b", 2);
+    expect(s.data.get(DAMAGED_KEY)).toBe("{one");
+    expect(s.data.get(`${DAMAGED_KEY}.2`)).toBe("{two");
+  });
+
+  test("with no room to put it aside, damaged contents are left where they are", () => {
+    const s: LibraryStorage = {
+      getItem: (k) => (k === LIBRARY_KEY ? "{oops" : null),
+      setItem: (k) => {
+        if (k !== LIBRARY_KEY) throw new Error("QuotaExceededError");
+        throw new Error("written over");
+      },
+    };
+    const result = saveDiagram(s, "New", "#a", 1);
+    expect(!result.ok && result.problem).toMatch(/no room/);
+  });
+
+  test("a library from a newer version is never written to", () => {
+    const text = JSON.stringify({ v: 2, things: ["kept"] });
+    const s = memory({ [LIBRARY_KEY]: text });
+    expect(openLibrary(s).items).toEqual([]);
+    expect(openLibrary(s).problem).toMatch(/newer version/);
+    for (const r of [saveDiagram(s, "x", "#a", 1), deleteDiagram(s, 1), renameDiagram(s, 1, "y")]) {
+      expect(r).toMatchObject({ ok: false });
+    }
+    expect([...s.data]).toEqual([[LIBRARY_KEY, text]]);
   });
 });

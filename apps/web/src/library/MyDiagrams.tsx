@@ -5,7 +5,7 @@ import { docFromHash } from "../doc/codec";
 import { useEditor } from "../store/store";
 import { NAME_MAX_LENGTH, deleteDiagram, renameDiagram, restoreDiagram } from "./library";
 import type { SavedDiagram } from "./library";
-import { setLastName } from "./SaveDiagram";
+import { setOrigin } from "./origin";
 import { updateLibrary, useLibrary } from "./useLibrary";
 import "./library.css";
 
@@ -14,7 +14,10 @@ export interface MyDiagramsViewProps {
   /** The diagram whose name is being changed, and the text so far. */
   renaming: { id: number; name: string } | undefined;
   message: { kind: "ok" | "problem"; text: string } | undefined;
-  canUndo: boolean;
+  /** Why some saved diagrams are missing from the list. */
+  problem?: string | undefined;
+  /** The diagram just deleted, which Undo brings back. */
+  deleted: SavedDiagram | undefined;
   onOpen: (d: SavedDiagram) => void;
   onRename: (d: SavedDiagram) => void;
   onRenameText: (name: string) => void;
@@ -27,6 +30,7 @@ export interface MyDiagramsViewProps {
 const day = (ms: number): string =>
   new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
+const openId = (id: number): string => `library-open-${String(id)}`;
 const renameId = (id: number): string => `library-rename-${String(id)}`;
 
 /** The list of saved diagrams: open, rename, delete (with undo). */
@@ -35,7 +39,8 @@ export function MyDiagramsView(props: MyDiagramsViewProps) {
   return (
     <section className="library-panel">
       <h2>My diagrams</h2>
-      {items.length === 0 ? (
+      {props.problem === undefined ? null : <p className="hint error">{props.problem}</p>}
+      {items.length === 0 && props.problem !== undefined ? null : items.length === 0 ? (
         <p className="hint">Nothing saved yet. Save a diagram from the Save tab to find it here.</p>
       ) : (
         <ul className="library-list">
@@ -82,6 +87,7 @@ export function MyDiagramsView(props: MyDiagramsViewProps) {
               <li key={d.id} className="library-row">
                 <button
                   type="button"
+                  id={openId(d.id)}
                   className="library-open"
                   aria-label={`Open ${d.name}`}
                   onClick={() => {
@@ -123,9 +129,10 @@ export function MyDiagramsView(props: MyDiagramsViewProps) {
         <p className={message?.kind === "problem" ? "hint error" : "hint"} role="status">
           {message?.text ?? ""}
         </p>
-        {props.canUndo ? (
-          // The Delete button that had the focus is gone with its row.
-          <button type="button" autoFocus onClick={props.onUndo}>
+        {props.deleted ? (
+          // The Delete button that had the focus is gone with its row. A new button for each
+          // diagram, so that it takes the focus each time.
+          <button key={props.deleted.id} type="button" autoFocus onClick={props.onUndo}>
             Undo
           </button>
         ) : null}
@@ -135,21 +142,20 @@ export function MyDiagramsView(props: MyDiagramsViewProps) {
 }
 
 export function MyDiagrams() {
-  const items = useLibrary();
+  const { items, problem } = useLibrary();
   const replaceDoc = useEditor((s) => s.replaceDoc);
   const [renaming, setRenaming] = useState<MyDiagramsViewProps["renaming"]>(undefined);
   const [message, setMessage] = useState<MyDiagramsViewProps["message"]>(undefined);
   const [deleted, setDeleted] = useState<SavedDiagram | undefined>(undefined);
 
-  // When the name box closes, the focus goes back to the button that opened it.
-  const wasRenaming = useRef<number | undefined>(undefined);
+  // What takes the focus once it is on the page, when the control that had it goes away.
+  const focusNext = useRef<string | undefined>(undefined);
   useEffect(() => {
-    const before = wasRenaming.current;
-    wasRenaming.current = renaming?.id;
-    if (before !== undefined && renaming === undefined) {
-      document.getElementById(renameId(before))?.focus();
-    }
-  }, [renaming]);
+    const target = focusNext.current && document.getElementById(focusNext.current);
+    if (!target) return;
+    focusNext.current = undefined;
+    target.focus();
+  });
 
   const report = (ok: string, problem: string | undefined): boolean => {
     setMessage(
@@ -163,14 +169,15 @@ export function MyDiagrams() {
       items={items}
       renaming={renaming}
       message={message}
-      canUndo={deleted !== undefined}
+      problem={problem}
+      deleted={deleted}
       onOpen={(d) => {
         setDeleted(undefined);
         void docFromHash(d.link).then((result) => {
           if (result?.ok) {
             // One undo step, so opening one never loses what was on the table.
             replaceDoc(result.doc);
-            setLastName(d.name);
+            setOrigin(result.doc, d.id);
             report(`Opened “${d.name}”. Undo brings back the diagram before it.`, undefined);
           } else {
             report("", `“${d.name}” cannot be opened. ${result?.problem ?? ""}`.trim());
@@ -186,13 +193,17 @@ export function MyDiagrams() {
         setRenaming((r) => r && { ...r, name });
       }}
       onRenameCancel={() => {
+        if (renaming) focusNext.current = renameId(renaming.id);
         setRenaming(undefined);
         setMessage(undefined);
       }}
       onRenameDone={() => {
         if (!renaming) return;
         const result = updateLibrary((s) => renameDiagram(s, renaming.id, renaming.name));
-        if (report("Renamed.", result.ok ? undefined : result.problem)) setRenaming(undefined);
+        if (report("Renamed.", result.ok ? undefined : result.problem)) {
+          focusNext.current = renameId(renaming.id);
+          setRenaming(undefined);
+        }
       }}
       onDelete={(d) => {
         const result = updateLibrary((s) => deleteDiagram(s, d.id));
@@ -203,6 +214,7 @@ export function MyDiagrams() {
         if (!deleted) return;
         const result = updateLibrary((s) => restoreDiagram(s, deleted));
         if (report(`“${deleted.name}” is back.`, result.ok ? undefined : result.problem)) {
+          focusNext.current = openId(deleted.id);
           setDeleted(undefined);
         }
       }}

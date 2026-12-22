@@ -15,7 +15,7 @@ import { ExportPanel } from "./ExportPanel";
 import { LookPanel } from "./LookPanel";
 import { MeasureLayer } from "./MeasureLayer";
 import { MeasurePanel } from "./MeasurePanel";
-import { toolForTab, usePanelTab } from "./panelTabs";
+import { tabPanelId, toolForTab, usePanelTab } from "./panelTabs";
 import type { PanelTabId } from "./panelTabs";
 import { PathsLayer } from "./PathsLayer";
 import { PlayBar } from "./PlayBar";
@@ -110,7 +110,18 @@ export function Editor() {
         tab={tab}
         onTab={setTab}
         problems={problems}
-        notice={welcome.open ? <WelcomeCard onClose={welcome.close} /> : null}
+        notice={
+          welcome.open ? (
+            <WelcomeCard
+              start={welcome.open}
+              onClose={() => {
+                welcome.close();
+                // The card's button had the focus: go on from the open tab's panel.
+                document.getElementById(tabPanelId(tab))?.focus({ preventScroll: true });
+              }}
+            />
+          ) : null
+        }
         panels={{
           balls: <Toolbar />,
           shot: (

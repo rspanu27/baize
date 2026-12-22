@@ -24,12 +24,24 @@ export interface SavedDiagram {
 }
 
 export type LibraryResult =
-  { ok: true; items: SavedDiagram[] } | { ok: false; problem: string; items: SavedDiagram[] };
+  | {
+      ok: true;
+      items: SavedDiagram[];
+      /** The diagram written, for a save or a restore. */
+      saved?: SavedDiagram | undefined;
+      /** What that diagram was before, when a save replaced it. */
+      replaced?: SavedDiagram | undefined;
+    }
+  | { ok: false; problem: string; items: SavedDiagram[] };
 
 const BLOCKED =
   "This browser does not let Baize keep anything on this device. Use Share and keep the link instead.";
 const FULL =
   "There is no room left to save on this device. Delete a saved diagram, or keep the link from Share.";
+const NEWER =
+  "The diagrams here were saved by a newer version of Baize. Close every Baize tab and open it again.";
+const DAMAGED =
+  "Some saved diagrams could not be read. What was stored is put aside, not deleted, before anything new is saved.";
 
 function isSaved(v: unknown): v is SavedDiagram {
   if (typeof v !== "object" || v === null) return false;
@@ -42,24 +54,75 @@ function isSaved(v: unknown): v is SavedDiagram {
   );
 }
 
-/** The saved diagrams in stored text, newest first; undefined when it is not a library at all. */
-export function parseLibrary(text: string | null): SavedDiagram[] | undefined {
-  if (text === null) return [];
+export interface Library {
+  /** Newest first. */
+  items: SavedDiagram[];
+  /** The id for the next diagram. Ids are never used twice, so an old one never means another. */
+  nextId: number;
+  /** Part of what is stored cannot be read, or it was written by a newer version. */
+  trouble: "damaged" | "newer" | undefined;
+}
+
+export function parseLibrary(text: string | null): Library {
+  if (text === null) return { items: [], nextId: 1, trouble: undefined };
+  let data: { v?: unknown; items?: unknown; next?: unknown } | null;
   try {
-    const data = JSON.parse(text) as { v?: unknown; items?: unknown };
-    if (data.v !== 1 || !Array.isArray(data.items)) return undefined;
-    return data.items.filter(isSaved).sort((a, b) => b.savedAt - a.savedAt || b.id - a.id);
+    data = JSON.parse(text) as typeof data;
   } catch {
-    return undefined;
+    data = null;
   }
+  if (typeof data?.v === "number" && data.v > 1) return { items: [], nextId: 1, trouble: "newer" };
+  if (data?.v !== 1 || !Array.isArray(data.items)) {
+    return { items: [], nextId: 1, trouble: "damaged" };
+  }
+  const items = data.items.filter(isSaved).sort((a, b) => b.savedAt - a.savedAt || b.id - a.id);
+  const next = Number.isSafeInteger(data.next) ? (data.next as number) : 1;
+  return {
+    items,
+    nextId: Math.max(next, ...items.map((d) => d.id + 1)),
+    trouble: items.length < data.items.length ? "damaged" : undefined,
+  };
+}
+
+/** What is stored, and what to tell the person when it cannot all be read. */
+export function openLibrary(storage: LibraryStorage | undefined): {
+  items: SavedDiagram[];
+  problem: string | undefined;
+} {
+  let text: string | null = null;
+  try {
+    text = storage?.getItem(LIBRARY_KEY) ?? null;
+  } catch {
+    // Blocked: nothing can have been saved. Saving says so.
+  }
+  const { items, trouble } = parseLibrary(text);
+  return {
+    items,
+    problem: trouble === "newer" ? NEWER : trouble === "damaged" ? DAMAGED : undefined,
+  };
 }
 
 export function readLibrary(storage: LibraryStorage | undefined): SavedDiagram[] {
-  try {
-    return parseLibrary(storage?.getItem(LIBRARY_KEY) ?? null) ?? [];
-  } catch {
-    return [];
+  return openLibrary(storage).items;
+}
+
+/** Keeps a copy of contents that cannot all be read, without touching an earlier copy. */
+function putAside(storage: LibraryStorage, text: string): void {
+  for (let n = 1; ; n++) {
+    const key = n === 1 ? DAMAGED_KEY : `${DAMAGED_KEY}.${String(n)}`;
+    const there = storage.getItem(key);
+    if (there === text) return;
+    if (there === null) {
+      storage.setItem(key, text);
+      return;
+    }
   }
+}
+
+interface Edit {
+  items: SavedDiagram[];
+  saved?: SavedDiagram | undefined;
+  replaced?: SavedDiagram | undefined;
 }
 
 /**
@@ -68,7 +131,7 @@ export function readLibrary(storage: LibraryStorage | undefined): SavedDiagram[]
  */
 function change(
   storage: LibraryStorage | undefined,
-  edit: (items: SavedDiagram[]) => SavedDiagram[],
+  edit: (items: SavedDiagram[], nextId: number) => Edit,
 ): LibraryResult {
   if (!storage) return { ok: false, problem: BLOCKED, items: [] };
   let text: string | null;
@@ -78,14 +141,17 @@ function change(
     return { ok: false, problem: BLOCKED, items: [] };
   }
   const before = parseLibrary(text);
-  const items = parseLibrary(JSON.stringify({ v: 1, items: edit(before ?? []) })) ?? [];
+  if (before.trouble === "newer") return { ok: false, problem: NEWER, items: [] };
+  const { items, saved, replaced } = edit(before.items, before.nextId);
+  const next = Math.max(before.nextId, ...items.map((d) => d.id + 1));
+  const written = JSON.stringify({ v: 1, next, items });
   try {
-    if (before === undefined && text !== null) storage.setItem(DAMAGED_KEY, text);
-    storage.setItem(LIBRARY_KEY, JSON.stringify({ v: 1, items }));
-    return { ok: true, items };
+    if (before.trouble === "damaged" && text !== null) putAside(storage, text);
+    storage.setItem(LIBRARY_KEY, written);
+    return { ok: true, items: parseLibrary(written).items, saved, replaced };
   } catch {
     // Some browsers block writing altogether; with something stored already, it is full.
-    return { ok: false, problem: text === null ? BLOCKED : FULL, items: before ?? [] };
+    return { ok: false, problem: text === null ? BLOCKED : FULL, items: before.items };
   }
 }
 
@@ -100,12 +166,18 @@ export function findByName(items: readonly SavedDiagram[], name: string): SavedD
   return wanted === "" ? undefined : items.find((d) => d.name.toLowerCase() === wanted);
 }
 
-/** `base`, or `base 2`, `base 3` and so on: the first that is not taken. */
+/** `base`, or `base 2`, `base 3` and so on: the first that is not taken, within the length. */
 export function freeName(items: readonly SavedDiagram[], base: string): string {
-  if (!findByName(items, base)) return base;
+  const kept = cleanName(base);
+  if (!findByName(items, kept)) return kept;
   for (let n = 2; ; n++) {
-    const name = `${base} ${String(n)}`;
-    if (!findByName(items, name)) return name;
+    const suffix = ` ${String(n)}`;
+    // Room is made for the number: cut off afterwards, every name would be the same one.
+    const start = [...kept]
+      .slice(0, NAME_MAX_LENGTH - suffix.length)
+      .join("")
+      .trimEnd();
+    if (!findByName(items, start + suffix)) return start + suffix;
   }
 }
 
@@ -116,27 +188,30 @@ export function saveDiagram(
   link: string,
   now: number,
 ): LibraryResult {
-  return change(storage, (items) => {
+  return change(storage, (items, nextId) => {
     const kept = cleanName(name) || freeName(items, "Diagram");
-    const same = findByName(items, kept);
-    const id = same?.id ?? Math.max(0, ...items.map((d) => d.id)) + 1;
-    return [...items.filter((d) => d !== same), { id, name: kept, link, savedAt: now }];
+    const replaced = findByName(items, kept);
+    const saved = { id: replaced?.id ?? nextId, name: kept, link, savedAt: now };
+    return { items: [...items.filter((d) => d !== replaced), saved], saved, replaced };
   });
 }
 
 export function deleteDiagram(storage: LibraryStorage | undefined, id: number): LibraryResult {
-  return change(storage, (items) => items.filter((d) => d.id !== id));
+  return change(storage, (items) => ({ items: items.filter((d) => d.id !== id) }));
 }
 
-/** Puts a deleted diagram back as it was, under a free name if its own was taken meanwhile. */
+/**
+ * Puts a diagram back as it was before it was deleted or replaced, under a free name if another
+ * diagram has taken its own meanwhile.
+ */
 export function restoreDiagram(
   storage: LibraryStorage | undefined,
   diagram: SavedDiagram,
 ): LibraryResult {
   return change(storage, (items) => {
-    const taken = items.some((d) => d.id === diagram.id);
-    const id = taken ? Math.max(0, ...items.map((d) => d.id)) + 1 : diagram.id;
-    return [...items, { ...diagram, id, name: freeName(items, diagram.name) }];
+    const others = items.filter((d) => d.id !== diagram.id);
+    const saved = { ...diagram, name: freeName(others, diagram.name) };
+    return { items: [...others, saved], saved };
   });
 }
 
@@ -153,5 +228,7 @@ export function renameDiagram(
   if (other && other.id !== id) {
     return { ok: false, problem: `Another diagram is already called “${other.name}”.`, items };
   }
-  return change(storage, (now) => now.map((d) => (d.id === id ? { ...d, name: kept } : d)));
+  return change(storage, (now) => ({
+    items: now.map((d) => (d.id === id ? { ...d, name: kept } : d)),
+  }));
 }

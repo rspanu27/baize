@@ -21,6 +21,7 @@ import {
 import type { LoadLayoutOptions, ShotFinal } from "../doc/ops";
 import { newDoc } from "../doc/resolve";
 import type { DiagramDoc, DiagramStyle, DocBallSet, DocShot, DocTable } from "../doc/types";
+import { originOf, setOrigin } from "../library/origin";
 import { commit, createHistory, endGesture, live, redo, undo } from "./history";
 import type { History } from "./history";
 
@@ -45,8 +46,12 @@ export interface EditorState {
 
   /** Replaces the document and clears the history (opening a link, starting a new diagram). */
   openDoc: (doc: DiagramDoc) => void;
-  /** Replaces the document as one undoable step (unlike `openDoc`, the history is kept). */
-  replaceDoc: (doc: DiagramDoc) => void;
+  /**
+   * Replaces the document as one undoable step (unlike `openDoc`, the history is kept).
+   * `sameDiagram` when it is the diagram on the table in another form (rounded for a link), so
+   * that it still belongs to the saved diagram it came from.
+   */
+  replaceDoc: (doc: DiagramDoc, sameDiagram?: boolean) => void;
   undo: () => void;
   redo: () => void;
   /** Ends a drag, so the next live change starts a new undo step. */
@@ -82,12 +87,22 @@ export interface EditorState {
 }
 
 export const useEditor = create<EditorState>((set) => {
-  /** Applies a document operation as one step or as part of a gesture. */
-  const change = (op: (doc: DiagramDoc) => DiagramDoc, mode: ChangeMode = "commit"): void => {
+  /**
+   * Applies a document operation as one step or as part of a gesture. The changed document still
+   * belongs to the saved diagram it came from, unless it is `another` diagram altogether.
+   */
+  const change = (
+    op: (doc: DiagramDoc) => DiagramDoc,
+    mode: ChangeMode = "commit",
+    another = false,
+  ): void => {
     set((state) => {
       const next = op(state.history.present);
       const history = mode === "live" ? live(state.history, next) : commit(state.history, next);
       if (history === state.history) return state;
+      if (!another && next !== state.history.present) {
+        setOrigin(next, originOf(state.history.present));
+      }
       // A selected ball that no longer exists is deselected.
       const selected =
         state.selectedBallId !== undefined &&
@@ -110,8 +125,8 @@ export const useEditor = create<EditorState>((set) => {
     openDoc: (doc) => {
       set({ history: createHistory(doc), selectedBallId: undefined });
     },
-    replaceDoc: (doc) => {
-      change(() => doc);
+    replaceDoc: (doc, sameDiagram = false) => {
+      change(() => doc, "commit", !sameDiagram);
     },
     undo: () => {
       set((state) => {
@@ -139,10 +154,10 @@ export const useEditor = create<EditorState>((set) => {
       change((doc) => removeBall(doc, id));
     },
     clearBalls: () => {
-      change(clearBalls);
+      change(clearBalls, "commit", true);
     },
     loadLayout: (layout, options) => {
-      change((doc) => loadLayout(doc, layout, options));
+      change((doc) => loadLayout(doc, layout, options), "commit", true);
     },
     setShot: (patch, mode) => {
       change((doc) => setShot(doc, patch), mode);

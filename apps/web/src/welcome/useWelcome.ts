@@ -41,18 +41,27 @@ function browserStorage(): WelcomeStorage | undefined {
   }
 }
 
-export function useWelcome(): { open: boolean; close: () => void; show: () => void } {
-  const [open, setOpen] = useState(
-    () => typeof window !== "undefined" && shouldWelcome(browserStorage(), window.location.hash),
+/** What the card opens on: a greeting for a first visit, or the tips when they are asked for. */
+export type WelcomeStart = "greeting" | "tips";
+
+export function useWelcome(): {
+  open: WelcomeStart | undefined;
+  close: () => void;
+  show: () => void;
+} {
+  const [open, setOpen] = useState<WelcomeStart | undefined>(() =>
+    typeof window !== "undefined" && shouldWelcome(browserStorage(), window.location.hash)
+      ? "greeting"
+      : undefined,
   );
   return {
     open,
     close: () => {
       rememberWelcome(browserStorage());
-      setOpen(false);
+      setOpen(undefined);
     },
     show: () => {
-      setOpen(true);
+      setOpen("tips");
     },
   };
 }
