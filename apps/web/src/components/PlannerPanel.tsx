@@ -175,14 +175,23 @@ function GameFields({
   );
 }
 
-/** One step in words: "9 ball, top-left corner, 72%", with points for snooker. */
+/**
+ * One step in words: "9 ball, top-left corner, 72%", with points for snooker. A pot that is not
+ * direct says how: "9 ball, banked, ...", "9 ball, off a cushion first, ..." or "2 ball onto
+ * 9 ball, ...".
+ */
 export function stepWords(
   step: PlannedShot,
   kindOf: ReadonlyMap<string, string>,
   state: GameState,
   orientation: Orientation,
 ): string {
-  const ball = ballName(kindOf.get(step.targetId) ?? step.targetId);
+  const name = (id: string): string => ballName(kindOf.get(id) ?? id);
+  const { via } = step;
+  const ball =
+    via?.kind === "combination"
+      ? `${name(via.firstBallId)} onto ${name(step.targetId)}`
+      : `${name(step.targetId)}${via?.kind === "bank" ? ", banked" : via?.kind === "kick" ? ", off a cushion first" : ""}`;
   const pocket = step.pocketId ? `, ${pocketWords(step.pocketId, orientation)}` : "";
   const points =
     state.game === "snooker"

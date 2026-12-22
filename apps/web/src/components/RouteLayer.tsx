@@ -22,7 +22,7 @@ import { useViewTransform } from "../view/viewContext";
 
 /**
  * The planner's route drawn on the table: for each step its number at the target ball, a line
- * from that ball to its pocket, the cue ball's path and a numbered outline where the cue ball
+ * from that ball to its pocket (its real path when it is banked), the cue ball's path and a numbered outline where the cue ball
  * stops. The selected step stands out, with the paths of the other balls it moves drawn faintly.
  * Nothing here takes pointer events, so balls can still be dragged through it.
  */
@@ -40,6 +40,8 @@ export interface RouteStepArt {
   /** Where the target ball starts, and where it drops (absent if it does not drop as planned). */
   target: Point | undefined;
   pocket: Point | undefined;
+  /** For a banked ball, whose way to the pocket is not a straight line: its path. */
+  targetPieces: PathPiece[] | undefined;
   cuePieces: PathPiece[];
   cueStop: Point;
   /** The paths of the other balls the step moves (drawn only while the step is selected). */
@@ -62,6 +64,10 @@ export function routeArt(
       targetName: ballName(kindOf.get(step.targetId) ?? step.targetId),
       target: start ? { x: start.position.x, y: start.position.y } : undefined,
       pocket: drop && drop.type === "pocket" ? { x: drop.point.x, y: drop.point.y } : undefined,
+      targetPieces:
+        step.via?.kind === "bank"
+          ? model.paths.find((p) => p.ballId === step.targetId)?.pieces
+          : undefined,
       cuePieces: model.paths.find((p) => p.ballId === cueBallId)?.pieces ?? [],
       cueStop: { x: step.cueStop.x, y: step.cueStop.y },
       otherPaths: model.paths
@@ -151,7 +157,17 @@ export function RouteLayerView({ art, selected, cueRadiusM, ballRadiusM }: Route
                   />
                 ))
               : null}
-            {target && pocket ? (
+            {pocket && s.targetPieces ? (
+              <path
+                data-route-pocket-line=""
+                d={pathData(s.targetPieces, view)}
+                fill="none"
+                stroke={colours.mark}
+                strokeWidth={widthOf(s.index)}
+                strokeDasharray={dashArray(POCKET_LINE_DASH_M)}
+                strokeLinecap="round"
+              />
+            ) : target && pocket ? (
               <line
                 data-route-pocket-line=""
                 x1={target.x}

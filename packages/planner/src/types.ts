@@ -63,11 +63,23 @@ export interface PlanInput {
   readonly run: ShotRunner;
 }
 
+/**
+ * How a pot that is not direct is played: the cue ball off one cushion first (`kick`), the
+ * potted ball off one cushion (`bank`), or the cue ball onto `firstBallId`, which pots the
+ * other ball (`combination`; a plant in snooker).
+ */
+export type PotVia =
+  | { readonly kind: "kick" }
+  | { readonly kind: "bank" }
+  | { readonly kind: "combination"; readonly firstBallId: string };
+
 /** One shot of a route. */
 export interface PlannedShot {
   readonly kind: "pot" | "safety";
-  /** The ball aimed at. */
+  /** The ball to pot (safeties: the ball aimed at). */
   readonly targetId: string;
+  /** Pots only: how the ball is potted when it is not a direct pot. Absent for a direct pot. */
+  readonly via?: PotVia;
   /** The pocket aimed at (pots only). */
   readonly pocketId?: PocketId;
   readonly shot: ShotParams;

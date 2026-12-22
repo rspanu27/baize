@@ -1,3 +1,5 @@
+import { DEFAULT_INDIRECT_OPTIONS, indirectCandidateSteps } from "./indirect";
+import type { IndirectOptions } from "./indirect";
 import { leaveValue, positionAfter } from "./position";
 import { DEFAULT_SAFETY_OPTIONS, safetyShotSteps } from "./safety";
 import type { SafetyOptions } from "./safety";
@@ -25,6 +27,8 @@ export interface SearchOptions {
   /** Simulator calls allowed in all. */
   readonly budget: number;
   readonly shot: ShotOptions;
+  /** Kicks, banks and combinations, looked for where the direct pots are poor. */
+  readonly indirect: IndirectOptions;
   /** Safeties are looked for when the best route's first pot is less likely than this. */
   readonly safetyBelow: number;
   readonly safety: SafetyOptions;
@@ -36,6 +40,7 @@ export const DEFAULT_SEARCH_OPTIONS: SearchOptions = {
   branching: 4,
   budget: 20_000,
   shot: DEFAULT_SHOT_OPTIONS,
+  indirect: DEFAULT_INDIRECT_OPTIONS,
   safetyBelow: 0.4,
   safety: DEFAULT_SAFETY_OPTIONS,
 };
@@ -69,6 +74,7 @@ function plannedShot(ctx: PlanContext, pos: Position, c: PotCandidate): PlannedS
   return {
     kind: "pot",
     targetId: c.targetId,
+    ...(c.via ? { via: c.via } : {}),
     pocketId: c.pocketId,
     shot: c.shot,
     chance: c.chance,
@@ -88,19 +94,33 @@ function* expand(
   node: Node,
   options: SearchOptions,
 ): Generator<undefined, Node[], undefined> {
-  const candidates = yield* potCandidateSteps(ctx, node.pos, options.shot);
-  const scored = candidates.map((c, i) => {
-    const leave = leaveValue(ctx, node.pos, c);
-    return { c, leave, s: c.chance * (c.value + leave), i };
-  });
-  scored.sort((a, b) => b.s - a.s || a.i - b.i);
+  const direct = yield* potCandidateSteps(ctx, node.pos, options.shot);
+  const indirect = yield* indirectCandidateSteps(ctx, node.pos, direct, options.indirect);
+  const best = (candidates: readonly PotCandidate[], keep: number) =>
+    candidates
+      .map((c, i) => {
+        const leave = leaveValue(ctx, node.pos, c);
+        return { c, leave, s: c.chance * (c.value + leave), i };
+      })
+      .sort((a, b) => b.s - a.s || a.i - b.i)
+      .slice(0, keep);
   // The best variants overall, whatever pot they play: one per pot would hide position play.
-  const kept: typeof scored = [];
-  for (const k of scored.slice(0, options.branching)) {
+  const bestDirect = best(direct, options.branching);
+  // Kicks, banks and combinations come on top of them, not in their place: the ways of playing
+  // one combination on the 9 would otherwise push out the run it has to beat.
+  const bestIndirect = best(
+    indirect,
+    Math.max(options.indirect.keep, options.branching - bestDirect.length),
+  );
+  const kept: typeof bestDirect = [];
+  for (const k of bestDirect) {
     yield;
     const c = remeasureChance(ctx, node.pos, k.c);
     kept.push({ ...k, c, s: c.chance * (c.value + k.leave) });
   }
+  // These have their own window measured already. After the direct pots, so that at the same
+  // expected value the direct one comes first.
+  for (const k of bestIndirect) kept.push({ ...k, i: direct.length + k.i });
   kept.sort((a, b) => b.s - a.s || a.i - b.i);
   return kept.map(({ c, leave }) => {
     const planned = c.outcomes[0];

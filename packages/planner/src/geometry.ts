@@ -1,5 +1,5 @@
 import { buildTableGeometry } from "@baize/physics";
-import type { PocketId, Vec2 } from "@baize/physics";
+import type { CushionSegment, PocketId, Vec2 } from "@baize/physics";
 import type { TableSpec } from "@baize/tables";
 import { normalCdf } from "./math";
 
@@ -39,6 +39,37 @@ export function pocketTargets(table: TableSpec): PocketTarget[] {
     axis: AXES[p.id],
     mouthM: p.id.startsWith("corner") ? table.pockets.corner.mouthM : table.pockets.middle.mouthM,
   }));
+}
+
+/** The straight rails of a table (the cushions between the pockets, without the jaws). */
+export function railsOf(table: TableSpec): CushionSegment[] {
+  return buildTableGeometry(table).segments.filter((s) => s.id.startsWith("rail-"));
+}
+
+/**
+ * Where a ball going `from -> rail -> to` touches the rail if it comes off at the angle it goes
+ * in: the ball's centre there, `contactM` in from the nose line. Undefined when either end is not
+ * in front of the rail, or the ball would meet the rail within `contactM` of a pocket's jaw.
+ */
+export function bouncePoint(
+  from: Vec2,
+  to: Vec2,
+  rail: CushionSegment,
+  contactM: number,
+): Vec2 | undefined {
+  const a = sub(from, rail.a);
+  const b = sub(to, rail.a);
+  const heightA = dot(a, rail.normal) - contactM;
+  const heightB = dot(b, rail.normal) - contactM;
+  if (heightA <= 0 || heightB <= 0) return undefined;
+  const length = len(sub(rail.b, rail.a));
+  const along = unit(sub(rail.b, rail.a));
+  const s = dot(a, along) + ((dot(b, along) - dot(a, along)) * heightA) / (heightA + heightB);
+  if (s < contactM || s > length - contactM) return undefined;
+  return {
+    x: rail.a.x + along.x * s + rail.normal.x * contactM,
+    y: rail.a.y + along.y * s + rail.normal.y * contactM,
+  };
 }
 
 function sub(a: Vec2, b: Vec2): Vec2 {
@@ -123,7 +154,7 @@ export function laneHalfWidthM(pocket: PocketTarget, travel: Vec2, ballRadiusM: 
 }
 
 /** The largest aim window the estimate reports, radians (about 29 degrees). */
-const MAX_WINDOW_RAD = 0.5;
+export const MAX_WINDOW_RAD = 0.5;
 
 /** What the geometric estimate needs to know about one pot. */
 export interface PotGeometry {

@@ -32,6 +32,13 @@ export type {
   ShotOptions,
   ShotOutcome,
 } from "./shots";
+export {
+  DEFAULT_INDIRECT_OPTIONS,
+  indirectCandidateSteps,
+  indirectCandidates,
+  indirectPairs,
+} from "./indirect";
+export type { IndirectOptions, IndirectPair } from "./indirect";
 export { GEOMETRIC_WINDOW_SCALE, leaveValue, positionAfter, positionValue } from "./position";
 export {
   DEFAULT_SAFETY_OPTIONS,

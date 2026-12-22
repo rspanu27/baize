@@ -1,0 +1,473 @@
+import { getTablePreset } from "@baize/tables";
+import type { BallKind, TableSpec } from "@baize/tables";
+import { describe, expect, test } from "vitest";
+import { bouncePoint, railsOf } from "../src/geometry";
+import {
+  DEFAULT_INDIRECT_OPTIONS,
+  candidatesFor,
+  indirectCandidates,
+  indirectPairs,
+} from "../src/indirect";
+import { getPlayerLevel } from "../src/levels";
+import { normalCdf } from "../src/math";
+import { rateShot } from "../src/rate";
+import { afterShot, judgeShot } from "../src/rules";
+import { DEFAULT_SEARCH_OPTIONS, planRoute } from "../src/search";
+import { makeContext, potCandidates, potPairs } from "../src/shots";
+import type { Position } from "../src/shots";
+import type { GameState, PlanBall, PlanInput, PotVia } from "../src/types";
+import { BENCHMARKS } from "./fixtures";
+import { MEDIUM, TABLES, ball, must, runnerFor } from "./helpers";
+
+const STRONG = must(getPlayerLevel("strong"), "strong");
+const NAMED = TABLES.map((t) => [t.id === "custom" ? t.name : t.id, t] as const);
+const custom = must(TABLES[2], "custom pool table");
+const snooker = must(getTablePreset("snooker-12@1"), "snooker 12 ft");
+
+/** Balls as id, kind and shares of the playing area. */
+type Layout = readonly (readonly [string, BallKind, number, number])[];
+
+function inputOf(table: TableSpec, layout: Layout, state: GameState, level = STRONG): PlanInput {
+  const { widthM, lengthM } = table.playingArea;
+  return {
+    table,
+    balls: layout.map(([id, kind, fx, fy]) => ball(table, id, kind, widthM * fx, lengthM * fy)),
+    cueBallId: "cue",
+    state,
+    level,
+    cloth: MEDIUM,
+    run: runnerFor(table),
+  };
+}
+
+function positionOf(input: PlanInput): Position {
+  return { balls: input.balls, cueBallId: input.cueBallId, state: input.state };
+}
+
+const REDS: GameState = { game: "eight-ball", group: "reds" };
+
+/** Eight-ball layouts, reds to pot, where straight lines leave one kind of shot only. */
+const ONLY: readonly { readonly kind: PotVia["kind"]; readonly layout: Layout }[] = [
+  {
+    kind: "kick",
+    layout: [
+      ["cue", "cue", 0.51, 0.7],
+      ["r1", "red", 0.85, 0.8],
+      ["y1", "yellow", 0.94, 0.92],
+      ["y2", "yellow", 0.3, 0.58],
+      ["y3", "yellow", 0.19, 0.87],
+      ["black", "black", 0.62, 0.74],
+    ],
+  },
+  {
+    kind: "bank",
+    layout: [
+      ["cue", "cue", 0.28, 0.37],
+      ["r1", "red", 0.93, 0.37],
+      ["y1", "yellow", 0.39, 0.27],
+      ["y2", "yellow", 0.21, 0.06],
+      ["y3", "yellow", 0.45, 0.79],
+      ["black", "black", 0.93, 0.42],
+    ],
+  },
+  {
+    kind: "combination",
+    layout: [
+      ["cue", "cue", 0.64, 0.65],
+      ["r1", "red", 0.22, 0.89],
+      ["r2", "red", 0.17, 0.92],
+      ["y1", "yellow", 0.75, 0.63],
+      ["y2", "yellow", 0.72, 0.59],
+      ["y3", "yellow", 0.08, 0.75],
+      ["y4", "yellow", 0.15, 0.14],
+      ["y5", "yellow", 0.27, 0.68],
+      ["y6", "yellow", 0.31, 0.93],
+      ["black", "black", 0.27, 0.76],
+    ],
+  },
+];
+
+/** Replays a route through the simulator: every step must pot its ball with no foul. */
+function replay(
+  input: PlanInput,
+  steps: NonNullable<ReturnType<typeof planRoute>["best"]>["steps"],
+) {
+  let balls: readonly PlanBall[] = input.balls;
+  let state = input.state;
+  for (const step of steps) {
+    const sim = input.run(balls, { ballId: "cue", ...step.shot });
+    const j = judgeShot(sim, balls, "cue", state, {
+      targetId: step.targetId,
+      ...(step.pocketId ? { pocketId: step.pocketId } : {}),
+    });
+    expect(j.foul).toBe(false);
+    expect(j.intendedPotted).toBe(true);
+    if (step.via?.kind === "combination") expect(j.firstHitId).toBe(step.via.firstBallId);
+    else expect(j.firstHitId).toBe(step.targetId);
+    const next = afterShot(sim, balls, "cue", state, input.table, j);
+    balls = next.balls;
+    state = next.state;
+  }
+}
+
+describe.each(ONLY.map((o) => [o.kind, o] as const))("only a %s is on", (kind, only) => {
+  test.each(NAMED)("on %s it is found, and every step pots when replayed", (_name, table) => {
+    const input = inputOf(table, only.layout, REDS);
+    const ctx = makeContext(input);
+    expect(potPairs(ctx, positionOf(input))).toEqual([]);
+    const kinds = indirectPairs(ctx, positionOf(input))
+      .filter((p) => p.geometricChance >= DEFAULT_INDIRECT_OPTIONS.minChance)
+      .map((p) => p.via.kind);
+    expect(new Set(kinds)).toEqual(new Set([kind]));
+
+    const route = must(planRoute(input).best, "a route");
+    const first = must(route.steps[0], "step 1");
+    expect(first.via?.kind).toBe(kind);
+    expect(first.chance).toBeGreaterThan(0.05);
+    expect(route.steps.length).toBeGreaterThanOrEqual(2);
+    replay(input, route.steps);
+
+    // The cushion is really used: by the cue ball before the contact, or by the ball after it.
+    const events = first.result.events;
+    const hit = events.findIndex((e) => e.type === "ball-ball");
+    const cushions = (from: number, to: number, id: string) =>
+      events.slice(from, to).filter((e) => e.type === "ball-cushion" && e.ballId === id).length;
+    const drop = events.findIndex((e) => e.type === "pocket" && e.ballId === first.targetId);
+    expect(cushions(0, hit, "cue")).toBe(kind === "kick" ? 1 : 0);
+    if (kind === "bank") expect(cushions(hit, drop, first.targetId)).toBeGreaterThanOrEqual(1);
+  });
+
+  test("the same input gives the same route", () => {
+    const run = () => {
+      const r = planRoute(inputOf(custom, only.layout, REDS));
+      return {
+        calls: r.runnerCalls,
+        value: r.best?.expectedValue,
+        steps: r.best?.steps.map(({ targetId, via, pocketId, shot, chance }) => ({
+          targetId,
+          via,
+          pocketId,
+          shot,
+          chance,
+        })),
+      };
+    };
+    expect(run()).toEqual(run());
+  });
+
+  test("a hand-set one is rated like the planner's", () => {
+    const input = inputOf(custom, only.layout, REDS);
+    const c = must(indirectCandidates(makeContext(input), positionOf(input), [])[0], "a shot");
+    expect(c.via?.kind).toBe(kind);
+    const r = rateShot(input, c.shot);
+    expect(r.judgement.foul).toBe(false);
+    expect(r.potted).toEqual({ targetId: c.targetId, pocketId: c.pocketId });
+    expect(r.chance).toBeGreaterThan(0.05);
+    expect(Math.abs(r.chance - c.chance)).toBeLessThan(0.03);
+  });
+});
+
+describe("combinations", () => {
+  /** A ball close to the pocket, and another in line behind it. */
+  const lined = (first: BallKind, last: BallKind, more: Layout = []): Layout => [
+    ["cue", "cue", 0.42, 0.62],
+    ["first", first, 0.18, 0.84],
+    ["last", last, 0.08, 0.94],
+    ...more,
+  ];
+  const combinations = (input: PlanInput) =>
+    indirectPairs(makeContext(input), positionOf(input)).filter(
+      (p) => p.via.kind === "combination",
+    );
+
+  const direct = (input: PlanInput) =>
+    must(
+      planRoute(input, {
+        ...DEFAULT_SEARCH_OPTIONS,
+        indirect: { ...DEFAULT_INDIRECT_OPTIONS, maxPairs: 0 },
+      }).best,
+      "a direct route",
+    );
+
+  test("the 9 off the ball on is played when it beats running the rack", () => {
+    const input = inputOf(
+      custom,
+      [
+        ["cue", "cue", 0.46, 0.44],
+        ["3", "3", 0.38, 0.62],
+        ["9", "9", 0.1, 0.92],
+        ["5", "5", 0.19, 0.63],
+      ],
+      { game: "nine-ball" },
+    );
+    // Not for want of a direct pot: the 3 has a fair one, and the rack can be run from it.
+    const pots = potCandidates(makeContext(input), positionOf(input));
+    expect(Math.max(...pots.map((c) => c.chance))).toBeGreaterThan(DEFAULT_INDIRECT_OPTIONS.below);
+    const run = direct(input);
+    expect(run.steps.map((s) => s.targetId)).toEqual(["3", "5", "9"]);
+
+    const route = must(planRoute(input).best, "a route");
+    expect(route.steps).toHaveLength(1);
+    const step = must(route.steps[0], "step 1");
+    expect(step.targetId).toBe("9");
+    expect(step.via).toEqual({ kind: "combination", firstBallId: "3" });
+    expect(step.value).toBe(3);
+    expect(route.expectedValue).toBeGreaterThan(run.expectedValue);
+    replay(input, route.steps);
+  });
+
+  test("the ways of playing a combination do not push out a better run", () => {
+    const input = inputOf(
+      custom,
+      [
+        ["cue", "cue", 0.32, 0.58],
+        ["3", "3", 0.25, 0.77],
+        ["9", "9", 0.17, 0.93],
+        ["5", "5", 0.8, 0.3],
+        ["6", "6", 0.5, 0.12],
+        ["7", "7", 0.88, 0.7],
+      ],
+      { game: "nine-ball" },
+    );
+    const route = must(planRoute(input).best, "a route");
+    expect(route.steps[0]?.via).toBeUndefined();
+    expect(route.expectedValue).toBeGreaterThanOrEqual(direct(input).expectedValue);
+  });
+
+  test("a long, thin combination on the 9 does not replace a good pot", () => {
+    const input = inputOf(
+      custom,
+      [
+        ["cue", "cue", 0.35, 0.68],
+        ["3", "3", 0.2, 0.84],
+        ["9", "9", 0.55, 0.45],
+      ],
+      { game: "nine-ball" },
+    );
+    const route = must(planRoute(input).best, "a route");
+    expect(route.steps[0]?.targetId).toBe("3");
+    expect(route.steps[0]?.via).toBeUndefined();
+  });
+
+  test("a plant of two touching reds is found in snooker", () => {
+    const W = snooker.playingArea.widthM;
+    const L = snooker.playingArea.lengthM;
+    const pocket = must(
+      makeContext(inputOf(snooker, [], { game: "snooker", phase: "red" })).pockets.find(
+        (p) => p.id === "corner-tl",
+      ),
+      "pocket",
+    ).aim;
+    const last = ball(snooker, "last", "red", W * 0.3, L * 0.8);
+    const d = Math.hypot(pocket.x - last.x, pocket.y - last.y);
+    const gap = 2 * last.radiusM + 1e-6;
+    const first = {
+      ...last,
+      id: "first",
+      x: last.x - ((pocket.x - last.x) / d) * gap,
+      y: last.y - ((pocket.y - last.y) / d) * gap,
+    };
+    const input: PlanInput = {
+      ...inputOf(snooker, [], { game: "snooker", phase: "red" }),
+      balls: [ball(snooker, "cue", "cue", W * 0.62, L * 0.6), first, last],
+    };
+    const ctx = makeContext(input);
+    const plant = must(
+      indirectPairs(ctx, positionOf(input)).find(
+        (p) =>
+          p.target.id === "last" && p.pocket.id === "corner-tl" && p.via.kind === "combination",
+      ),
+      "the plant",
+    );
+    const best = must(candidatesFor(ctx, positionOf(input), plant)[0], "a way to play it");
+    // Touching and in line with the pocket, it hardly matters how the first red is hit.
+    expect(best.chance).toBeGreaterThan(0.6);
+    expect(best.via).toEqual({ kind: "combination", firstBallId: "first" });
+  });
+
+  test("any ball may be potted off any ball in straight pool", () => {
+    const input = inputOf(custom, lined("3", "8"), { game: "straight" });
+    expect(combinations(input).some((p) => p.target.id === "last")).toBe(true);
+  });
+
+  const illegal: readonly [string, TableSpec, Layout, GameState][] = [
+    ["a red onto a colour", snooker, lined("red", "pink"), { game: "snooker", phase: "red" }],
+    ["a colour onto a red", snooker, lined("pink", "red"), { game: "snooker", phase: "colour" }],
+    [
+      "a colour onto a colour",
+      snooker,
+      lined("blue", "pink"),
+      { game: "snooker", phase: "colour" },
+    ],
+    ["yellow onto green", snooker, lined("yellow", "green"), { game: "snooker", phase: "colours" }],
+    ["the group onto the black", custom, lined("red", "black"), REDS],
+    ["the group onto the 8", custom, lined("1", "8"), { game: "eight-ball", group: "solids" }],
+    ["the opponent's ball first", custom, lined("yellow", "red", [["r", "red", 0.9, 0.2]]), REDS],
+    ["the opponent's ball potted", custom, lined("red", "yellow", [["r", "red", 0.9, 0.2]]), REDS],
+    [
+      "a higher ball first in nine-ball",
+      custom,
+      lined("5", "9", [["r", "3", 0.9, 0.2]]),
+      { game: "nine-ball" },
+    ],
+  ];
+  test.each(illegal)("%s is never suggested", (_name, table, layout, state) => {
+    const input = inputOf(table, layout, state);
+    expect(combinations(input)).toEqual([]);
+    const route = planRoute(input).best;
+    expect(route?.steps[0]?.via?.kind).not.toBe("combination");
+    // Later steps may have a legal one (the 5 onto the 9 once the 3 is gone); none is a foul.
+    if (route) replay(input, route.steps);
+  });
+});
+
+describe("when they are looked for", () => {
+  test("a position with a likely direct pot costs no more simulations", () => {
+    const b = must(BENCHMARKS[0], "benchmark");
+    const input: PlanInput = {
+      table: b.table,
+      balls: b.balls,
+      cueBallId: "cue",
+      state: b.state,
+      level: STRONG,
+      cloth: MEDIUM,
+      run: runnerFor(b.table),
+    };
+    const ctx = makeContext(input);
+    const direct = potCandidates(ctx, positionOf(input));
+    const calls = ctx.calls;
+    expect(indirectCandidates(ctx, positionOf(input), direct)).toEqual([]);
+    expect(ctx.calls).toBe(calls);
+  });
+
+  test("candidates come best first, at most `maxPairs` shots of them", () => {
+    const input = inputOf(custom, must(ONLY[0], "kick").layout, REDS);
+    const ctx = makeContext(input);
+    const found = indirectCandidates(ctx, positionOf(input), [], {
+      ...DEFAULT_INDIRECT_OPTIONS,
+      maxPairs: 1,
+    });
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.length).toBeLessThanOrEqual(DEFAULT_INDIRECT_OPTIONS.ways.length);
+    for (let i = 1; i < found.length; i++) {
+      expect(must(found[i - 1], "one").chance).toBeGreaterThanOrEqual(
+        must(found[i], "next").chance,
+      );
+    }
+  });
+});
+
+describe("bounce point", () => {
+  test.each(NAMED)("on %s a ball leaves a rail at the angle it came in", (_name, table) => {
+    const { widthM: W, lengthM: L } = table.playingArea;
+    const rails = railsOf(table);
+    expect(rails.map((r) => r.id).every((id) => id.startsWith("rail-"))).toBe(true);
+    expect(rails).toHaveLength(6);
+    const bottom = must(
+      rails.find((r) => r.id === "rail-bottom"),
+      "rail",
+    );
+    const r = 0.02;
+    const at = must(
+      bouncePoint({ x: W * 0.3, y: L * 0.2 }, { x: W * 0.8, y: L * 0.4 }, bottom, r),
+      "bounce",
+    );
+    expect(at.y).toBeCloseTo(r, 12);
+    expect((at.x - W * 0.3) / (L * 0.2 - r)).toBeCloseTo((W * 0.8 - at.x) / (L * 0.4 - r), 9);
+    // Towards a point behind the rail, or into the pocket opening: no bounce.
+    expect(bouncePoint({ x: W / 2, y: L / 2 }, { x: W / 2, y: 0 }, bottom, r)).toBeUndefined();
+    expect(
+      bouncePoint({ x: W * 0.01, y: L / 2 }, { x: W * 0.02, y: L / 2 }, bottom, r),
+    ).toBeUndefined();
+  });
+});
+
+/** Inverse of the normal distribution function, by bisection (test-only). */
+function normalQuantile(p: number): number {
+  let lo = -8;
+  let hi = 8;
+  for (let i = 0; i < 80; i++) {
+    const mid = (lo + hi) / 2;
+    if (normalCdf(mid) < p) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/** Deterministic pseudo-random numbers for test layouts (a 32-bit LCG). */
+function lcg(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+describe("chances are honest", () => {
+  const cases = [
+    { table: 0, level: "club" },
+    { table: 1, level: "pro" },
+    { table: 2, level: "strong" },
+  ] as const;
+  test.each(cases)("they agree with replays (table $table, $level)", (cs) => {
+    const table = must(TABLES[cs.table], "table");
+    const level = must(getPlayerLevel(cs.level), "level");
+    const rand = lcg(20261222);
+    const N = 48;
+    const aimZ = Array.from({ length: N }, (_, i) => normalQuantile((i + 0.5) / N));
+    // Speed errors paired with aim errors in a fixed scrambled order.
+    const speedZ = aimZ.map((_, i) => must(aimZ[(i * 29 + 7) % N], "z"));
+    const seen = { kick: 0, bank: 0, combination: 0 };
+    const bins = new Map<number, { p: number; o: number; n: number }>();
+    for (let k = 0; k < 60; k++) {
+      // The third ball near the second, so that combinations come up.
+      const [ax, ay] = [0.15 + 0.7 * rand(), 0.15 + 0.7 * rand()];
+      const input = inputOf(
+        table,
+        [
+          ["cue", "cue", 0.15 + 0.7 * rand(), 0.1 + 0.4 * rand()],
+          ["a", "3", ax, ay],
+          ["b", "4", ax + 0.1 * (rand() < 0.5 ? -1 : 1), ay + 0.06],
+        ],
+        { game: "straight" },
+        level,
+      );
+      const ctx = makeContext(input);
+      const pos = positionOf(input);
+      for (const kind of ["kick", "bank", "combination"] as const) {
+        if (seen[kind] >= 7) continue;
+        const pair = indirectPairs(ctx, pos).find(
+          (p) => p.via.kind === kind && p.geometricChance >= DEFAULT_INDIRECT_OPTIONS.minChance,
+        );
+        const c = pair && candidatesFor(ctx, pos, pair)[0];
+        if (!c) continue;
+        seen[kind]++;
+        let hits = 0;
+        for (let i = 0; i < N; i++) {
+          const result = input.run(input.balls, {
+            ballId: "cue",
+            aimAngleRad: c.shot.aimAngleRad + must(aimZ[i], "z") * level.aimErrorRad,
+            speedMps: c.shot.speedMps * (1 + must(speedZ[i], "z") * level.speedError),
+            tipOffset: c.shot.tipOffset,
+          });
+          const j = judgeShot(result, input.balls, "cue", input.state, {
+            targetId: c.targetId,
+            pocketId: c.pocketId,
+          });
+          if (j.intendedPotted && !j.foul) hits++;
+        }
+        const b = Math.min(4, Math.floor(c.chance * 5));
+        const e = bins.get(b) ?? { p: 0, o: 0, n: 0 };
+        bins.set(b, { p: e.p + c.chance, o: e.o + hits / N, n: e.n + 1 });
+      }
+    }
+    // Every kind is in the sample.
+    for (const n of Object.values(seen)) expect(n).toBeGreaterThanOrEqual(3);
+    // Average gap in bins of predicted chance (0-0.2, ..., 0.8-1).
+    let gap = 0;
+    for (const e of bins.values()) gap += Math.abs(e.p - e.o) / e.n;
+    gap /= bins.size;
+    console.log("calibration", cs.level, JSON.stringify(seen), "mean bin gap", gap.toFixed(3));
+    expect(gap).toBeLessThanOrEqual(0.1);
+  });
+});

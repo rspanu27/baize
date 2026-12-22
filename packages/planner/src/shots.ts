@@ -5,7 +5,15 @@ import type { PocketTarget, PotEstimate } from "./geometry";
 import { atan2 } from "./math";
 import { ballsLeftFor, ballsOn, judgeShot, potValue } from "./rules";
 import type { ShotJudgement } from "./rules";
-import type { GameState, PlanBall, PlanInput, PlayerLevel, ShotParams, ShotRunner } from "./types";
+import type {
+  GameState,
+  PlanBall,
+  PlanInput,
+  PlayerLevel,
+  PotVia,
+  ShotParams,
+  ShotRunner,
+} from "./types";
 
 /**
  * Pot shots for one position, played through the simulator (task 6.4).
@@ -59,14 +67,14 @@ export interface PotPair {
   readonly value: number;
 }
 
-function cueOf(pos: Position): PlanBall {
+export function cueOf(pos: Position): PlanBall {
   const cue = pos.balls.find((b) => b.id === pos.cueBallId);
   if (!cue) throw new Error(`no cue ball ${pos.cueBallId}`);
   return cue;
 }
 
 /** cos(80 degrees): thinner cuts are not tried (ARCHITECTURE section 10). */
-const MIN_CUT_COS = 0.17364817766693033;
+export const MIN_CUT_COS = 0.17364817766693033;
 
 /**
  * Every pot that is on in straight lines: lines to the contact and to the pocket clear, a cut
@@ -109,7 +117,7 @@ export function potPairs(ctx: PlanContext, pos: Position): PotPair[] {
     .map(({ p }) => p);
 }
 
-const SPEED_NODE_Z = Math.sqrt(3);
+export const SPEED_NODE_Z = Math.sqrt(3);
 
 /** Directions from the player's speed error: 3-point Gauss-Hermite nodes and weights. */
 export const SPEED_NODES: readonly { readonly z: number; readonly weight: number }[] = [
@@ -120,7 +128,10 @@ export const SPEED_NODES: readonly { readonly z: number; readonly weight: number
 
 /** One way of playing a pot, with what happens at the three speeds. */
 export interface PotCandidate {
+  /** The ball potted. */
   readonly targetId: string;
+  /** Set when the pot is a kick, a bank or a combination (`indirect.ts`). */
+  readonly via?: PotVia;
   readonly pocketId: PocketTarget["id"];
   readonly shot: ShotParams;
   /** Chance of the pot: inside the aim window, and dropping at the speeds the player may hit. */
@@ -219,7 +230,7 @@ export function leastSpeedMps(
   return 1.2 * Math.sqrt(atContact * atContact + 2 * a * estimate.cueDistanceM);
 }
 
-function aimAt(from: Vec2, to: Vec2): number {
+export function aimAt(from: Vec2, to: Vec2): number {
   return atan2(to.y - from.y, to.x - from.x);
 }
 
@@ -234,7 +245,7 @@ function play(
   return playPot(ctx, pos, pair.target.id, pair.pocket.id, aimRad, speedMps, tip);
 }
 
-function playPot(
+export function playPot(
   ctx: PlanContext,
   pos: Position,
   targetId: string,

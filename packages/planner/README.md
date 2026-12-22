@@ -28,7 +28,9 @@ const input = {
   run, // ShotRunner
 };
 const { best, safeties } = planRoute(input); // or iterate planRoutes(input) for progress
-// best.steps[k]: { kind: "pot", targetId, pocketId, shot, chance, value, result, cueStop }
+// best.steps[k]: { kind: "pot", targetId, via?, pocketId, shot, chance, value, result, cueStop }
+// targetId is the ball potted; via is absent for a direct pot, else { kind: "kick" },
+// { kind: "bank" } or { kind: "combination", firstBallId }.
 const rating = rateShot(input, { aimAngleRad, speedMps, tipOffset });
 ```
 
@@ -39,17 +41,38 @@ const rating = rateShot(input, { aimAngleRad, speedMps, tipOffset });
 | `rules.ts`    | Balls on, values, the basic fouls judged from a `SimResult`, the next state, snooker respotting.                                                                                                                                             |
 | `geometry.ts` | Pocket targets, ghost ball, blocked lines, cut, and the straight-line aim window.                                                                                                                                                            |
 | `shots.ts`    | Pot candidates: aim refined with the simulator until the object ball leaves along the pocket line, the window of aims that pot found by bisection, then variants of speed and tip, each played at three speeds for the player's speed error. |
-| `position.ts` | The value of the position a pot leaves: the best next pot by the geometric estimate, widened by the measured `GEOMETRIC_WINDOW_SCALE`.                                                                                                       |
+| `indirect.ts` | Kicks and banks off one cushion and two-ball combinations, where the direct pots are poor: mirrored lines give a first aim, the simulator corrects it, and each way of playing the shot has its own window measured.                         |
+| `position.ts` | The value of the position a pot leaves: the best next direct pot by the geometric estimate, widened by the measured `GEOMETRIC_WINDOW_SCALE`.                                                                                                |
 | `search.ts`   | Beam search by expected value, one shot deeper at a time, with the best route reported as it goes.                                                                                                                                           |
 | `safety.ts`   | Safeties scored by what the opponent is left, over aim and speed errors.                                                                                                                                                                     |
 | `rate.ts`     | Rating of a hand-set shot, with the window searched around the user's own aim.                                                                                                                                                               |
 | `levels.ts`   | Player levels: aim and speed error spreads (UNVERIFIED estimates).                                                                                                                                                                           |
 
-Measured (2026-11-19, Node, development machine): a 3-shot route on the benchmark layouts in
-0.3 to 1.7 s; a full snooker table (15 reds and the colours) in 2.6 s with the first route
-after 0.4 s. Pot chances against replays with the player's errors: mean gap 0.03 per bin.
+Measured (2026-12-22, Node, development machine): a 3-shot route on the benchmark layouts in
+0.4 to 2.0 s; a full snooker table (15 reds and the colours) in 2.4 s with the first route
+after 0.35 s. Pot chances against replays with the player's errors: mean gap 0.03 per bin.
+
+### Kicks, banks and combinations
+
+They are looked for only where no direct pot is at least 0.4 likely, or for a ball worth more than
+any direct pot (in nine-ball, the 9 off the ball on), and the best four by the geometric estimate
+go to the simulator in four ways each. On random layouts they beat the best direct pot in 94 of
+182 positions below 0.4 and in 35 of 298 above it, where they added only 0.01 to the chance; see
+`DEFAULT_INDIRECT_OPTIONS`. A direct pot of the same expected value is kept. Their chances against
+replays with the player's errors: mean gap 0.02 to 0.04 per bin.
+
+- Combinations follow the rules: the ball hit first is on, and the ball potted is legal and scores
+  (red onto red in snooker, own group onto own group in eight-ball, any ball in nine-ball and
+  straight pool; never the 8 or black early).
+- The value of the position a shot leaves (`position.ts`) and what a safety leaves the opponent
+  still count direct pots only.
+- The chance is as good as the simulator's cushions: a player who misjudges the rebound of a real
+  table, or a table whose cushions differ from the model, does worse on kicks and banks.
+- The 9 by a combination is worth the whole rack, while a run is counted three shots deep, so with
+  many balls left the combination is favoured over a run that would go further.
 
 ## Not modelled
 
-Kicks off a cushion, combinations and plants; rules beyond the basic fouls (ball in hand,
+Shots off two or more cushions, combinations of three or more balls and kicks into combinations;
+caroms (the cue ball off one ball onto another); rules beyond the basic fouls (ball in hand,
 push-outs, free balls); the opponent's reply beyond their next pot (safeties).

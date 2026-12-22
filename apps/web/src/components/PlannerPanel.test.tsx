@@ -19,7 +19,7 @@ import { simulationFor } from "../sim/useSimulation";
 import { useEditor } from "../store/store";
 import { makeViewTransform } from "../view/transform";
 import { ViewTransformContext } from "../view/viewContext";
-import { PlannerPanelView } from "./PlannerPanel";
+import { PlannerPanelView, stepWords } from "./PlannerPanel";
 import { RouteLayerView, routeArt } from "./RouteLayer";
 import { pressed, segmentedFor } from "./ui/testMarkup";
 
@@ -362,6 +362,27 @@ describe("finding a route", () => {
     expect(markup).toContain("data-route-cue-path");
     expect(markup).toContain("data-route-stop");
     expect(markup).toContain("Shot 1: 8 ball");
+  });
+
+  test("a pot that is not direct says how, and a banked ball's real path is drawn", async () => {
+    await usePlanner.getState().findRoute(fastClient());
+    const plan = usePlanner.getState().plan;
+    const step = plan?.route?.steps[0];
+    if (!plan || !step) throw new Error("no route");
+    const scene = sceneOf(present());
+    const kindOf = new Map(plan.planDoc.balls.map((b) => [b.id, b.kind] as const));
+    const words = (via?: PlannedShot["via"]) =>
+      stepWords({ ...step, ...(via ? { via } : {}) }, kindOf, { game: "nine-ball" }, "landscape");
+    expect(words()).toMatch(/^8 ball, \S+/);
+    expect(words()).not.toMatch(/banked|cushion|onto/);
+    expect(words({ kind: "bank" })).toMatch(/^8 ball, banked, /);
+    expect(words({ kind: "kick" })).toMatch(/^8 ball, off a cushion first, /);
+    expect(words({ kind: "combination", firstBallId: plan.cueBallId })).toMatch(/ onto 8 ball, /);
+
+    const [direct] = routeArt([step], scene, plan.cueBallId, kindOf);
+    const [banked] = routeArt([{ ...step, via: { kind: "bank" } }], scene, plan.cueBallId, kindOf);
+    expect(direct?.targetPieces).toBeUndefined();
+    expect(banked?.targetPieces?.length).toBeGreaterThan(0);
   });
 
   test("the selected step also shows the paths of the other balls it moves, faintly", async () => {

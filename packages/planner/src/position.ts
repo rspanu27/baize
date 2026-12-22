@@ -5,7 +5,8 @@ import type { PlanContext, PotCandidate, Position, ShotOutcome } from "./shots";
 
 /**
  * How good a position is for the next shot (task 6.5), without the simulator: the best pot by
- * the geometric estimate, chance times value.
+ * the geometric estimate, chance times value. Direct pots only: a position whose only shots are
+ * kicks, banks or combinations counts as nothing on.
  *
  * The straight-line window leaves out how the jaws funnel a ball in and how much of the drop
  * circle a ball may cross; against the simulator's own windows it is too narrow by a factor of
