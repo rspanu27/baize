@@ -24,7 +24,14 @@ const RATES: readonly { value: number; label: string; name: string }[] = [
 export type VideoState =
   | { kind: "idle" }
   | { kind: "working"; done: number; total: number }
-  | { kind: "ready"; url: string; summary: string; canShare: boolean }
+  | {
+      kind: "ready";
+      url: string;
+      widthPx: number;
+      heightPx: number;
+      summary: string;
+      canShare: boolean;
+    }
   | { kind: "problem"; text: string };
 
 const MAKE_ID = "shot-video-make";
@@ -116,7 +123,17 @@ export function VideoExportView(props: VideoExportViewProps) {
       )}
       {state.kind === "ready" ? (
         <>
-          <video src={state.url} controls muted loop playsInline aria-label="The video made" />
+          {/* With its size known, the page does not jump when the file has loaded. */}
+          <video
+            src={state.url}
+            width={state.widthPx}
+            height={state.heightPx}
+            controls
+            muted
+            loop
+            playsInline
+            aria-label="The video made"
+          />
           <div className="video-export-row">
             <button type="button" id={DOWNLOAD_ID} onClick={props.onDownload}>
               <Download {...ICON} />
@@ -173,6 +190,8 @@ export function VideoExport() {
   const [state, setState] = useState<VideoState>({ kind: "idle" });
   const file = useRef<File | undefined>(undefined);
   const running = useRef<AbortController | undefined>(undefined);
+  /** The button to focus once it is on the page. */
+  const focusNext = useRef<string | undefined>(undefined);
 
   // A video belongs to the diagram and the settings it was made from: any change stops the one
   // being made and puts a finished one away.
@@ -181,6 +200,9 @@ export function VideoExport() {
       running.current?.abort();
       running.current = undefined;
       file.current = undefined;
+      // Undo from the keyboard takes away the button that has the focus.
+      const at = document.activeElement?.id;
+      if (at === CANCEL_ID || at === DOWNLOAD_ID) focusNext.current = MAKE_ID;
       setState({ kind: "idle" });
     },
     [doc, tuning, shape, rate, trails],
@@ -195,12 +217,17 @@ export function VideoExport() {
 
   // The buttons take each other's place. The focus goes along only when one of them had it: by
   // the time a video is ready, the person may be doing something else.
-  const focusNext = useRef<string | undefined>(undefined);
   useEffect(() => {
     const target = focusNext.current && document.getElementById(focusNext.current);
     if (!target) return;
     focusNext.current = undefined;
-    target.focus({ preventScroll: true });
+    // Without a shot Make video is off and cannot have the focus: the panel then does.
+    const usable = target.matches(":disabled")
+      ? target.closest<HTMLElement>("[role=tabpanel]")
+      : target;
+    usable?.focus({ preventScroll: true });
+    // The new video may have pushed its Download button out of view.
+    if (target.id === DOWNLOAD_ID) target.scrollIntoView({ block: "nearest" });
   });
   const moveFocus = (from: string, to: string): void => {
     if (document.activeElement?.id === from) focusNext.current = to;
@@ -238,6 +265,8 @@ export function VideoExport() {
         setState({
           kind: "ready",
           url: URL.createObjectURL(made),
+          widthPx: video.widthPx,
+          heightPx: video.heightPx,
           summary: `${video.seconds.toFixed(1)} s, ${String(video.widthPx)} by ${String(video.heightPx)}, ${megabytes(made.size)}.`,
           canShare:
             typeof navigator.canShare === "function" && navigator.canShare({ files: [made] }),

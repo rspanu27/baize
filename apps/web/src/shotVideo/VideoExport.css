@@ -11,6 +11,7 @@
 .video-export video {
   display: block;
   width: 100%;
+  height: auto;
   max-height: 24rem;
   border-radius: var(--radius-md);
   background: var(--bg);

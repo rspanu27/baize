@@ -40,7 +40,14 @@ describe("VideoExportView", () => {
   });
 
   test("when ready: the video, a download, and sending it only where the device can", () => {
-    const ready = { kind: "ready", url: "blob:x", summary: "8.3 s", canShare: false } as const;
+    const ready = {
+      kind: "ready",
+      url: "blob:x",
+      widthPx: 1920,
+      heightPx: 1080,
+      summary: "8.3 s",
+      canShare: false,
+    } as const;
     expect(view(ready)).toContain('<video src="blob:x"');
     expect(view(ready)).toContain("Download video");
     expect(view(ready)).not.toContain("Send to an app");

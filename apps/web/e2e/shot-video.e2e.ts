@@ -74,6 +74,7 @@ for (const [shape, button, line] of [
     await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
     await expect(page.getByLabel("The video made")).toBeVisible({ timeout: 45_000 });
     await expect(page.getByRole("button", { name: "Download video" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Download video" })).toBeInViewport();
     const downloading = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download video" }).click();
     const download = await downloading;
@@ -173,9 +174,15 @@ for (const [shape, button, line] of [
     expect(sent).toEqual([]);
     expect(errors).toEqual([]);
 
-    // Any change to the diagram puts the video away.
-    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    // Any change to the diagram puts the video away, and the keyboard keeps its place.
+    await page.getByRole("button", { name: "Download video" }).focus();
+    await page.keyboard.press("Control+z");
     await expect(page.getByLabel("The video made")).toHaveCount(0);
+    await expect(
+      line === "Dashed"
+        ? page.getByRole("button", { name: "Make video" })
+        : page.getByRole("tabpanel", { name: "Save" }),
+    ).toBeFocused();
     // Choosing the dashes was an undo step of its own; one more takes the example away.
     if (line === "Dashed") {
       await page.getByRole("button", { name: "Undo", exact: true }).click();
