@@ -370,7 +370,11 @@ function missOf(result: SimResult, leg: Leg, cueId: string): number | undefined 
   return miss;
 }
 
-/** Whether a shot that potted the ball did it the way the pair says, not by a fluke. */
+/**
+ * Whether a shot that potted the ball did it the way the pair says, not by a fluke. The potted
+ * ball of a kick or a combination may still brush a cushion on its way: a ball close to a rail
+ * often does.
+ */
 function playedAs(result: SimResult, pair: IndirectPair, cueId: string): boolean {
   const { via, target } = pair;
   const events = result.events;
@@ -383,7 +387,11 @@ function playedAs(result: SimResult, pair: IndirectPair, cueId: string): boolean
       .slice(from, to)
       .flatMap((e) => (e.type === "ball-cushion" && e.ballId === ballId ? [e.cushionId] : []));
   if (via.kind === "combination") {
+    const first = events.find((e) => e.type === "ball-ball" && turns(e, cueId));
     return (
+      // The cue ball's own first contact: not a third ball that started it all.
+      first !== undefined &&
+      touches(first, cueId, via.firstBallId) &&
       touches(contact, via.firstBallId, target.id) &&
       cushions(cueId, 0, hit).length === 0 &&
       cushions(via.firstBallId, 0, hit).length === 0
@@ -477,8 +485,12 @@ export function candidatesFor(
   const out: PotCandidate[] = [];
   const topSpeed = options.maxSpeedMps / (1 + SPEED_NODE_Z * ctx.level.speedError);
   let start = pair.aimRad;
+  const tried: { speedMps: number; vertical: number }[] = [];
   for (const way of options.ways) {
     const speedMps = Math.min(topSpeed, way.speedFactor * pair.leastSpeedMps);
+    // Held to the top speed, two ways can be one and the same.
+    if (tried.some((w) => w.speedMps === speedMps && w.vertical === way.vertical)) continue;
+    tried.push({ speedMps, vertical: way.vertical });
     const tipOffset: ShotParams["tipOffset"] = { side: 0, vertical: way.vertical };
     const playAt = (aimRad: number, speed = speedMps) =>
       playPot(ctx, pos, pair.target.id, pair.pocket.id, aimRad, speed, tipOffset);

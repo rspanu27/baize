@@ -54,12 +54,13 @@ after 0.35 s. Pot chances against replays with the player's errors: mean gap 0.0
 
 ### Kicks, banks and combinations
 
-They are looked for only where no direct pot is at least 0.4 likely, or for a ball worth more than
-any direct pot (in nine-ball, the 9 off the ball on), and the best four by the geometric estimate
+They are looked for only where no direct pot is at least 0.4 likely (measured in its own window), or
+for a ball worth more than any direct pot (in nine-ball, the 9 off the ball on) whose estimated
+chance times value also beats the best direct pot's, and the best four by the geometric estimate
 go to the simulator in four ways each. On random layouts they beat the best direct pot in 94 of
 182 positions below 0.4 and in 35 of 298 above it, where they added only 0.01 to the chance; see
 `DEFAULT_INDIRECT_OPTIONS`. A direct pot of the same expected value is kept. Their chances against
-replays with the player's errors: mean gap 0.02 to 0.04 per bin.
+replays with the player's errors: mean gap 0.02 to 0.04, per bin and per shot.
 
 - Combinations follow the rules: the ball hit first is on, and the ball potted is legal and scores
   (red onto red in snooker, own group onto own group in eight-ball, any ball in nine-ball and

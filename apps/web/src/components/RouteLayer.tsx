@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import type { Scene } from "../doc/resolve";
 import { planFor, usePlanner } from "../planner/plannerStore";
 import { buildPathModel } from "../sim/pathModel";
-import type { PathPiece, Point } from "../sim/pathModel";
+import type { PathModel, PathPiece, Point } from "../sim/pathModel";
 import { useDoc } from "../store/store";
 import { ballLook, ballName } from "../view/ballLook";
 import { useDrawStyle } from "../view/drawStyleContext";
@@ -22,7 +22,7 @@ import { useViewTransform } from "../view/viewContext";
 
 /**
  * The planner's route drawn on the table: for each step its number at the target ball, a line
- * from that ball to its pocket (its real path when it is banked), the cue ball's path and a numbered outline where the cue ball
+ * from that ball to its pocket (its real path when the pot is not direct), the cue ball's path and a numbered outline where the cue ball
  * stops. The selected step stands out, with the paths of the other balls it moves drawn faintly.
  * Nothing here takes pointer events, so balls can still be dragged through it.
  */
@@ -40,12 +40,33 @@ export interface RouteStepArt {
   /** Where the target ball starts, and where it drops (absent if it does not drop as planned). */
   target: Point | undefined;
   pocket: Point | undefined;
-  /** For a banked ball, whose way to the pocket is not a straight line: its path. */
+  /** For a pot that is not direct, where the ball may touch a cushion on its way: its path. */
   targetPieces: PathPiece[] | undefined;
+  /** For a combination, the ball the cue ball hits: where it starts, and its way to the target. */
+  first: { at: Point; pieces: PathPiece[] } | undefined;
   cuePieces: PathPiece[];
   cueStop: Point;
   /** The paths of the other balls the step moves (drawn only while the step is selected). */
   otherPaths: { ballId: string; kind: string; pieces: PathPiece[] }[];
+}
+
+/** The ball a combination is played onto, up to where it meets the ball to pot. */
+function firstBallOf(step: PlannedShot, model: PathModel): RouteStepArt["first"] {
+  if (step.via?.kind !== "combination") return undefined;
+  const id = step.via.firstBallId;
+  const start = sampleAt(step.result, 0).find((b) => b.id === id);
+  if (!start) return undefined;
+  const contact = step.result.events.find(
+    (e) =>
+      e.type === "ball-ball" &&
+      [e.ballId, e.otherBallId].includes(id) &&
+      [e.ballId, e.otherBallId].includes(step.targetId),
+  );
+  const pieces = model.paths.find((p) => p.ballId === id)?.pieces ?? [];
+  return {
+    at: { x: start.position.x, y: start.position.y },
+    pieces: contact ? pieces.filter((p) => p.t1 <= contact.t + 1e-9) : [],
+  };
 }
 
 /** The drawable parts of a route; pure, so the layer and its tests share it. */
@@ -64,10 +85,10 @@ export function routeArt(
       targetName: ballName(kindOf.get(step.targetId) ?? step.targetId),
       target: start ? { x: start.position.x, y: start.position.y } : undefined,
       pocket: drop && drop.type === "pocket" ? { x: drop.point.x, y: drop.point.y } : undefined,
-      targetPieces:
-        step.via?.kind === "bank"
-          ? model.paths.find((p) => p.ballId === step.targetId)?.pieces
-          : undefined,
+      targetPieces: step.via
+        ? model.paths.find((p) => p.ballId === step.targetId)?.pieces
+        : undefined,
+      first: firstBallOf(step, model),
       cuePieces: model.paths.find((p) => p.ballId === cueBallId)?.pieces ?? [],
       cueStop: { x: step.cueStop.x, y: step.cueStop.y },
       otherPaths: model.paths
@@ -180,6 +201,17 @@ export function RouteLayerView({ art, selected, cueRadiusM, ballRadiusM }: Route
                 strokeLinecap="round"
               />
             ) : null}
+            {s.first && s.first.pieces.length > 0 ? (
+              <path
+                data-route-first-path=""
+                d={pathData(s.first.pieces, view)}
+                fill="none"
+                stroke={colours.mark}
+                strokeWidth={widthOf(s.index)}
+                strokeDasharray={dashArray(POCKET_LINE_DASH_M)}
+                strokeLinecap="round"
+              />
+            ) : null}
             {s.cuePieces.length > 0 ? (
               <path
                 data-route-cue-path=""
@@ -191,19 +223,24 @@ export function RouteLayerView({ art, selected, cueRadiusM, ballRadiusM }: Route
                 strokeLinejoin="round"
               />
             ) : null}
-            {target && s.index > 0 ? (
-              // Where a later step expects its ball, which an earlier step may have moved.
-              <circle
-                data-route-target=""
-                cx={target.x}
-                cy={target.y}
-                r={ballRadiusM}
-                fill="none"
-                stroke={colours.mark}
-                strokeWidth={FINAL_OUTLINE_WIDTH_M}
-                strokeDasharray={dashArray(FINAL_OUTLINE_DASH_M)}
-              />
-            ) : null}
+            {s.index > 0
+              ? // Where a later step expects its balls, which an earlier step may have moved.
+                [target, s.first ? view.toScreen(s.first.at) : undefined].map((at, i) =>
+                  at ? (
+                    <circle
+                      key={i}
+                      data-route-target={i === 0 ? "" : "first"}
+                      cx={at.x}
+                      cy={at.y}
+                      r={ballRadiusM}
+                      fill="none"
+                      stroke={colours.mark}
+                      strokeWidth={FINAL_OUTLINE_WIDTH_M}
+                      strokeDasharray={dashArray(FINAL_OUTLINE_DASH_M)}
+                    />
+                  ) : null,
+                )
+              : null}
             <circle
               data-route-stop=""
               cx={stop.x}

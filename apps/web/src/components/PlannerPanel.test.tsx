@@ -1,5 +1,5 @@
 import { sampleAt } from "@baize/physics";
-import { PLAYER_LEVELS, rateShot } from "@baize/planner";
+import { PLAYER_LEVELS, indirectCandidates, makeContext, rateShot } from "@baize/planner";
 import type { PlanProgress, PlannedShot, Route } from "@baize/planner";
 import { spotsFor } from "@baize/tables";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -379,10 +379,84 @@ describe("finding a route", () => {
     expect(words({ kind: "kick" })).toMatch(/^8 ball, off a cushion first, /);
     expect(words({ kind: "combination", firstBallId: plan.cueBallId })).toMatch(/ onto 8 ball, /);
 
-    const [direct] = routeArt([step], scene, plan.cueBallId, kindOf);
-    const [banked] = routeArt([{ ...step, via: { kind: "bank" } }], scene, plan.cueBallId, kindOf);
-    expect(direct?.targetPieces).toBeUndefined();
-    expect(banked?.targetPieces?.length).toBeGreaterThan(0);
+    expect(routeArt([step], scene, plan.cueBallId, kindOf)[0]).toMatchObject({
+      targetPieces: undefined,
+      first: undefined,
+    });
+  });
+
+  test.each([
+    [
+      "bank",
+      [
+        ["cue", "cue", 0.28, 0.37],
+        ["r1", "red", 0.93, 0.37],
+        ["y1", "yellow", 0.39, 0.27],
+        ["y2", "yellow", 0.21, 0.06],
+        ["y3", "yellow", 0.45, 0.79],
+        ["black", "black", 0.93, 0.42],
+      ],
+    ],
+    [
+      "combination",
+      [
+        ["cue", "cue", 0.5, 0.45],
+        ["r1", "red", 0.62, 0.66],
+        ["r2", "red", 0.8, 0.86],
+        ["y1", "yellow", 0.3, 0.3],
+      ],
+    ],
+  ] as const)("a real %s is drawn along the balls' own paths", (kind, layout) => {
+    const doc = docWith("blackball-7@1", layout, "blackball-51@1");
+    const scene = sceneOf(doc);
+    const input = planInputOf({
+      scene,
+      tuning: NO_TUNING,
+      state: { game: "eight-ball", group: "reds" },
+      levelId: "strong",
+    });
+    const ctx = makeContext(input);
+    const c = indirectCandidates(ctx, input, []).find((x) => x.via?.kind === kind);
+    const outcome = c?.outcomes[0];
+    if (!c || !outcome) throw new Error(`no ${kind}`);
+    const step: PlannedShot = {
+      kind: "pot",
+      targetId: c.targetId,
+      ...(c.via ? { via: c.via } : {}),
+      pocketId: c.pocketId,
+      shot: c.shot,
+      chance: c.chance,
+      value: c.value,
+      result: outcome.result,
+      cueStop: { x: 0.5, y: 0.5 },
+    };
+    const kindOf = new Map(doc.balls.map((b) => [b.id, b.kind] as const));
+    const [direct, art] = routeArt([step, step], scene, "cue", kindOf);
+    if (!direct || !art) throw new Error("no drawing");
+    // The potted ball's path goes from where it is to where it drops.
+    const pieces = art.targetPieces ?? [];
+    expect(pieces[0]?.from.x).toBeCloseTo(art.target?.x ?? 0, 9);
+    expect(pieces.at(-1)?.to.x).toBeCloseTo(art.pocket?.x ?? 0, 6);
+    expect(pieces.at(-1)?.to.y).toBeCloseTo(art.pocket?.y ?? 0, 6);
+    const markup = renderToStaticMarkup(
+      <ViewTransformContext.Provider
+        value={makeViewTransform(scene.table.playingArea, "landscape")}
+      >
+        <svg>
+          <RouteLayerView art={[art]} selected={0} cueRadiusM={0.028} ballRadiusM={0.028} />
+        </svg>
+      </ViewTransformContext.Provider>,
+    );
+    expect(markup).toMatch(/<path data-route-pocket-line/);
+    if (kind === "combination") {
+      expect(art.first?.pieces.length).toBeGreaterThan(0);
+      expect(markup).toContain("data-route-first-path");
+      expect(markup).toContain('data-route-target="first"');
+    } else {
+      expect(art.first).toBeUndefined();
+      // Off the cushion: longer than the straight line to the pocket.
+      expect(pieces.length).toBeGreaterThan(1);
+    }
   });
 
   test("the selected step also shows the paths of the other balls it moves, faintly", async () => {

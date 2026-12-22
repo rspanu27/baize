@@ -403,6 +403,73 @@ function lcg(seed: number): () => number {
   };
 }
 
+test("ways of playing a shot that the top speed makes the same are tried once", () => {
+  const input = inputOf(custom, must(ONLY[1], "bank").layout, REDS);
+  const ctx = makeContext(input);
+  const pos = positionOf(input);
+  const pair = must(
+    indirectPairs(ctx, pos).find((p) => p.via.kind === "bank"),
+    "a bank",
+  );
+  const shots = candidatesFor(ctx, pos, pair, {
+    ...DEFAULT_INDIRECT_OPTIONS,
+    maxSpeedMps: pair.leastSpeedMps * 1.2,
+  }).map((c) => JSON.stringify([c.shot.speedMps, c.shot.tipOffset]));
+  expect(new Set(shots).size).toBe(shots.length);
+});
+
+describe("a ball left in a pocket's mouth", () => {
+  // Found by the review: after the first shot the 1 stops past the cushion line without
+  // dropping, where no shot can start, and the search ended with an error.
+  const at = (id: string, kind: BallKind, x: number, y: number) => ball(custom, id, kind, x, y);
+  const balls = [
+    at("cue", "cue", 0.888, 1.721),
+    at("n1", "1", 0.524, 1.559),
+    at("n2", "2", 0.259, 1.926),
+    at("n3", "3", 0.071, 1.137),
+    at("n6", "6", 0.255, 0.604),
+  ];
+  const input: PlanInput = {
+    table: custom,
+    balls,
+    cueBallId: "cue",
+    state: { game: "nine-ball" },
+    level: must(getPlayerLevel("beginner"), "beginner"),
+    cloth: MEDIUM,
+    run: runnerFor(custom),
+  };
+
+  test("does not stop the search", () => {
+    expect(planRoute(input).done).toBe(true);
+  });
+
+  test("is played from just inside, clear of the others", () => {
+    const shot = {
+      ballId: "cue",
+      aimAngleRad: 1,
+      speedMps: 1,
+      tipOffset: { side: 0, vertical: 0 },
+    };
+    const result = input.run(balls, shot);
+    // The same result, with the 1 stopped in the corner's mouth and the 2 where it would go.
+    const mouth = { x: 0.02, y: 0.045 };
+    const moved: typeof result = {
+      ...result,
+      tracks: result.tracks.map((t) => {
+        const last = must(t.segments.at(-1), "segment");
+        const to = t.id === "n1" ? mouth : t.id === "n2" ? { x: 0.0285, y: 0.05 } : undefined;
+        if (!to) return t;
+        const still = { ...last, state: "stationary" as const, r0: to };
+        return { ...t, segments: [{ ...still, v0: { x: 0, y: 0 }, a: { x: 0, y: 0 } }] };
+      }),
+    };
+    const judgement = judgeShot(result, balls, "cue", input.state);
+    const next = afterShot(moved, balls, "cue", input.state, custom, judgement);
+    expect(next.balls.map((b) => b.id)).toEqual(balls.map((b) => b.id));
+    expect(() => input.run(next.balls, shot)).not.toThrow();
+  });
+});
+
 describe("chances are honest", () => {
   const cases = [
     { table: 0, level: "club" },
@@ -418,6 +485,7 @@ describe("chances are honest", () => {
     // Speed errors paired with aim errors in a fixed scrambled order.
     const speedZ = aimZ.map((_, i) => must(aimZ[(i * 29 + 7) % N], "z"));
     const seen = { kick: 0, bank: 0, combination: 0 };
+    const gaps: number[] = [];
     const bins = new Map<number, { p: number; o: number; n: number }>();
     for (let k = 0; k < 60; k++) {
       // The third ball near the second, so that combinations come up.
@@ -439,7 +507,8 @@ describe("chances are honest", () => {
         const pair = indirectPairs(ctx, pos).find(
           (p) => p.via.kind === kind && p.geometricChance >= DEFAULT_INDIRECT_OPTIONS.minChance,
         );
-        const c = pair && candidatesFor(ctx, pos, pair)[0];
+        // The way the planner would suggest.
+        const c = pair && [...candidatesFor(ctx, pos, pair)].sort((a, b) => b.chance - a.chance)[0];
         if (!c) continue;
         seen[kind]++;
         let hits = 0;
@@ -458,6 +527,7 @@ describe("chances are honest", () => {
         }
         const b = Math.min(4, Math.floor(c.chance * 5));
         const e = bins.get(b) ?? { p: 0, o: 0, n: 0 };
+        gaps.push(Math.abs(c.chance - hits / N));
         bins.set(b, { p: e.p + c.chance, o: e.o + hits / N, n: e.n + 1 });
       }
     }
@@ -469,5 +539,7 @@ describe("chances are honest", () => {
     gap /= bins.size;
     console.log("calibration", cs.level, JSON.stringify(seen), "mean bin gap", gap.toFixed(3));
     expect(gap).toBeLessThanOrEqual(0.1);
+    // And shot by shot, where errors one way cannot make up for errors the other way.
+    expect(gaps.reduce((a, g) => a + g, 0) / gaps.length).toBeLessThanOrEqual(0.1);
   });
 });

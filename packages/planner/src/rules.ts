@@ -1,6 +1,6 @@
 import { sampleAt } from "@baize/physics";
 import type { PocketId, SimResult } from "@baize/physics";
-import { defaultBallStyle, spotsFor } from "@baize/tables";
+import { defaultBallStyle, noseContactDistanceM, sanitizeLayout, spotsFor } from "@baize/tables";
 import type { BallKind, BallSetSpec, TableSpec } from "@baize/tables";
 import type { GameState, PlanBall } from "./types";
 
@@ -358,8 +358,57 @@ function atRest(ball: PlanBall, x: number, y: number): PlanBall {
 }
 
 /**
- * Positions and game state after a shot: final positions from the result, potted balls removed
- * (the cue ball too), snooker colours respotted, and the next state. Balls keep their input
+ * Where the balls left on the table are played from. A ball can come to rest in the mouth of a
+ * pocket, past the line of the cushions without dropping; a shot cannot start from there. Such a
+ * ball is put just inside, clear of the others, by the rule the editor plays on with
+ * (`sanitizeLayout`), so the planned position is the one the next shot is really played from.
+ */
+function playable(
+  ends: readonly (PlanBall | undefined)[],
+  table: TableSpec,
+): (PlanBall | undefined)[] {
+  const { widthM, lengthM } = table.playingArea;
+  const inside = (b: PlanBall): boolean => {
+    const m = noseContactDistanceM(b.radiusM, table.cushion.noseHeightM);
+    return b.x >= m && b.x <= widthM - m && b.y >= m && b.y <= lengthM - m;
+  };
+  if (ends.every((b) => b === undefined || inside(b))) return [...ends];
+  const there = ends.flatMap((ball, index) => (ball ? [{ ball, index }] : []));
+  const sizeOf = (b: PlanBall) => ({ diameterM: 2 * b.radiusM, massKg: b.massKg });
+  const cue = there.find(({ ball }) => ball.kind === "cue")?.ball;
+  const object = there.find(({ ball }) => ball.kind !== "cue")?.ball ?? cue;
+  if (!object) return [...ends];
+  const { layout, removed } = sanitizeLayout(
+    { balls: there.map(({ ball }) => ({ kind: ball.kind, x: ball.x, y: ball.y })) },
+    table,
+    {
+      id: "planned",
+      name: "planned",
+      game: table.game,
+      kinds: [...new Set(there.map(({ ball }) => ball.kind))].map((kind) => ({
+        kind,
+        count: there.length,
+      })),
+      object: sizeOf(object),
+      ...(cue ? { cue: sizeOf(cue) } : {}),
+      restitution: 1,
+    },
+  );
+  const out: (PlanBall | undefined)[] = ends.map(() => undefined);
+  const gone = new Set(removed);
+  there
+    .filter((_, i) => !gone.has(i))
+    .forEach(({ ball, index }, i) => {
+      const at = layout.balls[i];
+      out[index] = at ? atRest(ball, at.x, at.y) : ball;
+    });
+  return out;
+}
+
+/**
+ * Positions and game state after a shot: final positions from the result (a ball in a pocket's
+ * mouth moved just inside, see `playable`), potted balls removed (the cue ball too), snooker
+ * colours respotted, and the next state. Balls keep their input
  * order. A colour that cannot be respotted (the table has no spot for it) stays off.
  */
 export function afterShot(
@@ -375,7 +424,7 @@ export function afterShot(
   if (judgement.cuePotted) pottedIds.add(cueBallId);
 
   // Where each ball ends, by input index; undefined while it is off the table.
-  const ends: (PlanBall | undefined)[] = balls.map((ball, i) => {
+  const rest: (PlanBall | undefined)[] = balls.map((ball, i) => {
     if (pottedIds.has(ball.id)) return undefined;
     const indexed = finals[i];
     const sample = indexed?.id === ball.id ? indexed : finals.find((s) => s.id === ball.id);
@@ -383,6 +432,7 @@ export function afterShot(
     if (sample.state === "pocketed") return undefined;
     return atRest(ball, sample.position.x, sample.position.y);
   });
+  const ends = playable(rest, table);
 
   if (
     state.game === "snooker" &&

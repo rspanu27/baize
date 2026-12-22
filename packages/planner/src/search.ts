@@ -95,7 +95,6 @@ function* expand(
   options: SearchOptions,
 ): Generator<undefined, Node[], undefined> {
   const direct = yield* potCandidateSteps(ctx, node.pos, options.shot);
-  const indirect = yield* indirectCandidateSteps(ctx, node.pos, direct, options.indirect);
   const best = (candidates: readonly PotCandidate[], keep: number) =>
     candidates
       .map((c, i) => {
@@ -106,18 +105,25 @@ function* expand(
       .slice(0, keep);
   // The best variants overall, whatever pot they play: one per pot would hide position play.
   const bestDirect = best(direct, options.branching);
-  // Kicks, banks and combinations come on top of them, not in their place: the ways of playing
-  // one combination on the 9 would otherwise push out the run it has to beat.
-  const bestIndirect = best(
-    indirect,
-    Math.max(options.indirect.keep, options.branching - bestDirect.length),
-  );
   const kept: typeof bestDirect = [];
   for (const k of bestDirect) {
     yield;
     const c = remeasureChance(ctx, node.pos, k.c);
     kept.push({ ...k, c, s: c.chance * (c.value + k.leave) });
   }
+  // Kicks, banks and combinations are looked for by what the direct pots are really worth, so
+  // after those have their own windows. They come on top of them, not in their place: the ways
+  // of playing one combination on the 9 would otherwise push out the run it has to beat.
+  const indirect = yield* indirectCandidateSteps(
+    ctx,
+    node.pos,
+    kept.map((k) => k.c),
+    options.indirect,
+  );
+  const bestIndirect = best(
+    indirect,
+    Math.max(options.indirect.keep, options.branching - bestDirect.length),
+  );
   // These have their own window measured already. After the direct pots, so that at the same
   // expected value the direct one comes first.
   for (const k of bestIndirect) kept.push({ ...k, i: direct.length + k.i });
