@@ -1,3 +1,4 @@
+import { quadraticRoots } from "./math/quadratic";
 import { NO_CROSSING, firstDownCrossing } from "./math/roots";
 import type { CushionArc, CushionSegment, PocketZone } from "./types";
 
@@ -31,6 +32,12 @@ export const PENETRATION_TOL_M = 1e-7;
 export const CLOSING_SPEED_TOL = 1e-6;
 /** Slack, as a fraction, on "is the contact point within this segment / arc". */
 const EXTENT_TOL = 1e-9;
+
+/**
+ * A ball coming onto the end of a segment counts as touching it up to this deep, metres. Design
+ * tolerance: twice the largest overlap accepted in an input.
+ */
+const END_DEPTH_M = 1e-4;
 
 export { NO_CROSSING };
 
@@ -92,27 +99,57 @@ export function ballSegmentTime(
     const along = px * ex + py * ey; // times |e|
     return along >= -slack && along <= len2 + slack;
   };
-  return firstDownCrossing(
-    height - contactDist,
-    nx * ball.vx + ny * ball.vy,
-    0.5 * (nx * ball.ax + ny * ball.ay),
-    0,
-    0,
-    T,
-    { closingTol: CLOSING_SPEED_TOL, penetrationTol: PENETRATION_TOL_M, accept },
+  const c0 = height - contactDist;
+  const c1 = nx * ball.vx + ny * ball.vy;
+  const c2 = 0.5 * (nx * ball.ax + ny * ball.ay);
+  const t = firstDownCrossing(c0, c1, c2, 0, 0, T, {
+    closingTol: CLOSING_SPEED_TOL,
+    penetrationTol: PENETRATION_TOL_M,
+    accept,
+  });
+  if (t !== NO_CROSSING) return t;
+
+  // A ball beyond the end of the segment may come onto it already touching the nose line, from
+  // the jaw that joins it there. Its crossing was then beyond the end and did not count, so the
+  // segment looks again from the moment the ball is on it.
+  const start = rx * ex + ry * ey;
+  if (start >= -slack && start <= len2 + slack) return NO_CROSSING;
+  const end = start < 0 ? 0 : len2;
+  const enter = firstRootAfterStart(
+    0.5 * (ball.ax * ex + ball.ay * ey),
+    ball.vx * ex + ball.vy * ey,
+    start - end,
   );
+  if (!(enter < T)) return NO_CROSSING;
+  const depth = c0 + enter * (c1 + enter * c2);
+  // Deeper than touching, it is behind the nose line in a pocket's mouth and meets the jaw first.
+  if (depth > PENETRATION_TOL_M || depth < -END_DEPTH_M) return NO_CROSSING;
+  const later = firstDownCrossing(depth, c1 + 2 * c2 * enter, c2, 0, 0, T - enter, {
+    closingTol: CLOSING_SPEED_TOL,
+    penetrationTol: PENETRATION_TOL_M,
+  });
+  return later !== NO_CROSSING && accept(enter + later) ? enter + later : NO_CROSSING;
 }
 
-/**
- * Time at which a ball touches a convex jaw arc (or sharp point when the radius is 0).
- * `resting` as for `ballBallTime`.
- */
+const rootScratch: number[] = [0, 0];
+
+/** Smallest root of a t^2 + b t + c after t = 0, or Infinity. */
+function firstRootAfterStart(a: number, b: number, c: number): number {
+  const n = quadraticRoots(a, b, c, rootScratch);
+  let first = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < n; i++) {
+    const t = rootScratch[i] as number;
+    if (t > 0 && t < first) first = t;
+  }
+  return first;
+}
+
+/** Time at which a ball touches a convex jaw arc (or sharp point when the radius is 0). */
 export function ballArcTime(
   ball: Kinematics,
   arc: CushionArc,
   contactDist: number,
   T: number,
-  resting = false,
 ): number {
   const D = arc.radiusM + contactDist;
   const cx = ball.x - arc.centre.x;
@@ -133,12 +170,7 @@ export function ballArcTime(
     2 * (ball.vx * hx + ball.vy * hy),
     hx * hx + hy * hy,
     T,
-    {
-      closingTol: scale * CLOSING_SPEED_TOL,
-      penetrationTol: scale * PENETRATION_TOL_M,
-      accept,
-      resting,
-    },
+    { closingTol: scale * CLOSING_SPEED_TOL, penetrationTol: scale * PENETRATION_TOL_M, accept },
   );
 }
 

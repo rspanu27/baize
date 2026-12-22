@@ -324,4 +324,74 @@ describe("regressions", () => {
     // It really gets away: the shot is played up the table.
     expect(result.durationS).toBeGreaterThan(1);
   });
+
+  test.each([
+    {
+      name: "with one ball",
+      at: [
+        [1.24249, 1.35878],
+        [1.18534, 1.3588900000000002],
+      ],
+      shot: {
+        aimAngleRad: 1.5723914372001648,
+        speedMps: 1.797176967561245,
+        tipOffset: { side: -0.04763409430161119, vertical: -0.047449310217052704 },
+      },
+      nap: 0.8914033078588546,
+    },
+    {
+      name: "with two balls",
+      at: [
+        [1.24249, 1.18111],
+        [1.18534, 1.1811],
+        [1.12819, 1.1811],
+      ],
+      shot: {
+        aimAngleRad: -1.5704354279368653,
+        speedMps: 2.651984460838139,
+        tipOffset: { side: 0.024073994345963003, vertical: 0.07109728883951903 },
+      },
+      nap: 6.202202928457409,
+    },
+  ])("a ball squeezed where a jaw meets a rail stays off the cushion, $name", (scene) => {
+    // Found by the review of a first jaw fix that took the jaw as resting contact: pressed in
+    // by less than the tolerance the ball slid past the end of the jaw, and the rail did not
+    // see a contact that began beyond its own end. The ball went 0.1 to 0.3 mm into the cushion.
+    const table = getTablePreset("chinese8-9@1");
+    if (!table) throw new Error("no table");
+    const input: SimInput = {
+      table,
+      cloth: {
+        slidingFriction: 0.2,
+        rollingResistance: 0.01,
+        spinningFriction: 0.0127,
+        napDrift: { directionRad: scene.nap, coefficient: 0.007 },
+      },
+      balls: scene.at.map(([x = 0, y = 0], i) => ({
+        id: `b${i}`,
+        x,
+        y,
+        radiusM: 0.028575,
+        massKg: 0.163,
+      })),
+      ballRestitution: 0.94,
+      shot: { ballId: "b0", ...scene.shot },
+      models: { ballBall: frictionalBallBall(BALL_BALL_FRICTION), cushion: mathavanCushion },
+    };
+    const result = simulate(input);
+    expect(result.status).toBe("complete");
+    // Beside the right-hand rail, away from the pockets' mouths, for the first second.
+    const { widthM, lengthM } = table.playingArea;
+    const limit = widthM - cushionContactDistance(0.028575, table.cushion.noseHeightM);
+    let beside = 0;
+    for (let i = 0; i <= 4000; i++) {
+      const cue = sampleAt(result, i / 4000)[0];
+      if (!cue || cue.state === "pocketed") break;
+      const { x, y } = cue.position;
+      if (Math.abs(y - lengthM / 2) < 0.095 || y < 0.12 || y > lengthM - 0.12) continue;
+      beside++;
+      expect(x).toBeLessThan(limit + 3e-5);
+    }
+    expect(beside).toBeGreaterThan(100);
+  });
 });

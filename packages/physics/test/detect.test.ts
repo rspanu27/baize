@@ -180,6 +180,17 @@ describe("ballSegmentTime", () => {
     expect(ballSegmentTime(kin(DC, 0.5, 1, 0), RAIL, DC, 10)).toBe(NO_CROSSING);
     expect(ballSegmentTime(kin(DC, 0.5), RAIL, DC, 10)).toBe(NO_CROSSING);
   });
+
+  test("a ball that comes onto the end of the rail already touching is seen there", () => {
+    // Beyond the end (y > 1), a hair past the nose line, moving along it and slowly into it.
+    const ball = kin(DC - 5e-8, 1.01, -1e-4, -1);
+    expect(ballSegmentTime(ball, RAIL, DC, 0.5)).toBeCloseTo(0.01, 9);
+    // Moving off the nose line there is no contact, and none if it stops before the end.
+    expect(ballSegmentTime(kin(DC - 5e-8, 1.01, 1e-4, -1), RAIL, DC, 0.5)).toBe(NO_CROSSING);
+    expect(ballSegmentTime(ball, RAIL, DC, 0.009)).toBe(NO_CROSSING);
+    // Behind the line, as in a pocket's mouth: not this rail's, the jaw is in the way.
+    expect(ballSegmentTime(kin(DC - 0.008, 1.01, -0.4, -1), RAIL, DC, 0.5)).toBe(NO_CROSSING);
+  });
 });
 
 // Quarter arc of radius 0.02 around the origin covering directions from +x to +y.

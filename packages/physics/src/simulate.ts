@@ -166,9 +166,8 @@ interface Body {
   forced: boolean;
   /** Id of the cushion the ball was last held on by a slow contact, if it still is. */
   heldOn: string | undefined;
-  /** The jaw this ball last had a slow contact with (an index into the arcs), and when. */
-  slowJaw: number;
-  slowJawAt: number;
+  /** The instant of this ball's last slow contact with a cushion or jaw. */
+  slowCushionAt: number;
 }
 
 function fail(code: SimInputError["code"], message: string): never {
@@ -365,8 +364,7 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
       partners: [],
       forced: false,
       heldOn: undefined,
-      slowJaw: -1,
-      slowJawAt: -1,
+      slowCushionAt: -1,
     });
   }
   // pairTime[i * n + j] for i < j: absolute time of the next collision between i and j.
@@ -429,10 +427,7 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
     }
     for (let i = 0; i < arcs.length; i++) {
       rootSearches++;
-      // A jaw this ball was already stopped at in this instant is resting contact by now: a
-      // still ball on its other side may have pushed it back (see `resolveCluster`).
-      const resting = b.slowJaw === i && b.slowJawAt === now;
-      const t = ballArcTime(k, arcs[i] as (typeof arcs)[number], b.contactDist, window, resting);
+      const t = ballArcTime(k, arcs[i] as (typeof arcs)[number], b.contactDist, window);
       if (t !== NO_CROSSING && t < best) {
         best = t;
         window = t;
@@ -725,8 +720,9 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
    * once they have pressed in by the penetration tolerance. The slot bounds how far that can
    * go: over a shot, to about the overlap the balls started with (at most
    * `INPUT_OVERLAP_TOL_M` each) plus a micrometre or two; a ball far enough off the line of
-   * centres to press in further is separated by the impulses. A slot between a ball and a
-   * jaw, which is not a contact here, is treated the same way in `scanCushions`.
+   * centres to press in further is separated by the impulses. A slot between a ball and a jaw,
+   * which is not a contact here, is ended where slow cushion contacts are resolved, by the
+   * same marking.
    */
   const resolveCluster = (a: Body, b: Body, now: number): void => {
     // Positions now, and the cluster of balls in contact with a or b, directly or in a chain.
@@ -1236,10 +1232,23 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
     }
     let continuing = false;
     if (closing < INELASTIC_SPEED) {
-      if (hitKind === CushionKind.Arc) {
-        a.slowJaw = hitIndex;
-        a.slowJawAt = now;
+      if (a.slowCushionAt === now) {
+        // Stopped at a cushion before in this same instant: a still ball on its other side has
+        // pushed it back. The two would hand it to and fro for ever. The cushion keeps the last
+        // word, as a cushion has ends a ball could slip past: the balls touching this one count
+        // as resting contact from now on (see `resolveCluster`).
+        for (const other of bodies) {
+          if (other === a || other.pocketed) continue;
+          const at = positionAt(other.seg, other.moving ? now - other.seg.t0 : 0);
+          const dx = at.x - ra.x;
+          const dy = at.y - ra.y;
+          const reach = a.radiusM + other.radiusM + CLUSTER_GAP_M;
+          if (dx * dx + dy * dy > reach * reach) continue;
+          const first = a.index < other.index;
+          leftClosing[first ? a.index * n + other.index : other.index * n + a.index] = now;
+        }
       }
+      a.slowCushionAt = now;
       // Too slow to rebound: just stop the motion into the cushion.
       const vn = va.x * normal.x + va.y * normal.y;
       const v: Vec2 = vn < 0 ? { x: va.x - vn * normal.x, y: va.y - vn * normal.y } : va;
