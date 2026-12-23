@@ -22,6 +22,7 @@ import {
   moveCorner,
   nudgeCorner,
   paddedArea,
+  roomFor,
   removeReviewBall,
   reviewBalls,
   reviewStatus,
@@ -75,6 +76,8 @@ export interface PhotoReviewViewProps {
   widthPx: number;
   heightPx: number;
   corners: TableCorners;
+  /** Room around the photo for corners outside it, as a share of its size. */
+  room?: number;
   markers: readonly BallMarker[];
   summary: string;
   messages: readonly string[];
@@ -167,7 +170,8 @@ export function PhotoReviewView(props: PhotoReviewViewProps) {
   const helpId = useId();
   const kindId = useId();
   const addId = useId();
-  const area = paddedArea(widthPx, heightPx);
+  const room = props.room ?? PAD_FRACTION;
+  const area = paddedArea(widthPx, heightPx, room);
   const [svgRef, upp] = useUnitsPerPx(area.w);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const drag = useRef<{ index: number; du: number; dv: number } | null>(null);
@@ -181,8 +185,8 @@ export function PhotoReviewView(props: PhotoReviewViewProps) {
   const selected = markers.find((m) => m.id === props.selectedId);
   const selectedKind = selected?.kind;
   const ratio = area.w / area.h;
-  const share = 100 / (1 + 2 * PAD_FRACTION);
-  const offset = (PAD_FRACTION / (1 + 2 * PAD_FRACTION)) * 100;
+  const share = 100 / (1 + 2 * room);
+  const offset = (room / (1 + 2 * room)) * 100;
 
   const onDialogKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
@@ -250,6 +254,7 @@ export function PhotoReviewView(props: PhotoReviewViewProps) {
     props.onCornerKey(index, step.du, step.dv);
   };
 
+  const nearRight = (c: ImagePoint): boolean => c.u + 100 * upp > area.x + area.w;
   const points = corners.map((c) => `${String(c.u)},${String(c.v)}`).join(" ");
   // Balls can be edited once the camera is known: for a photo import, and for a clip's first
   // frame, where tracking starts from them (and needs the cue ball).
@@ -405,8 +410,10 @@ export function PhotoReviewView(props: PhotoReviewViewProps) {
                     strokeWidth={1.5 * upp}
                   />
                   <text
-                    x={16 * upp}
+                    // On the inner side of a handle near the right edge, where it would be cut off.
+                    x={(nearRight(c) ? -16 : 16) * upp}
                     y={-14 * upp}
+                    textAnchor={nearRight(c) ? "end" : undefined}
                     fontSize={13 * upp}
                     fontWeight="bold"
                     fill="#fff"
@@ -556,6 +563,8 @@ export function PhotoReviewDialog(props: PhotoReviewDialogProps) {
   const h = image.heightPx;
   const [corners, setCorners] = useState<TableCorners>(initial.corners ?? defaultCorners(w, h));
   const cornersRef = useRef(corners);
+  // Only changed between drags, so that the photo does not move under the finger.
+  const [room, setRoom] = useState(() => roomFor(corners, w, h));
   const [analysis, setAnalysis] = useState<{
     problem: ImportProblem | undefined;
     camera: Camera | undefined;
@@ -597,6 +606,8 @@ export function PhotoReviewDialog(props: PhotoReviewDialogProps) {
     async (given: TableCorners | undefined) => {
       const id = ++runId.current;
       setBusy(true);
+      // More room at once when a corner was left near the edge; never less while adjusting.
+      if (given) setRoom((now) => Math.max(now, roomFor(given, w, h)));
       let result;
       try {
         result = await analyser.run(table, ballSet, given ? { corners: given } : {});
@@ -614,6 +625,7 @@ export function PhotoReviewDialog(props: PhotoReviewDialogProps) {
       const next = result.corners ?? given ?? defaultCorners(w, h);
       cornersRef.current = next;
       setCorners(next);
+      if (!given) setRoom(roomFor(next, w, h));
       setAnalysis({
         problem: result.problem,
         camera: result.diagnostics.camera,
@@ -647,6 +659,7 @@ export function PhotoReviewDialog(props: PhotoReviewDialogProps) {
       widthPx={w}
       heightPx={h}
       corners={corners}
+      room={room}
       markers={markers}
       summary={calibration ? calibrationSummary(status.canConfirm, balls) : summaryText(balls)}
       messages={status.messages}
@@ -660,13 +673,13 @@ export function PhotoReviewDialog(props: PhotoReviewDialogProps) {
       addKind={addKind}
       adding={adding}
       onCornerMove={(index, to) => {
-        setBoth(moveCorner(cornersRef.current, index, to, w, h));
+        setBoth(moveCorner(cornersRef.current, index, to, w, h, room));
       }}
       onCornerEnd={() => {
         void rerun(cornersRef.current);
       }}
       onCornerKey={(index, du, dv) => {
-        setBoth(nudgeCorner(cornersRef.current, index, du, dv, w, h));
+        setBoth(nudgeCorner(cornersRef.current, index, du, dv, w, h, room));
         clearTimeout(timer.current);
         timer.current = setTimeout(() => {
           void rerun(cornersRef.current);

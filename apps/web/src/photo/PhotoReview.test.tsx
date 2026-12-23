@@ -14,6 +14,7 @@ import {
   kindChoices,
   reviewBalls,
   reviewMessages,
+  roomFor,
   summaryText,
 } from "./reviewModel";
 
@@ -93,6 +94,21 @@ describe("PhotoReviewView", () => {
     }
     expect(markup.match(/class="photo-handle"/g)).toHaveLength(4);
     expect(markup).toContain('src="blob:test"');
+  });
+
+  test("with more room around the photo, the photo shrinks and corners far outside it are drawn", () => {
+    // A corner 25 % of the height below the photo.
+    const far: TableCorners = [{ u: 150, v: 1.25 * H }, corners[1], corners[2], corners[3]];
+    const room = roomFor(far, W, H);
+    const markup = render(props({ corners: far, room }));
+    const [x, y, w, h] = (/class="photo-overlay" viewBox="([^"]+)"/.exec(markup)?.[1] ?? "")
+      .split(" ")
+      .map(Number) as [number, number, number, number];
+    expect(x).toBeLessThan(0);
+    expect(y + h).toBeGreaterThan(1.25 * H);
+    // The photo keeps its place in that area.
+    const share = Number(/width:([\d.]+)%/.exec(markup)?.[1]);
+    expect(share).toBeCloseTo((100 * W) / w, 5);
   });
 
   test("has the four buttons and the summary", () => {

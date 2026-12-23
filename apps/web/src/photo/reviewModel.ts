@@ -11,9 +11,13 @@ import { ballName, isLowConfidence } from "../view/ballLook";
 
 /**
  * Room left around the photo on every side, as a share of its size, so that corners can lie
- * outside it: the same room the table finder allows a corner it found outside the photo.
+ * outside it. It grows when a corner lies farther out (`roomFor`), up to `MAX_ROOM`, which
+ * is a little more than the table finder allows a corner it found outside the photo.
  */
-export const PAD_FRACTION = CORNER_OUTSIDE_SHARE;
+export const PAD_FRACTION = 0.12;
+/** Free room kept beyond the outermost corner, so that its handle can be taken and moved on. */
+const ROOM_BEYOND = 0.05;
+export const MAX_ROOM = CORNER_OUTSIDE_SHARE + ROOM_BEYOND;
 
 /** The default corner rectangle is this far in from the photo's edges, as a share of its size. */
 export const DEFAULT_INSET = 0.2;
@@ -46,13 +50,23 @@ export interface BallMarker {
   colour: string;
 }
 
-/** The area the overlay covers: the photo plus its padding, in photo pixels. */
+/** The room around the photo that these corners need, as a share of its size. */
+export function roomFor(corners: TableCorners, widthPx: number, heightPx: number): number {
+  let out = 0;
+  for (const c of corners) {
+    out = Math.max(out, -c.u / widthPx, c.u / widthPx - 1, -c.v / heightPx, c.v / heightPx - 1);
+  }
+  return clamp(out + ROOM_BEYOND, PAD_FRACTION, MAX_ROOM);
+}
+
+/** The area the overlay covers: the photo plus the room around it, in photo pixels. */
 export function paddedArea(
   widthPx: number,
   heightPx: number,
+  room: number = PAD_FRACTION,
 ): { x: number; y: number; w: number; h: number } {
-  const px = widthPx * PAD_FRACTION;
-  const py = heightPx * PAD_FRACTION;
+  const px = widthPx * room;
+  const py = heightPx * room;
   return { x: -px, y: -py, w: widthPx + 2 * px, h: heightPx + 2 * py };
 }
 
@@ -89,8 +103,9 @@ export function moveCorner(
   to: ImagePoint,
   widthPx: number,
   heightPx: number,
+  room: number = PAD_FRACTION,
 ): TableCorners {
-  const area = paddedArea(widthPx, heightPx);
+  const area = paddedArea(widthPx, heightPx, room);
   const point = {
     u: clamp(to.u, area.x, area.x + area.w),
     v: clamp(to.v, area.y, area.y + area.h),
@@ -107,10 +122,11 @@ export function nudgeCorner(
   dv: number,
   widthPx: number,
   heightPx: number,
+  room: number = PAD_FRACTION,
 ): TableCorners {
   const c = corners[index];
   if (!c) return corners;
-  return moveCorner(corners, index, { u: c.u + du, v: c.v + dv }, widthPx, heightPx);
+  return moveCorner(corners, index, { u: c.u + du, v: c.v + dv }, widthPx, heightPx, room);
 }
 
 /** The step of an arrow key, or undefined for any other key. */

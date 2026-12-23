@@ -1,7 +1,7 @@
 import { CLOTH_COLOURS, TABLE_PRESETS, getBallSet, rackLayout, racksFor } from "@baize/tables";
 import type { BallSetSpec, Layout, TableSpec } from "@baize/tables";
 import { describe, expect, test } from "vitest";
-import { findTable } from "../src/index";
+import { CORNER_OUTSIDE_SHARE, findTable, imageToTableAtHeight } from "../src/index";
 import type { Camera, PhotoImage, TableCorners } from "../src/index";
 import { renderPhoto } from "./render";
 import { cameraOf, seeded } from "./synthetic";
@@ -55,6 +55,35 @@ function rack(table: TableSpec): Layout {
 }
 
 const EMPTY: Layout = { balls: [] };
+
+/** The smaller corner error of a table read either end first. */
+function eitherEnd(found: TableCorners, truth: TableCorners): number {
+  const [a, b, c, d] = truth;
+  return Math.min(cornerError(found, truth), cornerError(found, [c, d, a, b]));
+}
+
+/** Changes the colour of a photo's pixels by the point of the table's plane they show. */
+function repaint(
+  image: PhotoImage,
+  cam: Camera,
+  paint: (x: number, y: number, rgb: [number, number, number]) => [number, number, number],
+): PhotoImage {
+  const data = new Uint8ClampedArray(image.data);
+  for (let v = 0; v < image.heightPx; v++) {
+    for (let u = 0; u < image.widthPx; u++) {
+      const p = imageToTableAtHeight(cam, { u: u + 0.5, v: v + 0.5 }, 0);
+      if (!p) continue;
+      const at = (v * image.widthPx + u) * 4;
+      const rgb: [number, number, number] = [
+        data[at] as number,
+        data[at + 1] as number,
+        data[at + 2] as number,
+      ];
+      data.set(paint(p.x, p.y, rgb), at);
+    }
+  }
+  return { ...image, data };
+}
 
 describe("findTable on synthetic photos", () => {
   test.each(TABLE_PRESETS.map((t) => [t.id, t] as const))(
@@ -190,15 +219,92 @@ describe("findTable on synthetic photos", () => {
     expect(error).toBeLessThan(3);
   });
 
+  // Any corner may be outside as long as part of every side is in view (2026-12-23): standing
+  // at the end of a table, both near corners are often cut off.
+  test("both near corners outside the photo are found when all four sides are partly in view", () => {
+    const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1") as TableSpec;
+    const cam = camera(table, { x: 0.25, y: -0.3, z: 0.3, ty: 0.2, focal: 760 });
+    const photo = renderPhoto(cam, table, setOf(table), EMPTY, { cloth: "#1f6b3a" });
+    const outside = photo.corners.filter((p) => p.u < 0 || p.u > WIDTH);
+    expect(outside).toHaveLength(2);
+    const found = findTable(photo.image, table, 0);
+    if (!found) throw new Error("table not found");
+    expect(eitherEnd(found.corners, photo.corners)).toBeLessThan(4);
+  });
+
   test("a corner farther outside the photo than the review screen has room for is not guessed at", () => {
     const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1") as TableSpec;
-    const cam = camera(table, { x: 0.5, y: 0.1, z: 0.9, tx: 0.15, ty: 0.5 });
+    const cam = camera(table, { x: -0.12, y: -0.12, z: 0.42, tx: 0.95, ty: 0.55, focal: 560 });
     const photo = renderPhoto(cam, table, setOf(table), EMPTY, { cloth: "#1f6b3a" });
-    const outside = photo.corners.filter(
-      (p) => p.u < 0 || p.u > WIDTH || p.v < -0.12 * HEIGHT || p.v > 1.12 * HEIGHT,
+    const farthest = Math.max(
+      ...photo.corners.map((p) =>
+        Math.max(-p.u / WIDTH, p.u / WIDTH - 1, -p.v / HEIGHT, p.v / HEIGHT - 1),
+      ),
     );
-    expect(outside).toHaveLength(1);
+    expect(farthest).toBeGreaterThan(CORNER_OUTSIDE_SHARE);
     expect(findTable(photo.image, table, 0)).toBeUndefined();
+  });
+
+  test.each(TABLE_PRESETS.map((t) => [t.id, t] as const))(
+    "%s: the far cushion's dark face is not taken for the rail",
+    (_id, table) => {
+      // The face of the far cushion, turned away from the lamp, is seen almost black between
+      // the bed and the cushion's top, which is lit again.
+      const cam = camera(table, { x: 0.1, y: -0.42, z: 0.5, ty: 0.45 });
+      const photo = renderPhoto(cam, table, setOf(table), EMPTY, { cloth: "#1f6b3a" });
+      const { lengthM } = table.playingArea;
+      const nose = table.cushion.noseHeightM;
+      const foot = (cam.position.y - lengthM) * (nose / cam.position.z);
+      const image = repaint(photo.image, cam, (x, y, rgb) =>
+        y > lengthM + foot && y < lengthM && x > 0 && x < table.playingArea.widthM
+          ? [12, 13, 12]
+          : rgb,
+      );
+      const found = findTable(image, table, nose);
+      if (!found) throw new Error("table not found");
+      expect(cornerError(found.corners, photo.corners)).toBeLessThan(2.5);
+    },
+  );
+
+  test("a second table of the same cloth and a shirt of its colour do not bend the outline", () => {
+    const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1") as TableSpec;
+    const { widthM, lengthM } = table.playingArea;
+    const cam = camera(table, { x: 0.2, y: -0.42, z: 0.55, ty: 0.5 });
+    const photo = renderPhoto(cam, table, setOf(table), rack(table), { cloth: "#2a6fb5" });
+    const image = repaint(photo.image, cam, (x, y, rgb) => {
+      // Behind the far rail, and somebody leaning over the right-hand one.
+      const behind = y > lengthM + 0.14 && y < lengthM + 1.4 && x > -0.3 && x < widthM + 0.5;
+      const leaning = Math.hypot(x - widthM - 0.2, y - 0.75 * lengthM) < 0.22;
+      return behind || leaning ? [42, 111, 181] : rgb;
+    });
+    const found = findTable(image, table, 0);
+    if (!found) throw new Error("table not found");
+    expect(cornerError(found.corners, photo.corners)).toBeLessThan(2.5);
+  });
+
+  test("a table away from the middle of the photo, with a large banner in the middle", () => {
+    const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1") as TableSpec;
+    const cam = camera(table, { x: 0.1, y: -0.9, z: 0.55, ty: 1.2, focal: 700 });
+    const photo = renderPhoto(cam, table, setOf(table), EMPTY, { cloth: "#1f6b3a" });
+    // A yellow banner over the middle, above the far rail.
+    const top = Math.min(...photo.corners.map((p) => p.v)) - 40;
+    const data = new Uint8ClampedArray(photo.image.data);
+    for (let v = 60; v < top; v++) {
+      for (let u = 60; u < WIDTH - 60; u++) data.set([214, 178, 40], (v * WIDTH + u) * 4);
+    }
+    const found = findTable({ ...photo.image, data }, table, 0);
+    if (!found) throw new Error("table not found");
+    expect(cornerError(found.corners, photo.corners)).toBeLessThan(2.5);
+  });
+
+  test("the same photo always gives the same corners, to the last bit", () => {
+    const table = TABLE_PRESETS.find((t) => t.id === "snooker-6@1") as TableSpec;
+    const cam = camera(table, { x: 0.05, y: -0.42, z: 0.62, ty: 0.47 });
+    const photo = renderPhoto(cam, table, setOf(table), rack(table), {
+      cloth: "#1f6b3a",
+      noise: 5,
+    });
+    expect(findTable(photo.image, table)).toEqual(findTable(photo.image, table));
   });
 
   test("a table that runs off the photo is not guessed at", () => {

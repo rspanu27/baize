@@ -1,9 +1,12 @@
 import { getBallSet, getTablePreset } from "@baize/tables";
+import { CORNER_OUTSIDE_SHARE } from "@baize/vision";
 import type { TableCorners } from "@baize/vision";
 import { describe, expect, test } from "vitest";
 import { fitWithin } from "./decode";
 import {
+  MAX_ROOM,
   MESSAGE_RUN_FAILED,
+  PAD_FRACTION,
   reviewStatus,
   MESSAGE_BAULK_END,
   MESSAGE_INVALID,
@@ -20,6 +23,7 @@ import {
   removeReviewBall,
   reviewBalls,
   reviewMessages,
+  roomFor,
   setBallKind,
   summaryText,
   turnCorners,
@@ -61,6 +65,23 @@ describe("corners", () => {
     // The others stay as they were, and the input is not changed.
     expect(far[0]).toEqual(corners[0]);
     expect(corners[2]).toEqual({ u: 5, v: 6 });
+  });
+
+  test("the room around the photo grows with a corner far outside it, up to a limit", () => {
+    const inside = defaultCorners(1000, 500);
+    expect(roomFor(inside, 1000, 500)).toBe(PAD_FRACTION);
+    const at = (v: number): TableCorners => [{ u: 200, v }, inside[1], inside[2], inside[3]];
+    // 25 % below the photo, and 5 % more to take hold of the handle.
+    expect(roomFor(at(625), 1000, 500)).toBeCloseTo(0.3);
+    expect(paddedArea(1000, 500, 0.3)).toEqual({ x: -300, y: -150, w: 1600, h: 800 });
+    // A corner as far out as the table finder allows still has its handle inside the area.
+    const farthest = at(500 * (1 + CORNER_OUTSIDE_SHARE));
+    expect(roomFor(farthest, 1000, 500)).toBeGreaterThan(CORNER_OUTSIDE_SHARE);
+    expect(roomFor(at(5000), 1000, 500)).toBe(MAX_ROOM);
+    // With more room a corner can be moved farther out.
+    expect(moveCorner(inside, 0, { u: 200, v: 640 }, 1000, 500)[0].v).toBe(560);
+    expect(moveCorner(inside, 0, { u: 200, v: 640 }, 1000, 500, 0.3)[0].v).toBe(640);
+    expect(nudgeCorner(at(640), 0, 0, 100, 1000, 500, 0.3)[0].v).toBe(650);
   });
 
   test("arrow keys step by 1 px, or 10 px with Shift, and nudging clamps", () => {

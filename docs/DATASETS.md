@@ -120,7 +120,10 @@ What is left:
     cushion noses meet; the "true" ones sit on the rail beyond the pocket mouths. Those
     tables have wider rails, and their sights are farther behind the nose than the
     3 11/16 in that `POOL_SIGHT_SETBACK_M` assumes. The share of tables found right is
-    therefore understated, probably by about five points.
+    therefore understated, probably by about five points. **Corrected 2026-12-23: mostly
+    wrong.** Laid flat, the far side of these pictures shows the found outline running along
+    the foot of the far cushion, below its dark face, and not along the rail. The new table
+    finder places all of these but one within 3 % of the same truth.
   - The rest are real. In end views of the Predator tables (pictures 109 to 130) the
     surroundings have the cloth's own hue (dark-blue carpet and banners), which the cloth
     test accepts as cloth in shadow, while a dark line along the cushion noses parts the
@@ -424,6 +427,69 @@ How far to trust these:
   revisiting with the naming (stage B's open question), not a fault of the detector.
 - Position error halved with corners given because a box's centre is a better ball centre than
   a disc fitted to the not-cloth pixels, which a shadow or a neighbour pulls aside.
+
+## The table finder rewritten (2026-12-23)
+
+Asked by the owner whether rules could still beat the model. For finding balls they do not
+(94.2 % against 98.8 %, above); finding the table is done by rules already and was the weak
+step. Measured for the first time on pictures taken like a phone photo, it was far weaker than
+pix2pockets had shown: pix2pockets is broadcast frames with the whole table in view and a cloth
+that nothing else in the picture matches.
+
+Three sets, each table counted as right when every corner is within 3 % of the table length:
+
+| Set | Pictures | Before | Now |
+| --- | --- | --- | --- |
+| pix2pockets, truth from the sights | 231 | 188 (81.4 %) | 216 (93.5 %) |
+| Instagram screenshots, judged by eye (below) | 33 | 8 (24 %) | 28 (85 %) |
+| Rendered, first 300: a part of every side in view | 195 | 29 (15 %) | 109 (56 %) |
+| Rendered, next 300, not looked at while working | 187 | 33 (18 %) | 96 (51 %) |
+
+- **What a wrong answer costs:** of the rendered pictures for which a table was reported, the
+  wrong ones fell from 158 of 220 to 69 of 275; on pix2pockets from 25 of 213 to 5 of 221. The
+  other pictures give no table, and the corners are placed by hand.
+- **The screenshots have no measured truth.** The outline found was drawn over each picture and
+  looked at; 28 follow the cushions. The old finder's corners were then compared with those. The
+  screenshots were looked at while working, and six of the 33 are of one table.
+- **The rendered pictures are harder than most photos** (very dark rooms, burnt-out cloth, wood
+  of the cloth's hue), and 218 of the 600 leave a side of the table out of view or a corner
+  farther outside than the finder accepts. Those are not in the table; six of them were
+  reported as a table all the same, one of them rightly (before: 43, none rightly).
+- pix2pockets and the first 300 rendered pictures were used to set the finder's numbers.
+
+What was wrong, in the order of how much it cost:
+
+1. **Corners outside the photo.** One was allowed; standing at the end of a table, both near
+   ones are often cut off. Now any may be, up to 35 % of the photo's size, if at least a quarter
+   of every side is in view.
+2. **Anything of the cloth's colour touching the table** (a second table behind it, a shirt)
+   became part of its outline. Now straight edges are looked for, and the four that look most
+   like a table are taken.
+3. **The dark face of a far cushion** was taken for the end of the cloth, 10 to 30 cm short of
+   the rail. Now the picture is read across each side to find where the rail begins.
+4. **The cloth's colour** was read only from the middle of the photo. Now several likely colours
+   are tried.
+
+The whole import on pix2pockets, with the detector and nothing given: 216 pictures (188), balls
+found 98.2 % (98.8 %), named 91.8 % (93.0 %), position error median 0.18 % and 95th percentile
+0.88 %, 0.02 false balls per picture. The shares fall a little because 28 harder pictures are now
+counted. Corners given: unchanged.
+
+Time to find the table, alone on the laptop: median 0.1 s and 0.5 s at worst (before: 0.02 s and
+0.1 s).
+
+Still not found, or found wrong:
+
+- grey or white cloth beside rails and floors of the same grey (three of the five screenshots);
+- cloth and rail of nearly the same colour (red cloth, reddish wood): the rail's outer edge is
+  taken;
+- a side out of view, or a corner more than 35 % outside (two screenshots);
+- a table that covers less than about 4 % of the picture (ten of the 15 pix2pockets misses are
+  such wide shots, and give no table);
+- in one pix2pockets picture the long and the short sides are swapped.
+
+To repeat it: `test/realSet.test.ts` and `test/renderedSet.test.ts` in `packages/vision` (see
+its README).
 
 ## Credits and attribution for the shipped model
 

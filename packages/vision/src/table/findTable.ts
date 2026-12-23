@@ -9,40 +9,41 @@ import { homographyFromCorners, tableToImage } from "../geometry/homography";
 import { toWorkImage } from "../image/pixels";
 import type { WorkImage } from "../image/pixels";
 import type { Camera, ImagePoint, PhotoImage, TableCorners } from "../types";
-import { clothMask, findClothModel, hasClothHue } from "./clothModel";
+import { clothMask, clothCandidates, hasClothHue, tintMask } from "./clothModel";
 import type { ClothModel } from "./clothModel";
-import {
-  clipToRect,
-  convexHull,
-  cross,
-  enclosingQuad,
-  fitLine,
-  intersectLines,
-  polygonArea,
-} from "./quad";
+import { chooseQuad } from "./chooseQuad";
+import type { OutlineShape } from "./chooseQuad";
+import { settleOutline } from "./railEdges";
+import { edgeLines, edgePixels } from "./outlineLines";
+import { cross } from "./quad";
 import type { Pt } from "./quad";
 
 /**
  * Finding the table in a photo.
  *
- * 1. The cloth colour is read from the middle of the photo (`clothModel.ts`).
- * 2. The cloth is the connected area of that colour around the middle. Cushions are covered
- *    in the same cloth, so the area runs out to where the cushions meet the wooden rails.
- * 3. Its outline is reduced to the four straight sides that enclose it. Pockets cut the
- *    corners off; the corners are where the sides meet when extended.
- * 4. Each side is fitted again to the edge pixels along it, for accuracy finer than a pixel.
- * 5. That quadrilateral is the playing area plus the cushions all round. The playing area's
- *    own corners are found by mapping the rectangle that is one cushion depth smaller.
+ * 1. The likely cloth colours are read from the photo, its middle first (`clothModel.ts`).
+ * 2. For each colour the cloth is the connected area of it around the middle, by several
+ *    tests from free to strict. Cushions are covered in the same cloth, so the area runs out
+ *    to where the cushions meet the wooden rails.
+ * 3. Straight edges of that area are found (`outlineLines.ts`), and the four that together
+ *    look most like a table seen by a camera are taken (`chooseQuad.ts`). Things of the
+ *    cloth's colour that touch the table in the picture (a shirt, a second table behind it)
+ *    add edges but do not move the table's.
+ * 4. Each side is settled where the cloth ends at the rail (`railEdges.ts`): the area of
+ *    step 2 often stops at the foot of the far cushions, whose faces are darker than the bed.
+ * 5. The clearest outline over all colours and tests is kept, or none if it is not clear
+ *    enough. It is the playing area plus the cushions all round: the playing area's own
+ *    corners are found by mapping the rectangle that is one cushion depth smaller.
  *
  * Limits, stated plainly. The outline is taken to lie in one plane at the height of the
  * cushion noses (the rail tops may be a little higher or lower), and the depth of a cushion
  * is a typical value, not this table's. Both move the corners by a centimetre or two at
  * worst. Which end of the table is the baulk
  * end cannot be seen from the outline: the end nearer the camera is taken as baulk, and the
- * result says that this was a guess. One corner may be outside the photo (decided with the
- * user on 2026-11-15): the two sides that meet there are seen in part and are extended to
- * find it. A table with more cut off, or with a side along the edge of the photo, gives
- * nothing, and the corners are placed by hand.
+ * result says that this was a guess. Corners may be outside the photo, up to
+ * `CORNER_OUTSIDE_SHARE` of its size, as long as a part of every side can be seen: the sides
+ * are extended to find them. A table with a whole side out of view gives nothing, and the
+ * corners are placed by hand.
  */
 
 export interface FoundTable {
@@ -58,37 +59,86 @@ export interface FoundTable {
 
 /** Longer side of the working copy of the photo, pixels. Enough for corners; fast. */
 const WORK_SIDE = 480;
-/** The cloth must cover at least this share of the photo. */
-const MIN_AREA_SHARE = 0.06;
-/** The cloth area must fill at least this share of its four-sided outline. */
-const MIN_FILL = 0.8;
 /**
  * A corner found outside the photo may lie at most this share of the photo's width (or
- * height) beyond its edge. The review screen leaves the same room around the photo.
+ * height) beyond its edge. The review screen makes as much room around the photo as the
+ * corners need.
  */
-export const CORNER_OUTSIDE_SHARE = 0.12;
-/** Of each side that runs out of the photo, at least this share must be in view. */
-const MIN_SIDE_IN_VIEW = 0.5;
-/** Share of the outline's edge pixels that may lie on the border of the photo without its being cut off. */
-const MAX_BORDER_SHARE = 0.03;
+export const CORNER_OUTSIDE_SHARE = 0.35;
 /** Two readings of the corners whose fits differ by less than this fit equally well. */
 const FIT_TIE = 1e-3;
 /** A difference in log focal length smaller than this does not decide between readings. */
 const FOCAL_ODD_MARGIN = 0.25;
 /** How far the cloth area is worn down and grown back, working pixels. */
 const OPEN_PX = 3;
-/** Edge pixels within these distances (working pixels) of a side are used to refit it, in turn. */
-const REFIT_BANDS = [8, 4, 2.5];
-/** In the second fit of a side, edge pixels farther than this from the first fit are left out. */
-const REFIT_KEEP = 1.5;
 /** Opposite sides whose lengths in the photo differ by less than this share show no perspective to speak of. */
 const FLAT_VIEW = 0.2;
 
-/** The connected area of cloth that covers most of the middle of the picture. */
-function clothRegion(
-  img: WorkImage,
-  mask: Uint8Array,
-): { region: Uint8Array; size: number } | undefined {
+/** Longer side of the finer copy in which the sides are settled, pixels. */
+const CLOSE_SIDE = 1200;
+/** At most this many straight edges of a cloth area are compared, each with at least so many pixels. */
+const MOST_LINES = 24;
+const FEWEST_ON_LINE = 12;
+/** Two outlines whose corners are all this near each other are the same, working pixels. */
+const SAME_OUTLINE = 1.5;
+/**
+ * The score of an outline is that of `chooseQuad` (up to about 2.5) plus how clearly the
+ * cloth ends along its sides (0 to 1). One above `SURE` is taken without looking further;
+ * one below `LEAST` is not reported. Set on real and rendered pictures (docs/DATASETS.md,
+ * 2026-12-23): at 2.3 nearly every right outline is kept and most wrong ones are not.
+ */
+const SURE = 2.6;
+const LEAST = 2.3;
+/** A cloth with less tint than this is grey, black or white: only its brightness sets it apart. */
+const NEUTRAL_TINT = 0.12;
+/** Brightness, as a share of the cloth's, that a neutral cloth keeps to in the strictest test. */
+const EVEN_DARKEST = 0.72;
+const EVEN_BRIGHTEST = 1.4;
+/** What an area's size counts beside the part of it in the middle of the picture. */
+const SIZE_COUNTS = 0.02;
+
+/**
+ * Where the cloth may be: the connected area around the middle of the picture, by several
+ * tests from the freest to the strictest. A free test keeps the cloth in one piece across
+ * shadows but may take in a rail of the cloth's own hue; a strict one leaves the rail out but
+ * may lose cloth in shadow. A neutral cloth gets one more, stricter in brightness, and that
+ * once more with thin necks cut, because floors and walls are often of the same grey. Each
+ * area gives its own outline and the clearest of them is kept.
+ */
+function clothAreas(img: WorkImage, cloth: ClothModel): (() => Uint8Array | undefined)[] {
+  const usual = clothMask(img, cloth);
+  const strict = tintMask(img, cloth);
+  const loose = usual.slice();
+  for (let at = 0; at < loose.length; at++) {
+    if (
+      loose[at] !== 1 &&
+      hasClothHue(cloth, img.y[at] as number, img.cb[at] as number, img.cr[at] as number)
+    ) {
+      loose[at] = 1;
+    }
+  }
+  const areas = [loose, usual, strict].map((mask) => () => clothRegion(img, mask));
+  if (Math.hypot(cloth.tintB, cloth.tintR) < NEUTRAL_TINT) {
+    const even = strict.map((v, at) => {
+      const luma = img.y[at] as number;
+      return v === 1 && luma > EVEN_DARKEST * cloth.y && luma < EVEN_BRIGHTEST * cloth.y ? 1 : 0;
+    });
+    areas.push(
+      () => clothRegion(img, even),
+      () => {
+        const whole = clothRegion(img, even);
+        return whole ? opened(img, whole) : undefined;
+      },
+    );
+  }
+  return areas;
+}
+
+/**
+ * The connected area of cloth that covers most of the middle of the picture. Size counts a
+ * little too, for a table that is not in the middle at all.
+ */
+function clothRegion(img: WorkImage, mask: Uint8Array): Uint8Array | undefined {
   const { width, height } = img;
   const label = new Int32Array(width * height).fill(-1);
   const stack = new Int32Array(width * height);
@@ -97,12 +147,10 @@ function clothRegion(
   const cy0 = Math.floor(height * 0.3);
   const cy1 = Math.ceil(height * 0.7);
   let bestLabel = -1;
-  let bestCentral = 0;
-  let bestSize = 0;
+  let best = 0;
   let next = 0;
-  // Only areas that start in the middle matter; fill from every unvisited cloth pixel there.
-  for (let j = cy0; j < cy1; j++) {
-    for (let i = cx0; i < cx1; i++) {
+  for (let j = 0; j < height; j++) {
+    for (let i = 0; i < width; i++) {
       const start = j * width + i;
       if (mask[start] !== 1 || label[start] !== -1) continue;
       const id = next++;
@@ -134,27 +182,23 @@ function clothRegion(
           stack[top++] = at + width;
         }
       }
-      if (central > bestCentral) {
-        bestCentral = central;
+      if (central + SIZE_COUNTS * size > best) {
+        best = central + SIZE_COUNTS * size;
         bestLabel = id;
-        bestSize = size;
       }
     }
   }
   if (bestLabel < 0) return undefined;
   const region = new Uint8Array(width * height);
   for (let at = 0; at < region.length; at++) if (label[at] === bestLabel) region[at] = 1;
-  return { region, size: bestSize };
+  return region;
 }
 
 /**
  * The region with everything thinner than about twice `OPEN_PX` removed: worn down by that
  * many pixels, reduced to the piece that covers the middle, and grown back.
  */
-function opened(
-  img: WorkImage,
-  region: Uint8Array,
-): { region: Uint8Array; size: number } | undefined {
+function opened(img: WorkImage, region: Uint8Array): Uint8Array | undefined {
   const { width, height } = img;
   const pass = (src: Uint8Array, grow: boolean): Uint8Array => {
     let cur = src;
@@ -177,161 +221,64 @@ function opened(
   };
   const core = clothRegion(img, pass(region, false));
   if (!core) return undefined;
-  const grown = pass(core.region, true);
-  let size = 0;
+  const grown = pass(core, true);
   // Growing back never goes beyond what was there.
-  for (let at = 0; at < grown.length; at++) {
-    if (grown[at] === 1 && region[at] === 1) size++;
-    else grown[at] = 0;
-  }
-  return { region: grown, size };
+  for (let at = 0; at < grown.length; at++) if (region[at] !== 1) grown[at] = 0;
+  return grown;
 }
 
-/**
- * Outer edge pixels of a region: the first and last pixel of every row and every column.
- * `inner` leaves out those on the border of the photo, which are where the photo ends, not
- * where the table does.
- */
-function outline(
+interface Outline {
+  /** Corners of the cloth out to the rails, going round, in pixels of the working copy. */
+  corners: Pt[];
+  cloth: ClothModel;
+  score: number;
+}
+
+/** True when every corner of one outline is beside the same corner of the other. */
+function sameOutline(a: readonly Pt[], b: readonly Pt[]): boolean {
+  return a.every((p, i) => {
+    const q = b[i] as Pt;
+    return Math.hypot(p.x - q.x, p.y - q.y) < SAME_OUTLINE;
+  });
+}
+
+/** The clearest outline over the likely cloth colours and the tests for each, if clear enough. */
+function clearestOutline(
   img: WorkImage,
-  region: Uint8Array,
-): { points: Pt[]; inner: Pt[]; onBorder: number } {
-  const { width, height } = img;
-  const seen = new Uint8Array(width * height);
-  const points: Pt[] = [];
-  const inner: Pt[] = [];
-  let onBorder = 0;
-  const add = (x: number, y: number): void => {
-    const at = y * width + x;
-    if (seen[at] === 1) return;
-    seen[at] = 1;
-    // Pixel centres.
-    const p = { x: x + 0.5, y: y + 0.5 };
-    points.push(p);
-    if (x === 0 || y === 0 || x === width - 1 || y === height - 1) onBorder++;
-    else inner.push(p);
-  };
-  for (let y = 0; y < height; y++) {
-    let first = -1;
-    let last = -1;
-    for (let x = 0; x < width; x++) {
-      if (region[y * width + x] === 1) {
-        if (first < 0) first = x;
-        last = x;
-      }
-    }
-    if (first >= 0) {
-      add(first, y);
-      add(last, y);
+  /** The same photo, finer, for settling the sides. */
+  close: WorkImage,
+  shape: OutlineShape,
+  noseHeightM: number,
+): Outline | undefined {
+  const reach = Math.ceil(Math.hypot(img.width, img.height)) + 2;
+  const k = img.scale / close.scale;
+  let best: Outline | undefined;
+  for (const cloth of clothCandidates(img)) {
+    const tried: Pt[][] = [];
+    for (const area of clothAreas(img, cloth)) {
+      const region = area();
+      if (!region) continue;
+      const edge = edgePixels(region, img.width, img.height);
+      const lines = edgeLines(edge, reach, MOST_LINES, FEWEST_ON_LINE);
+      const quad = chooseQuad(lines, region, img.width, img.height, reach, shape);
+      if (!quad || tried.some((t) => sameOutline(t, quad.corners))) continue;
+      tried.push(quad.corners);
+      const rough = quad.corners.map((p) => ({ x: p.x * k, y: p.y * k }));
+      const settled = settleOutline(close, cloth, rough, shape, noseHeightM);
+      if (!settled) continue;
+      const score = quad.score + settled.clear;
+      if (best && score <= best.score) continue;
+      best = { corners: settled.corners.map((p) => ({ x: p.x / k, y: p.y / k })), cloth, score };
+      if (score > SURE) return best;
     }
   }
-  for (let x = 0; x < width; x++) {
-    let first = -1;
-    let last = -1;
-    for (let y = 0; y < height; y++) {
-      if (region[y * width + x] === 1) {
-        if (first < 0) first = y;
-        last = y;
-      }
-    }
-    if (first >= 0) {
-      add(x, first);
-      add(x, last);
-    }
-  }
-  return { points, inner, onBorder };
-}
-
-/** Refits the four sides to the edge pixels along them and returns the new corners. */
-function refine(quad: readonly Pt[], edge: readonly Pt[], band: number): Pt[] | undefined {
-  const centre = {
-    x: quad.reduce((s, p) => s + p.x, 0) / 4,
-    y: quad.reduce((s, p) => s + p.y, 0) / 4,
-  };
-  const lines: { point: Pt; dir: Pt }[] = [];
-  for (let i = 0; i < 4; i++) {
-    const a = quad[i] as Pt;
-    const b = quad[(i + 1) % 4] as Pt;
-    const len = Math.hypot(b.x - a.x, b.y - a.y);
-    if (!(len > 0)) return undefined;
-    const nx = (b.y - a.y) / len;
-    const ny = -(b.x - a.x) / len;
-    // Edge pixels near this side, away from its ends (where pockets cut the corners off).
-    const near = edge.filter((p) => {
-      const along = ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (len * len);
-      const off = (p.x - a.x) * nx + (p.y - a.y) * ny;
-      return along > 0.12 && along < 0.88 && Math.abs(off) < band;
-    });
-    let fitted = near.length >= 8 ? fitLine(near) : undefined;
-    if (fitted) {
-      // Once more without the pixels that lie off the line (a pocket's lip, a hand).
-      const first = fitted;
-      const close = near.filter(
-        (p) =>
-          Math.abs((p.x - first.point.x) * first.dir.y - (p.y - first.point.y) * first.dir.x) <
-          REFIT_KEEP,
-      );
-      if (close.length >= 8) fitted = fitLine(close) ?? fitted;
-    }
-    if (!fitted) {
-      lines.push({ point: a, dir: { x: (b.x - a.x) / len, y: (b.y - a.y) / len } });
-      continue;
-    }
-    // Edge pixel centres are half a pixel inside the true edge: move the line out by that.
-    const ox = -fitted.dir.y;
-    const oy = fitted.dir.x;
-    const side = (fitted.point.x - centre.x) * ox + (fitted.point.y - centre.y) * oy >= 0 ? 1 : -1;
-    lines.push({
-      point: { x: fitted.point.x + 0.5 * side * ox, y: fitted.point.y + 0.5 * side * oy },
-      dir: fitted.dir,
-    });
-  }
-  const corners: Pt[] = [];
-  for (let i = 0; i < 4; i++) {
-    const prev = lines[(i + 3) % 4] as { point: Pt; dir: Pt };
-    const cur = lines[i] as { point: Pt; dir: Pt };
-    const meet = intersectLines(
-      prev.point,
-      { x: prev.point.x + prev.dir.x, y: prev.point.y + prev.dir.y },
-      cur.point,
-      { x: cur.point.x + cur.dir.x, y: cur.point.y + cur.dir.y },
-    );
-    if (!meet) return undefined;
-    corners.push(meet);
-  }
-  return corners;
-}
-
-/**
- * True when exactly one corner of the outline is outside the photo and the two sides that
- * meet there are mostly in view, so that extending them is safe. (How far outside the
- * playing area's own corner may be is checked once it is known.)
- */
-function oneCornerOut(quad: readonly ImagePoint[], widthPx: number, heightPx: number): boolean {
-  const isOut = (p: ImagePoint): boolean => p.u < 0 || p.u > widthPx || p.v < 0 || p.v > heightPx;
-  const out = quad.flatMap((p, i) => (isOut(p) ? [i] : []));
-  if (out.length !== 1) return false;
-  const i = out[0] as number;
-  const o = quad[i] as ImagePoint;
-  // Share of each side from its other corner (in view) to `o` that lies inside the photo.
-  const inView = (n: ImagePoint): number => {
-    let t = 1;
-    if (o.u < 0) t = Math.min(t, (0 - n.u) / (o.u - n.u));
-    if (o.u > widthPx) t = Math.min(t, (widthPx - n.u) / (o.u - n.u));
-    if (o.v < 0) t = Math.min(t, (0 - n.v) / (o.v - n.v));
-    if (o.v > heightPx) t = Math.min(t, (heightPx - n.v) / (o.v - n.v));
-    return t;
-  };
-  return (
-    inView(quad[(i + 1) % 4] as ImagePoint) >= MIN_SIDE_IN_VIEW &&
-    inView(quad[(i + 3) % 4] as ImagePoint) >= MIN_SIDE_IN_VIEW
-  );
+  return best && best.score >= LEAST ? best : undefined;
 }
 
 /**
  * Finds the table in a photo, or returns undefined when it cannot be found with confidence
- * (no clear cloth, more than one corner cut off by the edge of the photo, or the outline is
- * not a table seen from above).
+ * (no clear cloth, a whole side out of view, or an outline that is not a table seen from
+ * above).
  */
 export function findTable(
   image: PhotoImage,
@@ -341,44 +288,19 @@ export function findTable(
 ): FoundTable | undefined {
   const img = toWorkImage(image, WORK_SIDE);
   if (img.width < 16 || img.height < 16) return undefined;
-  const cloth = findClothModel(img);
-  if (!cloth) return undefined;
-  // The faces of the far cushions are the cloth turned away from the light, much darker
-  // than the bed. Left out, they cut the cushion tops off from the bed, and the outline
-  // would stop at the bed on those sides and at the rails on the others. Anything with the
-  // cloth's hue joins the area.
-  const mask = clothMask(img, cloth);
-  for (let at = 0; at < mask.length; at++) {
-    if (
-      mask[at] !== 1 &&
-      hasClothHue(cloth, img.y[at] as number, img.cb[at] as number, img.cr[at] as number)
-    ) {
-      mask[at] = 1;
-    }
-  }
-  const whole = clothRegion(img, mask);
-  if (!whole) return undefined;
-  // Things of the cloth's colour that touch the table in the picture (a shirt, a chalk, a
-  // reflection) hang on to it by a thin neck: wear the area down and grow it back.
-  const found = opened(img, whole.region);
-  if (!found || found.size < MIN_AREA_SHARE * img.width * img.height) return undefined;
-  const edge = outline(img, found.region);
-  // A table that runs off the photo. Its outline along the edge of the photo is left out;
-  // where one corner is cut off, the outline then has a short side across the corner, which
-  // the four-sided fit removes by extending its neighbours. Whether that is what happened
-  // is checked below, once the corners are known.
-  const cut = edge.onBorder > MAX_BORDER_SHARE * edge.points.length;
-  const points = cut ? edge.inner : edge.points;
-  const hull = convexHull(points);
-  const rough = enclosingQuad(hull);
-  if (!rough) return undefined;
-  if (found.size < MIN_FILL * polygonArea(clipToRect(rough, img.width, img.height))) {
-    return undefined;
-  }
-  // From a wide band to a narrow one: the first outline can be a few pixels off where
-  // something sticks out of the cloth area at a corner.
-  let fine = rough;
-  for (const band of REFIT_BANDS) fine = refine(fine, points, band) ?? fine;
+  const found = clearestOutline(
+    img,
+    toWorkImage(image, CLOSE_SIDE),
+    {
+      widthM: table.playingArea.widthM + 2 * CUSHION_TOP_DEPTH_M,
+      lengthM: table.playingArea.lengthM + 2 * CUSHION_TOP_DEPTH_M,
+      depthM: CUSHION_TOP_DEPTH_M,
+    },
+    cornerHeightM,
+  );
+  if (!found) return undefined;
+  const { corners: fine, cloth } = found;
+  const cut = fine.some((p) => p.x < 0 || p.y < 0 || p.x > img.width || p.y > img.height);
 
   // Into photo pixels, and into the order in which a table's corners appear from above:
   // clockwise on the screen (v grows downwards).
@@ -391,7 +313,6 @@ export function findTable(
   // Table corners (0,0), (W,0), (W,L), (0,L) are counter-clockwise in table coordinates with
   // y up, which is counter-clockwise in the image too only if v pointed up; v points down.
   if (turn > 0) quad = [...quad].reverse();
-  if (cut && !oneCornerOut(quad, image.widthPx, image.heightPx)) return undefined;
 
   const d = CUSHION_TOP_DEPTH_M;
   const outerW = table.playingArea.widthM + 2 * d;

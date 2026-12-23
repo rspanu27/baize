@@ -38,18 +38,30 @@ export function tintOf(y: number, c: number): number {
   return c / (y + TINT_FLOOR);
 }
 
-/** Finds the cloth colour from the middle of the picture, or undefined if there is none. */
-export function findClothModel(img: WorkImage): ClothModel | undefined {
-  const x0 = Math.floor((img.width * (1 - SEED_WINDOW)) / 2);
-  const x1 = Math.ceil((img.width * (1 + SEED_WINDOW)) / 2);
-  const y0 = Math.floor((img.height * (1 - SEED_WINDOW)) / 2);
-  const y1 = Math.ceil((img.height * (1 + SEED_WINDOW)) / 2);
+/** Cells along each axis of the tint histogram. */
+const TINT_BINS = 48;
+const tintBin = (t: number): number =>
+  Math.max(0, Math.min(TINT_BINS - 1, Math.floor((t + 1.2) * (TINT_BINS / 2.4))));
+
+/**
+ * The commonest colours, by tint, in the part of the picture that is `window` of its width
+ * and height about its middle: at most `most`, the commonest first, each at least
+ * `leastShare` of that part.
+ */
+function commonColours(
+  img: WorkImage,
+  window: number,
+  most: number,
+  leastShare: number,
+): ClothModel[] {
+  const x0 = Math.floor((img.width * (1 - window)) / 2);
+  const x1 = Math.ceil((img.width * (1 + window)) / 2);
+  const y0 = Math.floor((img.height * (1 - window)) / 2);
+  const y1 = Math.ceil((img.height * (1 + window)) / 2);
   // Histogram of tint alone (two axes): cloth of any brightness, lit or shaded, falls in the
   // same few cells, so the fullest cell is the cloth even when something evenly lit (a
   // floor, a wall) shares the middle of the picture.
-  const TB = 48;
-  const tintBin = (t: number): number =>
-    Math.max(0, Math.min(TB - 1, Math.floor((t + 1.2) * (TB / 2.4))));
+  const TB = TINT_BINS;
   const hist = new Uint32Array(TB * TB);
   for (let j = y0; j < y1; j++) {
     for (let i = x0; i < x1; i++) {
@@ -60,65 +72,91 @@ export function findClothModel(img: WorkImage): ClothModel | undefined {
       hist[a * TB + b] = (hist[a * TB + b] as number) + 1;
     }
   }
-  // The fullest 3 x 3 block of cells, so that a colour on the border of two cells is not
-  // split in half.
-  let best = -1;
-  let bestCount = 0;
-  for (let a = 1; a < TB - 1; a++) {
-    for (let b = 1; b < TB - 1; b++) {
-      let count = 0;
-      for (let da = -1; da <= 1; da++) {
-        for (let db = -1; db <= 1; db++) count += hist[(a + da) * TB + b + db] as number;
-      }
-      if (count > bestCount) {
-        bestCount = count;
-        best = a * TB + b;
-      }
-    }
-  }
   const total = (x1 - x0) * (y1 - y0);
-  if (best < 0 || total === 0) return undefined;
-  const bestA = Math.floor(best / TB);
-  const bestB = best % TB;
+  const out: ClothModel[] = [];
+  for (let round = 0; round < most; round++) {
+    // The fullest 3 x 3 block of cells, so that a colour on the border of two cells is not
+    // split in half.
+    let best = -1;
+    let bestCount = 0;
+    for (let a = 1; a < TB - 1; a++) {
+      for (let b = 1; b < TB - 1; b++) {
+        let count = 0;
+        for (let da = -1; da <= 1; da++) {
+          for (let db = -1; db <= 1; db++) count += hist[(a + da) * TB + b + db] as number;
+        }
+        if (count > bestCount) {
+          bestCount = count;
+          best = a * TB + b;
+        }
+      }
+    }
+    if (best < 0 || total === 0) break;
+    const bestA = Math.floor(best / TB);
+    const bestB = best % TB;
 
-  // Mean and spread of the pixels in and next to that cell, any brightness.
-  let n = 0;
-  let sy = 0;
-  let sb = 0;
-  let sr = 0;
-  let sbb = 0;
-  let srr = 0;
-  for (let j = y0; j < y1; j++) {
-    for (let i = x0; i < x1; i++) {
-      const at = j * img.width + i;
-      const luma = img.y[at] as number;
-      const tb = tintOf(luma, img.cb[at] as number);
-      const tr = tintOf(luma, img.cr[at] as number);
-      if (Math.abs(tintBin(tb) - bestA) > 1 || Math.abs(tintBin(tr) - bestB) > 1) continue;
-      n++;
-      sy += luma;
-      sb += tb;
-      sr += tr;
-      sbb += tb * tb;
-      srr += tr * tr;
+    // Mean and spread of the pixels in and next to that cell, any brightness.
+    let n = 0;
+    let sy = 0;
+    let sb = 0;
+    let sr = 0;
+    let sbb = 0;
+    let srr = 0;
+    for (let j = y0; j < y1; j++) {
+      for (let i = x0; i < x1; i++) {
+        const at = j * img.width + i;
+        const luma = img.y[at] as number;
+        const tb = tintOf(luma, img.cb[at] as number);
+        const tr = tintOf(luma, img.cr[at] as number);
+        if (Math.abs(tintBin(tb) - bestA) > 1 || Math.abs(tintBin(tr) - bestB) > 1) continue;
+        n++;
+        sy += luma;
+        sb += tb;
+        sr += tr;
+        sbb += tb * tb;
+        srr += tr * tr;
+      }
+    }
+    if (n < leastShare * total) break;
+    const y = sy / n;
+    const tintB = sb / n;
+    const tintR = sr / n;
+    const spread = Math.sqrt(
+      Math.max(0, sbb / n - tintB * tintB) + Math.max(0, srr / n - tintR * tintR),
+    );
+    out.push({
+      y,
+      tintB,
+      tintR,
+      tintRadius: Math.max(MIN_TINT_RADIUS, TINT_SPREAD_FACTOR * spread),
+      yMin: DARKEST * y,
+      yMax: Math.min(255, BRIGHTEST * y + 10),
+    });
+    // The next colour is a clearly different one.
+    for (let a = Math.max(0, bestA - 2); a <= Math.min(TB - 1, bestA + 2); a++) {
+      for (let b = Math.max(0, bestB - 2); b <= Math.min(TB - 1, bestB + 2); b++)
+        hist[a * TB + b] = 0;
     }
   }
-  // The cloth must be a good part of the middle of the picture.
-  if (n < 0.25 * total) return undefined;
-  const y = sy / n;
-  const tintB = sb / n;
-  const tintR = sr / n;
-  const spread = Math.sqrt(
-    Math.max(0, sbb / n - tintB * tintB) + Math.max(0, srr / n - tintR * tintR),
-  );
-  return {
-    y,
-    tintB,
-    tintR,
-    tintRadius: Math.max(MIN_TINT_RADIUS, TINT_SPREAD_FACTOR * spread),
-    yMin: DARKEST * y,
-    yMax: Math.min(255, BRIGHTEST * y + 10),
-  };
+  return out;
+}
+
+/** Finds the cloth colour from the middle of the picture, or undefined if there is none. */
+export function findClothModel(img: WorkImage): ClothModel | undefined {
+  return commonColours(img, SEED_WINDOW, 1, 0.25)[0];
+}
+
+/**
+ * Colours the cloth may have, the likeliest first: the commonest in the middle of the
+ * picture, then the others there, then the commonest in the whole picture (a table that is
+ * not in the middle).
+ */
+export function clothCandidates(img: WorkImage): ClothModel[] {
+  const out = commonColours(img, SEED_WINDOW, 3, 0.15);
+  for (const m of commonColours(img, 1, 4, 0.04)) {
+    if (out.every((o) => Math.hypot(o.tintB - m.tintB, o.tintR - m.tintR) > 0.1)) out.push(m);
+  }
+  return out;
 }
 
 /** A cloth with at least this much tint has a hue that shadow does not change. */
@@ -188,6 +226,20 @@ export function clothMask(
         if (shade && darker) shade[at] = 1;
       }
     }
+  }
+  return mask;
+}
+
+/** True where a pixel has the cloth's tint and a brightness near the cloth's: no allowance for deep shade. */
+export function tintMask(img: WorkImage, model: ClothModel): Uint8Array {
+  const mask = new Uint8Array(img.width * img.height);
+  const r2 = model.tintRadius * model.tintRadius;
+  for (let at = 0; at < mask.length; at++) {
+    const luma = img.y[at] as number;
+    if (luma < model.yMin || luma > model.yMax) continue;
+    const db = tintOf(luma, img.cb[at] as number) - model.tintB;
+    const dr = tintOf(luma, img.cr[at] as number) - model.tintR;
+    if (db * db + dr * dr <= r2) mask[at] = 1;
   }
   return mask;
 }

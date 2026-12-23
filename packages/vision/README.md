@@ -80,3 +80,25 @@ and with it the true place of every ball, is worked out from the sights (`test/s
 
 Without those variables the test is skipped, so `pnpm check` and CI do not need the
 pictures.
+
+### Rendered pictures
+
+`test/renderedSet.test.ts` measures the table finder alone on the pictures rendered for training
+the ball detector (`scripts/synth`), whose corners are known exactly. Decode the pictures as
+above, then:
+
+```
+BAIZE_RENDERED_LABELS=<folder of the renderer's .json files> BAIZE_RENDERED_PIXELS=<folder for pixels> \
+BAIZE_EVAL_REPORT=<report file> pnpm --filter @baize/vision exec vitest run test/renderedSet.test.ts
+```
+
+`BAIZE_RENDERED_FROM` and `BAIZE_RENDERED_TO` limit it to a range of picture numbers. Numbers 0
+to 299 were used to set the finder's thresholds; judge a change on others.
+
+## Finding the table
+
+`src/table/findTable.ts` describes the steps. In short: likely cloth colours
+(`clothModel.ts`), the area of each around the middle of the photo, its straight edges
+(`outlineLines.ts`), the four of them that look most like a table (`chooseQuad.ts`), and each
+side moved to where the cloth ends at the rail (`railEdges.ts`). Results and known limits are in
+`docs/DATASETS.md` (2026-12-23).
