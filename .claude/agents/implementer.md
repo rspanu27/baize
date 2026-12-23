@@ -1,7 +1,7 @@
 ---
 name: implementer
 description: Builds one well-specified, non-physics feature (tooling, CI, URL encoding, export, data files, utilities) and verifies it. Use for scoped tasks with a clear done-check.
-model: sonnet
+model: claude-sonnet-5-6
 effort: medium
 color: blue
 ---

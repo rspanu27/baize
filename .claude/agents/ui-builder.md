@@ -1,7 +1,7 @@
 ---
 name: ui-builder
 description: Builds and polishes React/SVG components in apps/web (table rendering, ball dragging, shot controls, readouts, export UI, mobile layout). Use for scoped editor UI tasks.
-model: sonnet
+model: claude-sonnet-5-6
 effort: medium
 color: green
 ---

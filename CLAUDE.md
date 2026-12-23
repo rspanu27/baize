@@ -26,6 +26,7 @@ Browser-based pool/snooker shot diagram editor with an event-based physics engin
 ## Delegation (main session is the orchestrator)
 - The main session owns architecture, the physics core (event loop, collision maths, motion equations) and final review.
 - Delegate well-specified, self-contained work to subagents in `.claude/agents/`: `implementer` for non-physics code, `ui-builder` for React/SVG editor work, `reviewer` for independent review before a phase is marked done.
+- `implementer` and `ui-builder` run on Sonnet 5.6 (`claude-sonnet-5-6`), set in their agent files; do not override their model when starting them. `reviewer` runs on Opus.
 - A delegation prompt must be self-contained: goal, files involved, interfaces to use, what is out of scope, and the exact check that proves it works.
 - Commit before delegating so subagents start from a clean tree. Don't run two subagents that edit the same files at the same time.
 - Large, self-contained features may go to a separate session instead of a subagent. Its brief must say that the main session runs the independent review, and its task stays out of "done" on docs/TASKS.md until that review's findings are closed. A session never reviews its own work.
