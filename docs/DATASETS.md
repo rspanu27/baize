@@ -440,14 +440,17 @@ Three sets, each table counted as right when every corner is within 3 % of the t
 
 | Set | Pictures | Before | Now |
 | --- | --- | --- | --- |
-| pix2pockets, truth from the sights | 231 | 188 (81.4 %) | 216 (93.5 %) |
+| pix2pockets, truth from the sights | 231 | 188 (81.4 %) | 217 (93.9 %) |
 | Instagram screenshots, judged by eye (below) | 33 | 8 (24 %) | 28 (85 %) |
-| Rendered, first 300: a part of every side in view | 195 | 29 (15 %) | 109 (56 %) |
-| Rendered, next 300, not looked at while working | 187 | 33 (18 %) | 96 (51 %) |
+| Rendered, first 300: a part of every side in view | 195 | 29 (15 %) | 110 (56 %) |
+| Rendered, next 300, not looked at while working | 187 | 33 (18 %) | 100 (53 %) |
 
 - **What a wrong answer costs:** of the rendered pictures for which a table was reported, the
-  wrong ones fell from 158 of 220 to 69 of 275; on pix2pockets from 25 of 213 to 5 of 221. The
+  wrong ones fell from 158 of 220 to 57 of 268; on pix2pockets from 25 of 213 to 2 of 219. The
   other pictures give no table, and the corners are placed by hand.
+- **Rooms without a table:** of 1,296 views cut from the 18 room photographs used for rendering,
+  the old finder reported a table in 259 and the new one in 12. (One room is a billiard hall; it
+  was not checked whether a table shows in any view.)
 - **The screenshots have no measured truth.** The outline found was drawn over each picture and
   looked at; 28 follow the cushions. The old finder's corners were then compared with those. The
   screenshots were looked at while working, and six of the 33 are of one table.
@@ -455,9 +458,11 @@ Three sets, each table counted as right when every corner is within 3 % of the t
   of the cloth's hue), and 218 of the 600 leave a side of the table out of view or a corner
   farther outside than the finder accepts. Those are not in the table; six of them were
   reported as a table all the same, one of them rightly (before: 43, none rightly).
-- pix2pockets and the first 300 rendered pictures were used to set the finder's numbers.
+- pix2pockets and the first 300 rendered pictures were used to set the finder's numbers. The
+  next 300 were at 96 when they were first measured; the fixes from the independent review,
+  whose limits were tried on all four sets, brought them to 100.
 
-What was wrong, in the order of how much it cost:
+What was wrong:
 
 1. **Corners outside the photo.** One was allowed; standing at the end of a table, both near
    ones are often cut off. Now any may be, up to 35 % of the photo's size, if at least a quarter
@@ -470,13 +475,17 @@ What was wrong, in the order of how much it cost:
 4. **The cloth's colour** was read only from the middle of the photo. Now several likely colours
    are tried.
 
-The whole import on pix2pockets, with the detector and nothing given: 216 pictures (188), balls
+An outline is refused when it does not fit the table's proportions, when its edges are weak, or
+when three of its corners show plain cloth where a table has a pocket.
+
+The whole import on pix2pockets, with the detector and nothing given: 217 pictures (188), balls
 found 98.2 % (98.8 %), named 91.8 % (93.0 %), position error median 0.18 % and 95th percentile
-0.88 %, 0.02 false balls per picture. The shares fall a little because 28 harder pictures are now
+0.88 %, 0.02 false balls per picture. The shares fall a little because 29 harder pictures are now
 counted. Corners given: unchanged.
 
-Time to find the table, alone on the laptop: median 0.1 s and 0.5 s at worst (before: 0.02 s and
-0.1 s).
+Time to find the table, alone on the laptop: median 0.1 s, and 0.45 s at worst on a sixth of these
+pictures (before: 0.02 s and 0.07 s). A picture of pure noise takes 0.9 s. A phone was not timed;
+at five times slower that is about 0.5 s, and 2.2 s at worst.
 
 Still not found, or found wrong:
 
@@ -484,9 +493,10 @@ Still not found, or found wrong:
 - cloth and rail of nearly the same colour (red cloth, reddish wood): the rail's outer edge is
   taken;
 - a side out of view, or a corner more than 35 % outside (two screenshots);
-- a table that covers less than about 4 % of the picture (ten of the 15 pix2pockets misses are
-  such wide shots, and give no table);
-- in one pix2pockets picture the long and the short sides are swapped.
+- a table that covers less than about 4 % of the picture (11 of the 14 pix2pockets misses are such
+  wide shots, and ten of them give no table);
+- a plain thing of a table's proportions with two dark corners, or seen so that fewer than three
+  corners show, can still pass for a table.
 
 To repeat it: `test/realSet.test.ts` and `test/renderedSet.test.ts` in `packages/vision` (see
 its README).

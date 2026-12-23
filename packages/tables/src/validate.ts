@@ -32,15 +32,6 @@ import type {
  */
 export const CUSHION_TOP_DEPTH_M = 0.06;
 
-/**
- * How wide the wooden (or metal) top of a rail is, from the edge of the cloth to its outer
- * edge, metres: the range within which photo import looks for the cloth's edge inside a rail
- * that looks like the cloth. UNVERIFIED: an estimate wide enough for the tables in the
- * pictures the finder is measured on (docs/DATASETS.md), not from drawings. It changes no
- * drawing and no physics.
- */
-export const RAIL_TOP_WIDTH_M = { min: 0.08, max: 0.17 } as const;
-
 export const TABLE_DEFAULTS = {
   /**
    * Accepted ball diameter range, metres. This is a Baize design bound, not a published

@@ -94,6 +94,7 @@ export interface PhotoReviewViewProps {
   /** The kind picked for "Add a ball", and whether the next tap on the photo places it. */
   addKind: BallKind | undefined;
   adding: boolean;
+  onCornerStart: () => void;
   onCornerMove: (index: number, to: ImagePoint) => void;
   onCornerEnd: () => void;
   onCornerKey: (index: number, du: number, dv: number) => void;
@@ -230,6 +231,7 @@ export function PhotoReviewView(props: PhotoReviewViewProps) {
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.focus();
     drag.current = { index, du: corner.u - p.u, dv: corner.v - p.v };
+    props.onCornerStart();
   };
   const moveOnHandle = (e: PointerEvent<SVGGElement>) => {
     const d = drag.current;
@@ -672,6 +674,12 @@ export function PhotoReviewDialog(props: PhotoReviewDialogProps) {
       selectedId={selectedId}
       addKind={addKind}
       adding={adding}
+      onCornerStart={() => {
+        // A run that is waiting or under way would move the corners and the room around the
+        // photo under the finger. Letting go starts a new one.
+        clearTimeout(timer.current);
+        runId.current += 1;
+      }}
       onCornerMove={(index, to) => {
         setBoth(moveCorner(cornersRef.current, index, to, w, h, room));
       }}

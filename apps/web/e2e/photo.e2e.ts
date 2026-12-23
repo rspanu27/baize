@@ -4,7 +4,7 @@ import { MODEL_PATHNAME, isDetectorFile } from "./detectorFiles";
 import { loadFonts } from "./fonts";
 
 /**
- * A synthetic photo made inside the page: grey floor, brown rail, a green cloth seen in
+ * A synthetic photo made inside the page: grey floor, brown rail, a green cloth with pockets seen in
  * perspective with all four corners well inside the picture, and four coloured discs on it.
  */
 async function syntheticPhoto(page: Page): Promise<Buffer> {
@@ -53,6 +53,17 @@ async function syntheticPhoto(page: Page): Promise<Buffer> {
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
     };
+    // The six pockets, without which the table finder takes this for a plain green rectangle.
+    for (const [x, y, r] of [
+      [196, 696, 30],
+      [1004, 696, 30],
+      [340, 296, 18],
+      [860, 296, 18],
+      [412, 112, 14],
+      [788, 112, 14],
+    ] as const) {
+      disc(x, y, r, "#0b0b0b");
+    }
     disc(600, 600, 16, "#fbfaf2");
     disc(560, 360, 12, "#f2c200");
     disc(650, 300, 11, "#c0261d");
@@ -187,6 +198,31 @@ test("without the model, the hand-written ball finder is used", async ({ page })
   await expect(dialog.getByRole("status").first()).toContainText(/\d+ balls? found/);
   const summary = (await dialog.locator(".photo-summary").textContent()) ?? "";
   expect(Number(/^(\d+) ball/.exec(summary)?.[1])).toBeGreaterThan(0);
+});
+
+test("a waiting run does not disturb a corner that is being dragged", async ({ page }) => {
+  const dialog = await openReview(page);
+  const handle = dialog.getByRole("button", { name: "Baulk left" });
+  await expect(dialog.getByRole("status").first()).toContainText(/\d+ balls? found/);
+  const runs = async () => Number(await dialog.getAttribute("data-runs"));
+  const before = await runs();
+  // An arrow key asks for a new run a moment later; the drag starts before that.
+  await handle.focus();
+  await page.keyboard.press("ArrowLeft");
+  // The handle itself: its box as a whole takes in the label beside it.
+  const box = await handle.locator("circle").last().boundingBox();
+  if (!box) throw new Error("no handle");
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 12, y + 6, { steps: 3 });
+  // Longer than the wait after a key and a run together.
+  await page.waitForTimeout(2_500);
+  expect(await runs()).toBe(before);
+  // Letting go starts the run.
+  await page.mouse.up();
+  await expect.poll(runs, { timeout: 20_000 }).toBe(before + 1);
+  await expect(dialog.getByRole("status").first()).toContainText(/\d+ balls? found/);
 });
 
 test("cancel leaves the table unchanged", async ({ page }) => {

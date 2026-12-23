@@ -317,6 +317,111 @@ describe("findTable on synthetic photos", () => {
     expect(findTable(photo.image, table, 0)).toBeUndefined();
   });
 
+  test("seen from low down, the long sides are not swapped for the short ones", () => {
+    // The swapped reading fits the numbers better here, but needs a lens that sees 145 degrees.
+    const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1") as TableSpec;
+    const cam = camera(table, { x: 0.25, y: -0.5, z: 0.13, ty: 0.47 });
+    const look = { cloth: "#1f6b3a", noise: 4, seed: 3 };
+    const photo = renderPhoto(cam, table, setOf(table), EMPTY, look);
+    const found = findTable(photo.image, table);
+    if (!found) throw new Error("table not found");
+    expect(cornerError(found.corners, photo.corners)).toBeLessThan(4);
+  });
+
+  // A wrong table is worse than none: the person has to notice it. Flat things of one colour
+  // on a floor of another, seen as a table would be.
+  test.each([
+    ["a square rug", 2, 2],
+    ["a sheet of A4 paper", 0.21, 0.297],
+    ["a double bed", 1.5, 2],
+    ["a long banner", 0.8, 4],
+  ] as const)("%s is not taken for a table", (_name, widthM, lengthM) => {
+    const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1") as TableSpec;
+    for (const [side, back, up] of [
+      [0, -0.6, 0.8],
+      [-0.7, -0.5, 0.9],
+      [0.2, -0.3, 1.3],
+    ] as const) {
+      const cam = cameraOf({
+        position: { x: widthM * 0.5 + side * lengthM, y: back * lengthM, z: up * lengthM },
+        target: { x: widthM / 2, y: lengthM * 0.45 },
+        rollRad: 0.03,
+        focalPx: 520,
+        widthPx: WIDTH,
+        heightPx: HEIGHT,
+      });
+      const floor: PhotoImage = {
+        widthPx: WIDTH,
+        heightPx: HEIGHT,
+        data: new Uint8ClampedArray(WIDTH * HEIGHT * 4).fill(255),
+      };
+      const image = repaint(floor, cam, (x, y) =>
+        x > 0 && x < widthM && y > 0 && y < lengthM ? [42, 111, 181] : [120, 104, 86],
+      );
+      expect(findTable(image, table)).toBeUndefined();
+    }
+  });
+
+  test("a plain rectangle of a table's own proportions is not taken for a table: it has no pockets", () => {
+    const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1") as TableSpec;
+    const { widthM, lengthM } = table.playingArea;
+    const cam = camera(table, { x: 0.1, y: -0.42, z: 0.6, ty: 0.47 });
+    const photo = renderPhoto(cam, table, setOf(table), EMPTY, { cloth: "#2a6fb5" });
+    expect(findTable(photo.image, table)).toBeDefined();
+    const image = repaint(photo.image, cam, (x, y) =>
+      x > -0.06 && x < widthM + 0.06 && y > -0.06 && y < lengthM + 0.06
+        ? [42, 111, 181]
+        : [120, 104, 86],
+    );
+    expect(findTable(image, table)).toBeUndefined();
+  });
+
+  test("heaps of coloured things are not taken for a table", () => {
+    // Overlapping rectangles in random places. Without the lowest score some are reported.
+    const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1") as TableSpec;
+    const [w, h] = [400, 300];
+    for (const seed of [12, 17, 22, 31, 45]) {
+      const rand = seeded(seed);
+      const things = Array.from({ length: 14 }, () => {
+        const angle = rand() * Math.PI;
+        const size = { along: 30 + 110 * rand(), across: 20 + 70 * rand() };
+        const at = { u: rand() * w, v: rand() * h };
+        const rgb = [40 + 200 * rand(), 40 + 200 * rand(), 40 + 200 * rand()] as const;
+        return { cos: Math.cos(angle), sin: Math.sin(angle), size, at, rgb };
+      });
+      const data = new Uint8ClampedArray(w * h * 4).fill(255);
+      for (let v = 0; v < h; v++) {
+        for (let u = 0; u < w; u++) {
+          let rgb: readonly [number, number, number] = [118, 104, 88];
+          for (const t of things) {
+            const x = (u - t.at.u) * t.cos + (v - t.at.v) * t.sin;
+            const y = (v - t.at.v) * t.cos - (u - t.at.u) * t.sin;
+            if (Math.abs(x) < t.size.along && Math.abs(y) < t.size.across) rgb = t.rgb;
+          }
+          const grain = 16 * (rand() - 0.5);
+          data.set([rgb[0] + grain, rgb[1] + grain, rgb[2] + grain], (v * w + u) * 4);
+        }
+      }
+      const found = findTable({ widthPx: w, heightPx: h, data }, table);
+      expect(found, `seed ${String(seed)}`).toBeUndefined();
+    }
+  });
+
+  test("a table with a whole side out of view is not guessed at", () => {
+    const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1") as TableSpec;
+    for (const view of [
+      // The near end below the photo.
+      { x: 0.25, y: -0.1, z: 0.35, ty: 0.65 },
+      { x: 0.05, y: -0.05, z: 0.4, ty: 0.7 },
+      // The right-hand side beyond the photo.
+      { x: 0.2, y: -0.4, z: 0.5, tx: -0.9, ty: 0.5 },
+    ]) {
+      const cam = camera(table, view);
+      const photo = renderPhoto(cam, table, setOf(table), rack(table), { cloth: "#1f6b3a" });
+      expect(findTable(photo.image, table), JSON.stringify(view)).toBeUndefined();
+    }
+  });
+
   test("a photo with no table in it gives nothing", () => {
     const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1") as TableSpec;
     const blank: PhotoImage = {

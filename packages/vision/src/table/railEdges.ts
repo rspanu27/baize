@@ -1,4 +1,3 @@
-import { RAIL_TOP_WIDTH_M } from "@baize/tables";
 import { homographyFromCorners, tableToImage } from "../geometry/homography";
 import type { WorkImage } from "../image/pixels";
 import type { TableCorners } from "../types";
@@ -13,10 +12,8 @@ import type { Pt } from "./quad";
  *
  * Seen from one end, a far cushion shows its face, which is turned away from the lamp and
  * often much darker than the bed. The rough outline then runs along the foot of that cushion
- * and not along the rail behind it, which puts the side 10 to 30 cm wrong. Or the rail has
- * the cloth's own hue (red cloth, reddish wood) and the outline runs along its outer edge.
- * So the picture is read across each side, and the pattern of cloth, face, cloth, rail says
- * where the rail is.
+ * and not along the rail behind it, which puts the side 10 to 30 cm wrong. So the picture is
+ * read across each side, and the pattern of cloth, face, cloth, rail says where the rail is.
  */
 
 /** A cloth with at least this much tint has a hue to compare (as in clothModel.ts). */
@@ -116,14 +113,14 @@ const STRIP = 5;
 const CLOTH_LIKE = 0.5;
 /** A change smaller than this is no end of the cloth. */
 const LEAST_CHANGE = 0.25;
-/** An end of the cloth farther out, or farther in, counts if it is this clear beside the clearest. */
+/** An end of the cloth farther out counts if it is this clear beside the clearest. */
 const OUTER_ENOUGH = 0.5;
-const INNER_ENOUGH = 0.35;
 /** Where the bed's own colour near a side is read, metres inside it. */
 const BESIDE_M = [0.13, 0.16, 0.19, 0.22, 0.25];
 
 /** One side of the outline, with the picture read in coordinates along and across it. */
 interface Side {
+  lengthM: number;
   /** Shares along the side at which it is read, pockets left out. */
   places: number[];
   /** The point at share `s` along the side, `o` metres outside it. */
@@ -203,6 +200,7 @@ function sidesOf(
       return beside ? Math.min(v, unlikeCloth(beside, yy, b, r)) : v;
     };
     return {
+      lengthM: length,
       places,
       at,
       unlike: (s, o) => {
@@ -222,17 +220,14 @@ function sidesOf(
  * How far outside a side the rail begins, metres, and how clearly (0 to 1).
  *
  * `faceM` is how far outside the foot of the cushion the rail would be seen. The rail is the
- * clearest place where cloth ends, with two exceptions: another end of the cloth about
- * `faceM` farther out, because the clearest one is then the foot of the cushion; and, where
- * no cushion face is in view, one a rail's width farther in, because the clearest one is
- * then the outer edge of a rail that looks like the cloth.
+ * clearest place where cloth ends, unless it ends again about `faceM` farther out: the clearest
+ * place is then the foot of the cushion.
  */
 function railBeyond(
   side: Side,
   inwardM: number,
   outwardM: number,
   faceM: number,
-  depthM: number,
 ): { atM: number; clear: number } {
   const nIn = Math.round(inwardM / STEP_M);
   const nOut = Math.round(outwardM / STEP_M);
@@ -277,17 +272,6 @@ function railBeyond(
     ) {
       rail = t;
     }
-  }
-  if (rail === clearest && faceM < 1.25 * depthM) {
-    rail =
-      tops.find((t) => {
-        const within = (clearest.k - t.k) * STEP_M;
-        return (
-          within > RAIL_TOP_WIDTH_M.min &&
-          within < RAIL_TOP_WIDTH_M.max &&
-          t.clear >= INNER_ENOUGH * clearest.clear
-        );
-      }) ?? clearest;
   }
   return { atM: offset(rail.k), clear: rail.clear };
 }
@@ -404,6 +388,34 @@ function sharpened(
   );
 }
 
+/** Distances from a corner, along and across, at which it is read, metres: within any pocket. */
+const IN_CORNER_M = [0.01, 0.02, 0.03, 0.04, 0.05];
+/** A corner with at least this share of cloth has no pocket in it. */
+const CLOTH_CORNER = 0.9;
+
+/**
+ * How many corners of the outline are cloth to the very tip. A table has a pocket there; a rug,
+ * a sheet of paper or a banner does not. Corners mostly outside the picture are not counted.
+ */
+function plainCorners(sides: readonly Side[]): number {
+  let plain = 0;
+  for (const side of sides) {
+    let seen = 0;
+    let cloth = 0;
+    for (const along of IN_CORNER_M) {
+      for (const inside of IN_CORNER_M) {
+        const v = side.unlike(along / side.lengthM, -inside);
+        if (Number.isNaN(v)) continue;
+        seen++;
+        if (v < CLOTH_LIKE) cloth++;
+      }
+    }
+    const enough = 0.6 * IN_CORNER_M.length ** 2;
+    if (seen >= enough && cloth >= CLOTH_CORNER * seen) plain++;
+  }
+  return plain;
+}
+
 /** Bands searched for the rail, metres inside a side: first a wide one, then a narrow one. */
 const WIDE_M = 0.14;
 const NARROW_M = 0.03;
@@ -429,7 +441,8 @@ function facesSeen(fit: ShapeFit, shape: OutlineShape, noseHeightM: number): num
 
 /**
  * Moves each side of a rough outline to where the cloth ends at the rail. Returns the new
- * corners and how clearly the cloth ends there, 0 to 1, over the four sides.
+ * corners, how clearly the cloth ends there, 0 to 1, over the four sides, and how many of the
+ * corners have no pocket in them.
  *
  * Twice over a wide band, because the first move often corrects the scale of the table along
  * its length; twice over a narrow one; then finer than a pixel.
@@ -440,7 +453,7 @@ export function settleOutline(
   corners: readonly Pt[],
   shape: OutlineShape,
   noseHeightM: number,
-): { corners: Pt[]; clear: number } | undefined {
+): { corners: Pt[]; clear: number; plainCorners: number } | undefined {
   let now = [...corners];
   let clear = 0;
   const read = (): { fit: ShapeFit; sides: Side[] } | undefined => {
@@ -460,8 +473,8 @@ export function settleOutline(
     const rails = view.sides.map((side, i) => {
       const face = faces[i] as number;
       return wide
-        ? railBeyond(side, WIDE_M, Math.min(FARTHEST_M, 1.35 * face + 0.035), face, shape.depthM)
-        : railBeyond(side, NARROW_M, NARROW_M, face, shape.depthM);
+        ? railBeyond(side, WIDE_M, Math.min(FARTHEST_M, 1.35 * face + 0.035), face)
+        : railBeyond(side, NARROW_M, NARROW_M, face);
     });
     const next = cornersOf(
       view.sides.map((side, i) => {
@@ -478,5 +491,6 @@ export function settleOutline(
     if (!view) return undefined;
     now = sharpened(img, cloth, now, view.sides, mostPx) ?? now;
   }
-  return { corners: now, clear };
+  const view = read();
+  return view && { corners: now, clear, plainCorners: plainCorners(view.sides) };
 }

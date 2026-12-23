@@ -288,3 +288,32 @@ Independent review (10.4): one high finding (a ball just behind the cue ball rul
 Known gaps:
 - The sizes of the stroke penalties and of the player levels are estimates; no real player has been measured.
 - The physics knows only a level cue, so a raised cue costs accuracy but does not bend the shot.
+
+## Phase 5 again: finding the table (tasks 5.15 and 5.16, finished 2026-12-23)
+
+Asked for by the owner. The photo import's table finder was measured on pictures taken like a phone
+photo for the first time, turned out far weaker there than on broadcast frames, and was rewritten.
+It still uses rules only; nothing more is downloaded.
+
+What is new:
+- The table is found in 93.9 % of the pix2pockets pictures (81.4 % before; the target is 90 %), in
+  28 of 33 phone screenshots (8 before, judged by eye) and in 53 % of rendered pictures not used
+  for tuning (18 % before).
+- Wrong tables are rarer: 2 on pix2pockets (25 before), and 12 instead of 259 on 1,296 views of
+  rooms without a table.
+- Corners may lie up to 35 % outside the photo when part of every side is in view; the review
+  screen makes room for them.
+
+Independent review (5.16): no high finding, three medium (the shape was not checked again after the
+sides were moved, long and short sides swapped from low viewpoints, the rule against weak outlines
+had no test) and five low. All are fixed. While testing the fixes, a plain rug or sheet of paper
+seen straight on still passed for a table; pockets are now looked for at the corners. The fixes were
+checked by tests, each of which fails without its rule, and by measurement, not by a second review.
+
+Checks: types, lint and format; tests (tables 257, physics 411, planner 196, vision 195, web 1003);
+49 Playwright tests, among them one for a corner dragged while a run is waiting.
+
+Known gaps:
+- Grey or white cloth beside rails or a floor of the same grey, red cloth on reddish wood, and
+  tables with a whole side out of view (docs/DATASETS.md).
+- Not measured on the owner's own photos, nor timed on a phone.

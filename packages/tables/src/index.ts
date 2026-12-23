@@ -29,7 +29,6 @@ export {
 export type { ClothColour, ClothCoefficients } from "./presets/cloth";
 export {
   CUSHION_TOP_DEPTH_M,
-  RAIL_TOP_WIDTH_M,
   TABLE_DEFAULTS,
   pocketCutBackM,
   pocketDropCircles,

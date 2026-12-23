@@ -72,6 +72,17 @@ async function rollingClip(page: Page): Promise<Buffer> {
         ],
         "#1c7c4a",
       );
+      // The six pockets, without which the table finder takes this for a plain green rectangle.
+      for (const [x, y, r] of [
+        [196, 696, 30],
+        [1004, 696, 30],
+        [340, 296, 18],
+        [860, 296, 18],
+        [412, 112, 14],
+        [788, 112, 14],
+      ] as const) {
+        disc(x, y, r, "#0b0b0b");
+      }
       const d = rolled(i - START);
       disc(600 + d * 0.05, 600 - d, 16 - d * 0.012, "#fbfaf2");
       disc(520, 360, 12, "#f2c200");

@@ -63,6 +63,7 @@ function props(over: Partial<PhotoReviewViewProps> = {}): PhotoReviewViewProps {
     selectedId: undefined,
     addKind: "cue",
     adding: false,
+    onCornerStart: vi.fn(),
     onCornerMove: vi.fn(),
     onCornerEnd: vi.fn(),
     onCornerKey: vi.fn(),

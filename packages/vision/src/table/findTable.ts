@@ -11,7 +11,7 @@ import type { WorkImage } from "../image/pixels";
 import type { Camera, ImagePoint, PhotoImage, TableCorners } from "../types";
 import { clothMask, clothCandidates, hasClothHue, tintMask } from "./clothModel";
 import type { ClothModel } from "./clothModel";
-import { chooseQuad } from "./chooseQuad";
+import { chooseQuad, shapeMisfit } from "./chooseQuad";
 import type { OutlineShape } from "./chooseQuad";
 import { settleOutline } from "./railEdges";
 import { edgeLines, edgePixels } from "./outlineLines";
@@ -42,8 +42,8 @@ import type { Pt } from "./quad";
  * end cannot be seen from the outline: the end nearer the camera is taken as baulk, and the
  * result says that this was a guess. Corners may be outside the photo, up to
  * `CORNER_OUTSIDE_SHARE` of its size, as long as a part of every side can be seen: the sides
- * are extended to find them. A table with a whole side out of view gives nothing, and the
- * corners are placed by hand.
+ * are extended to find them. A table with a whole side out of view usually gives
+ * nothing, and the corners are placed by hand.
  */
 
 export interface FoundTable {
@@ -69,6 +69,11 @@ export const CORNER_OUTSIDE_SHARE = 0.35;
 const FIT_TIE = 1e-3;
 /** A difference in log focal length smaller than this does not decide between readings. */
 const FOCAL_ODD_MARGIN = 0.25;
+/**
+ * The shortest focal length taken for a real lens, as a share of the photo's longer side. A
+ * phone's ultra-wide camera is about 13 mm in 35 mm terms, and 13 / 36 = 0.36.
+ */
+const WIDEST_FOCAL = 0.33;
 /** How far the cloth area is worn down and grown back, working pixels. */
 const OPEN_PX = 3;
 /** Opposite sides whose lengths in the photo differ by less than this share show no perspective to speak of. */
@@ -89,6 +94,17 @@ const SAME_OUTLINE = 1.5;
  */
 const SURE = 2.6;
 const LEAST = 2.3;
+/**
+ * Farthest a settled outline may be from the picture of a rectangle of the table's proportions
+ * (`ShapeFit.misfit`); it is known better than the rough one, so the limit is closer.
+ */
+const MAX_SETTLED_MISFIT = 0.075;
+/**
+ * An outline with more corners than this without a pocket is no table. Two are allowed because
+ * far pockets are small and blurred, and some have the cloth's hue. Never more than two on the
+ * tables of the measured sets.
+ */
+const MOST_PLAIN_CORNERS = 2;
 /** A cloth with less tint than this is grey, black or white: only its brightness sets it apart. */
 const NEUTRAL_TINT = 0.12;
 /** Brightness, as a share of the cloth's, that a neutral cloth keeps to in the strictest test. */
@@ -265,7 +281,10 @@ function clearestOutline(
       tried.push(quad.corners);
       const rough = quad.corners.map((p) => ({ x: p.x * k, y: p.y * k }));
       const settled = settleOutline(close, cloth, rough, shape, noseHeightM);
-      if (!settled) continue;
+      if (!settled || settled.plainCorners > MOST_PLAIN_CORNERS) continue;
+      // Moving the sides can spoil the shape: judge it again.
+      const fit = shapeMisfit(settled.corners, shape, close.width, close.height);
+      if (!fit || fit.misfit > MAX_SETTLED_MISFIT) continue;
       const score = quad.score + settled.clear;
       if (best && score <= best.score) continue;
       best = { corners: settled.corners.map((p) => ({ x: p.x / k, y: p.y / k })), cloth, score };
@@ -334,8 +353,16 @@ export function findTable(
     const camera = h ? cameraFromHomography(h, image.widthPx, image.heightPx) : undefined;
     return h && camera ? { outer, camera, h } : undefined;
   });
+  // No phone sees wider than `WIDEST_FOCAL`: a reading that needs such a lens is the wrong one,
+  // however well its numbers agree.
+  const widest = WIDEST_FOCAL * Math.max(image.widthPx, image.heightPx);
+  const misfitOfOne = (r: Reading | undefined): number => {
+    if (!r) return 2;
+    const { focalMisfit, focalSource, focalPx } = r.camera;
+    return focalMisfit + (focalSource === "estimated" && focalPx < widest ? 1 : 0);
+  };
   const misfitOf = (a: Reading | undefined, b: Reading | undefined): number =>
-    Math.min(a?.camera.focalMisfit ?? 2, b?.camera.focalMisfit ?? 2);
+    Math.min(misfitOfOne(a), misfitOfOne(b));
   let pair: [Reading | undefined, Reading | undefined] = [readings[0], readings[2]];
   const other: [Reading | undefined, Reading | undefined] = [readings[1], readings[3]];
   const fit = misfitOf(...pair);

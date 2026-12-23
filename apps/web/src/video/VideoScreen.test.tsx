@@ -125,6 +125,7 @@ describe("calibrating: the photo review's corner handles on the first frame", ()
       selectedId: undefined,
       addKind: "cue",
       adding: false,
+      onCornerStart: vi.fn(),
       onCornerMove: vi.fn(),
       onCornerEnd: vi.fn(),
       onCornerKey: vi.fn(),

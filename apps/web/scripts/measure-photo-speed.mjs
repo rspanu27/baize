@@ -107,6 +107,18 @@ async function twelveMegapixels(page, photo) {
           ],
           "#1d5fa3",
         );
+        // The pockets, without which the table finder takes this for a plain blue rectangle.
+        for (const [x, y, r] of [
+          [0.164, 0.871, 0.022],
+          [0.836, 0.871, 0.022],
+          [0.342, 0.143, 0.011],
+          [0.658, 0.143, 0.011],
+        ]) {
+          ctx.fillStyle = "#0b0b0b";
+          ctx.beginPath();
+          ctx.arc(x * w, y * h, r * w, 0, Math.PI * 2);
+          ctx.fill();
+        }
         const colours = [
           "#fbfaf2",
           "#f2c200",

@@ -64,6 +64,17 @@ async function syntheticClip(page: Page): Promise<Buffer> {
         ],
         "#1c7c4a",
       );
+      // The six pockets, without which the table finder takes this for a plain green rectangle.
+      for (const [x, y, r] of [
+        [196, 696, 30],
+        [1004, 696, 30],
+        [340, 296, 18],
+        [860, 296, 18],
+        [412, 112, 14],
+        [788, 112, 14],
+      ] as const) {
+        disc(x, y, r, "#0b0b0b");
+      }
       disc(600, 600 - i * 4, 16, "#fbfaf2");
       disc(560, 360, 12, "#f2c200");
       disc(650, 300, 11, "#c0261d");
