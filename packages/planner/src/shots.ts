@@ -124,13 +124,16 @@ export function potPairs(ctx: PlanContext, pos: Position): PotPair[] {
       if (!pathClear(cue, estimate.ghost, cue.radiusM, pos.balls, ids)) continue;
       if (!pathClear(target, pocket.aim, target.radiusM, pos.balls, ids)) continue;
       const cueing = cueingFor(ctx, pos, aimAt(cue, estimate.ghost));
-      if (cueing.lowest === undefined) continue;
       const w = estimate.aimHalfWindowRad;
-      const aimErrorRad = aimErrorFor(ctx.level, cueing, {
-        aimAngleRad: 0,
-        speedMps: leastSpeedMps(estimate, ctx.cloth),
-        tipOffset: { side: 0, vertical: Math.max(0, cueing.lowest) },
-      });
+      // Centre ball, or with follow where that needs a less raised cue.
+      const speedMps = leastSpeedMps(estimate, ctx.cloth);
+      const errorAt = (vertical: number) =>
+        aimErrorFor(ctx.level, cueing, {
+          aimAngleRad: 0,
+          speedMps,
+          tipOffset: { side: 0, vertical },
+        });
+      const aimErrorRad = Math.min(errorAt(0), errorAt(0.3));
       pairs.push({
         target,
         pocket,
@@ -509,16 +512,17 @@ const SIDE_STEP = 0.12;
 /**
  * Improves a direct pot by small steps in speed, tip height and side, as long as `worth` (called
  * with each way of playing it) goes up. The generator's grid is coarse; the cue ball's stopping
- * place is not. At most `rounds` steps; each round costs up to 24 simulations.
+ * place is not. At most `rounds` steps; each round costs up to 24 simulations. Yields between
+ * them, so a caller can pause.
  */
-export function improveShot(
+export function* improveShotSteps(
   ctx: PlanContext,
   pos: Position,
   candidate: PotCandidate,
   worth: (c: PotCandidate) => number,
   rounds: number,
   maxSpeedMps: number,
-): PotCandidate {
+): Generator<undefined, PotCandidate, undefined> {
   const { aiming } = candidate;
   if (!aiming) return candidate;
   const topSpeed = maxSpeedMps / (1 + SPEED_NODE_Z * ctx.level.speedError);
@@ -537,9 +541,10 @@ export function improveShot(
       { speedMps, tip: { side: side - SIDE_STEP, vertical } },
     ];
     let next: PotCandidate | undefined;
-    for (const step of steps) {
+    for (const [i, step] of steps.entries()) {
+      if (i % 2 === 0) yield;
       const { tip } = step;
-      if (step.speedMps > topSpeed || tip.vertical < (cueing.lowest ?? MAX_TIP)) continue;
+      if (step.speedMps > topSpeed || tip.vertical < cueing.lowest) continue;
       if (tip.side * tip.side + tip.vertical * tip.vertical > MAX_TIP * MAX_TIP) continue;
       const c = playVariant(ctx, pos, {
         targetId: best.targetId,
@@ -613,7 +618,7 @@ export function potCandidates(
   }
 }
 
-/** `potCandidates` one pot at a time: yields before each pot, so a caller can pause between. */
+/** `potCandidates` in pieces: yields between them, so a caller can pause. */
 export function* potCandidateSteps(
   ctx: PlanContext,
   pos: Position,
@@ -624,7 +629,6 @@ export function* potCandidateSteps(
     yield;
     const least = leastSpeedMps(pair.estimate, ctx.cloth);
     const cueing = cueingFor(ctx, pos, aimAt(cueOf(pos), pair.estimate.ghost));
-    if (cueing.lowest === undefined) continue;
     // The fastest planned speed leaves room for the player hitting it harder by mistake.
     const topSpeed = options.maxSpeedMps / (1 + SPEED_NODE_Z * ctx.level.speedError);
     const [slow = 1.3, middle = 1.8, quick = 2.6] = options.speedFactors;
@@ -635,14 +639,17 @@ export function* potCandidateSteps(
     for (const factor of [middle, slow, quick]) {
       const speedMps = Math.min(topSpeed, least * factor);
       for (const vertical of verticals) {
-        base ??= centrePot(ctx, pos, pair, speedMps, { side: 0, vertical });
+        if (base) break;
+        base = centrePot(ctx, pos, pair, speedMps, { side: 0, vertical });
+        yield;
       }
     }
     if (!base) continue;
     // The direction the object ball leaves in at the middle of the base window.
     const wanted = base.slope * (base.centreRad - base.aimRad);
     const aiming: AimModel = { slope: base.slope, desired: base.desired, wantedRad: wanted };
-    for (const v of variants(least, topSpeed, options, cueing.lowest)) {
+    for (const [i, v] of variants(least, topSpeed, options, cueing.lowest).entries()) {
+      if (i > 0 && i % 8 === 0) yield;
       const c = playVariant(ctx, pos, {
         targetId: pair.target.id,
         pocketId: pair.pocket.id,

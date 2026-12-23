@@ -244,6 +244,12 @@ function RatingView({
           ? "the rack is over"
           : `next pot worth ${valueWords(r.leaves, rating.state)}`}
       </dd>
+      {r.inReach ? null : (
+        <>
+          <dt>Cue</dt>
+          <dd>cannot get this low over what is behind the cue ball: strike higher</dd>
+        </>
+      )}
     </dl>
   );
 }

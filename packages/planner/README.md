@@ -44,14 +44,33 @@ const rating = rateShot(input, { aimAngleRad, speedMps, tipOffset });
 | `indirect.ts`  | Kicks and banks off one cushion and two-ball combinations, where the direct pots are poor: mirrored lines give a first aim, the simulator corrects it, and each way of playing the shot has its own window measured.                                                                                                                                                                                       |
 | `position.ts`  | What a position is worth. `runValue`, for routes: the best next pot and the whole run after it, each later ball with the chance it has once the cue ball is reasonably placed, so open balls count for a position and stuck ones against it. `positionValue`, for safeties and ratings: the best next direct pot alone. Both use the geometric estimate, widened by the measured `GEOMETRIC_WINDOW_SCALE`. |
 | `search.ts`    | The search: carries on the most promising route, and corrects the estimate of the rest of the run by what is found there. The best shots are improved by small steps in speed and tip, and judged over the player's errors in speed, tip height and aim together.                                                                                                                                          |
-| `safety.ts`    | Safeties scored by what the opponent is left, over aim and speed errors.                                                                                                                                                                                                                                                                                                                                   |
+| `safety.ts`    | Safeties scored by what the opponent is left, over speed errors and the same aim errors as for pots.                                                                                                                                                                                                                                                                                                       |
 | `rate.ts`      | Rating of a hand-set shot, with the window searched around the user's own aim.                                                                                                                                                                                                                                                                                                                             |
 | `levels.ts`    | Player levels: aim, speed and tip-height error spreads (UNVERIFIED estimates).                                                                                                                                                                                                                                                                                                                             |
-| `execution.ts` | How hard a stroke is apart from its geometry: power, spin and a raised cue widen the aim error, and tip heights the cue cannot reach over a cushion or a ball are left out (UNVERIFIED sizes).                                                                                                                                                                                                             |
+| `execution.ts` | How hard a stroke is apart from its geometry: power, spin and a cue raised over a cushion or a ball widen the aim error, and tip heights too low for the cue are left out; centre ball always counts as in reach (UNVERIFIED sizes).                                                                                                                                                                       |
 
-Measured (2026-12-22, Node, development machine): a 3-shot route on the benchmark layouts in
-0.4 to 2.0 s; a full snooker table (15 reds and the colours) in 2.4 s with the first route
-after 0.35 s. Pot chances against replays with the player's errors: mean gap 0.03 per bin.
+Measured (2026-12-23, Node, development machine), ten random layouts each of a full table (15 reds
+and the colours, or 15 pool balls): the first route after 0.5 to 0.65 s (median; 0.85 s at worst), a
+3-shot route in 1.3 to 1.8 s (2.7 s at worst), and 40 to 65 ms between reports at the longest
+(median; once 160 ms). Pot chances against replays with the player's errors: mean gap 0.03 per bin.
+
+### Is the advice good?
+
+`test/playout.ts` is a yardstick: a simulated player follows the advice with errors, and what counts
+is what goes down. Against the planner before phase 10, over whole visits of up to 8 shots (70
+random layouts with a pot on, 6 tables, 4 player levels, 2 shots ahead; new minus old, with the
+standard error):
+
+|                        | Old  | New, `humanErrors`   | Old   | New, `plainErrors`   |
+| ---------------------- | ---- | -------------------- | ----- | -------------------- |
+| Nine-ball (24), balls  | 2.39 | 2.43 (+0.03 ± 0.10)  | 2.99  | 2.85 (-0.13 ± 0.11)  |
+| Eight-ball (24), balls | 2.23 | 2.59 (+0.36 ± 0.15)  | 2.94  | 3.04 (+0.10 ± 0.16)  |
+| Snooker (22), points   | 8.82 | 10.39 (+1.57 ± 0.60) | 13.40 | 13.39 (-0.01 ± 0.80) |
+
+So it is better in eight-ball and snooker for a player whose accuracy suffers from power, spin and
+an awkward bridge about as much as `humanErrors` assumes, and no different for one to whom every
+stroke is as easy. Nobody has measured real players for this project. First shots promised 84 % and
+made 82 % with `humanErrors`; the old planner promised 87 % and made 80 %.
 
 ### Kicks, banks and combinations
 
@@ -70,8 +89,8 @@ replays with the player's errors: mean gap 0.02 to 0.04, per bin and per shot.
   still count direct pots only.
 - The chance is as good as the simulator's cushions: a player who misjudges the rebound of a real
   table, or a table whose cushions differ from the model, does worse on kicks and banks.
-- The 9 by a combination is worth the whole rack, while a run is counted three shots deep, so with
-  many balls left the combination is favoured over a run that would go further.
+- The 9 by a combination is worth the whole rack, while the rest of a run is an
+  estimate on the cautious side, so in close cases the combination may still be favoured.
 
 ## Not modelled
 

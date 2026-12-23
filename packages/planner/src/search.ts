@@ -5,7 +5,7 @@ import { DEFAULT_SAFETY_OPTIONS, safetyShotSteps } from "./safety";
 import type { SafetyOptions } from "./safety";
 import {
   DEFAULT_SHOT_OPTIONS,
-  improveShot,
+  improveShotSteps,
   makeContext,
   potCandidateSteps,
   remeasureChance,
@@ -25,9 +25,10 @@ import type { PlanInput, PlanProgress, PlannedShot, Route } from "./types";
  * that one position, by the share that position has in it. A route planned to the inch is
  * therefore not taken for more than it is; looking ahead mostly shows how the run goes on.
  *
- * The search carries on the most promising route found so far from its end, until none that comes
- * close to the best one is left to carry on to the depth asked for. It stops at a number of positions and a budget of
- * simulator calls, never at a time, so the result is the same on every machine.
+ * The search carries on the most promising route found so far from its end, until that one
+ * needs no more. It stops at a number of
+ * positions and a budget of simulator calls, never at a time, so the result is the same on
+ * every machine.
  */
 
 export interface SearchOptions {
@@ -114,10 +115,19 @@ function lineOf(first: Node): Node[] {
 }
 
 /**
- * A route that has not been carried on is looked into even when it seems this much behind the
- * best one: the estimate of the rest of a run is on the cautious side.
+ * The estimate of the rest of a run is on the cautious side: routes were worth about a tenth more
+ * than it said when played out (test/playout.ts). Routes that end the rack have no such rest.
  */
 const CLOSE = 1.1;
+
+/**
+ * A route's worth when it is compared with others: more if the rest of its run is estimated, unless
+ * it was looked for from the end of the route and nothing was found there.
+ */
+function promiseOf(first: Node): number {
+  const end = lineOf(first).at(-1);
+  return worthOf(first) * (end?.terminal || end?.children ? 1 : CLOSE);
+}
 
 /** Whether a route has been carried on as far as it goes. */
 function isDone(end: Node, maxDepth: number): boolean {
@@ -153,16 +163,17 @@ function* expand(
   options: SearchOptions,
 ): Generator<undefined, Node[], undefined> {
   const direct = yield* potCandidateSteps(ctx, node.pos, options.shot);
-  const best = (candidates: readonly PotCandidate[], keep: number) =>
-    candidates
-      .map((c, i) => {
-        const leave = leaveValue(ctx, node.pos, c.outcomes);
-        return { c, leave, s: c.chance * (c.value + leave), i };
-      })
-      .sort((a, b) => b.s - a.s || a.i - b.i)
-      .slice(0, keep);
+  const best = function* (candidates: readonly PotCandidate[], keep: number) {
+    const scored: { c: PotCandidate; leave: number; s: number; i: number }[] = [];
+    for (const [i, c] of candidates.entries()) {
+      if (i > 0 && i % 20 === 0) yield;
+      const leave = leaveValue(ctx, node.pos, c.outcomes);
+      scored.push({ c, leave, s: c.chance * (c.value + leave), i });
+    }
+    return scored.sort((a, b) => b.s - a.s || a.i - b.i).slice(0, keep);
+  };
   // The best variants overall, whatever pot they play: one per pot would hide position play.
-  const bestDirect = best(direct, options.branching);
+  const bestDirect = yield* best(direct, options.branching);
   const worth = (c: PotCandidate) => c.chance * (c.value + leaveValue(ctx, node.pos, c.outcomes));
   const settle = (k: (typeof bestDirect)[number], c: PotCandidate): (typeof bestDirect)[number] => {
     const leave = leaveValue(ctx, node.pos, withErrors(ctx, node.pos, c));
@@ -171,11 +182,17 @@ function* expand(
   const kept: typeof bestDirect = [];
   for (const [i, k] of bestDirect.entries()) {
     yield;
-    const better =
-      i < options.improve
-        ? improveShot(ctx, node.pos, k.c, worth, options.improveRounds, options.shot.maxSpeedMps)
-        : k.c;
-    kept.push(settle(k, remeasureChance(ctx, node.pos, better)));
+    let one = settle(k, remeasureChance(ctx, node.pos, k.c));
+    if (i < options.improve) {
+      const { improveRounds, shot } = options;
+      const c = yield* improveShotSteps(ctx, node.pos, k.c, worth, improveRounds, shot.maxSpeedMps);
+      yield;
+      // The small steps go by the shared window and the speed error alone: the shot they lead to
+      // is taken only if it is still the better one by its own window and all the errors.
+      const other = c === k.c ? one : settle(k, remeasureChance(ctx, node.pos, c));
+      if (other.s > one.s) one = other;
+    }
+    kept.push(one);
   }
   // Kicks, banks and combinations are looked for by what the direct pots are really worth, so
   // after those have their own windows. They come on top of them, not in their place: the ways
@@ -186,7 +203,7 @@ function* expand(
     kept.map((k) => k.c),
     options.indirect,
   );
-  const bestIndirect = best(
+  const bestIndirect = yield* best(
     indirect,
     Math.max(options.indirect.keep, options.branching - bestDirect.length),
   );
@@ -226,8 +243,9 @@ export function* planRoutes(
   let firsts: Node[] = [];
   let depth = 0;
 
-  // The route shown: the best of those carried on the furthest, so that it never gets shorter
-  // while the search looks at another first shot.
+  // The route shown: the best of those carried on as far as they go, if there are any; until
+  // then the best of the longest, so that it does not get shorter while the search looks at
+  // another first shot.
   const shown = (): Route | undefined => {
     let line: Node[] | undefined;
     for (const first of firsts) {
@@ -236,8 +254,9 @@ export function* planRoutes(
       const whole = end !== undefined && isDone(end, options.maxDepth);
       const now = line?.at(-1);
       const wholeNow = now !== undefined && isDone(now, options.maxDepth);
-      const longer = Number(whole) - Number(wholeNow) || other.length - (line?.length ?? 0);
-      const better = line?.[0] === undefined || worthOf(first) > worthOf(line[0]);
+      const longer =
+        Number(whole) - Number(wholeNow) || (whole ? 0 : other.length - (line?.length ?? 0));
+      const better = line?.[0] === undefined || promiseOf(first) > promiseOf(line[0]);
       if (longer > 0 || (longer === 0 && better)) line = other;
     }
     if (!line?.[0]) return undefined;
@@ -262,11 +281,11 @@ export function* planRoutes(
   }
   const most = options.beamWidth * (options.maxDepth - 1);
   for (let k = 0; k < most && ctx.calls < options.budget; k++) {
-    // The next to look into: the most promising route, one not carried on counting for more.
+    // The next to look into: the most promising route.
     let first: Node | undefined;
     let promise = Number.NEGATIVE_INFINITY;
     for (const n of firsts) {
-      const p = worthOf(n) * (isDone(lineOf(n).at(-1) ?? n, options.maxDepth) ? 1 : CLOSE);
+      const p = promiseOf(n);
       if (p > promise) {
         first = n;
         promise = p;
@@ -274,10 +293,7 @@ export function* planRoutes(
     }
     const end = first && lineOf(first).at(-1);
     if (!end) break;
-    if (isDone(end, options.maxDepth)) {
-      depth = options.maxDepth;
-      break;
-    }
+    if (isDone(end, options.maxDepth)) break;
     end.children = yield* search(end);
     depth = Math.max(depth, end.depth + (end.children.length > 0 ? 1 : 0));
     yield progress(false);

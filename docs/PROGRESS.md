@@ -273,3 +273,18 @@ Known gaps:
 - Saving a video was tested in Chromium only; not in Safari or Firefox, nor on a phone.
 - Saved diagrams live in one browser. Safari on iPhone may clear them after about a week without a visit unless the site is on the home screen.
 - The planner counts only direct pots in the position a shot leaves, and favours a combination on the 9 when many balls are left (docs/ARCHITECTURE.md).
+
+## Phase 10: a better planner (finished 2026-12-23)
+
+Done: tasks 10.1 to 10.4, asked for by the owner.
+
+What is new:
+- **Choice of shot**: power, spin and a cue raised over a cushion or a ball now make a shot harder; a position is judged by the whole rest of the run; the best shots are tuned in small steps.
+- **Power and spin**: every planned shot and safety shows its power, its spin in words and where to strike the cue ball. A rating of the user's own shot says when the cue cannot get that low.
+- **A yardstick**: a simulated player who follows the advice (`packages/planner/test/playout.ts`). Better in eight-ball and snooker for a player with the errors we assume, the same in nine-ball, and no change for a player to whom every stroke is as easy; figures in `packages/planner/README.md`.
+
+Independent review (10.4): one high finding (a ball just behind the cue ball ruled out every pot in that direction), five medium (safeties without the new errors, tuning that made shots worse, a claim that was too strong, weaker advice in some 6 ft snooker layouts, long steps) and seven low. All closed except the 6 ft snooker layouts, which are known issue K3. The fixes were checked by tests and by the measurement above, not by a second review.
+
+Known gaps:
+- The sizes of the stroke penalties and of the player levels are estimates; no real player has been measured.
+- The physics knows only a level cue, so a raised cue costs accuracy but does not bend the shot.

@@ -216,10 +216,10 @@ Asked for by the owner on 2026-12-23: better shot choices than the pot's geometr
 
 | ID | Task | Owner | Deps | Done-check | Status |
 | -- | ---- | ----- | ---- | ---------- | ------ |
-| 10.1 | A yardstick: a simulated player with errors follows the planner's advice; old and new are compared on the same layouts | L | 9.5 | `packages/planner/test/playout.ts`; the comparison is written in docs/PROGRESS.md | started (2026-12-23) |
-| 10.2 | Better choices: stroke difficulty, room for the cue, the whole rest of the run, shots tuned in small steps, search that corrects its estimate | L | 10.1 | More balls potted on the yardstick than before; chances promised match those made; speed targets of SPEC section 10 | started (2026-12-23) |
-| 10.3 | Power, spin and tip position shown for every planned shot and safety | U | 10.2 | Unit tests; looked at on desktop and phone | started (2026-12-23) |
-| 10.4 | Independent review, fixes, PROGRESS entry | R, L | all | Findings closed; `pnpm check` and e2e pass | todo |
+| 10.1 | A yardstick: a simulated player with errors follows the planner's advice; old and new are compared on the same layouts | L | 9.5 | `packages/planner/test/playout.ts`; the comparison is written in `packages/planner/README.md` | done (2026-12-23) |
+| 10.2 | Better choices: stroke difficulty, room for the cue, the whole rest of the run, shots tuned in small steps, search that corrects its estimate | L | 10.1 | More balls potted on the yardstick than before; chances promised match those made; speed targets of SPEC section 10 | done (2026-12-23) |
+| 10.3 | Power, spin and tip position shown for every planned shot and safety | U | 10.2 | Unit tests; looked at on desktop and phone | done (2026-12-23) |
+| 10.4 | Independent review, fixes, PROGRESS entry | R, L | all | Findings closed; `pnpm check` and e2e pass | done (2026-12-23) |
 
 ## Known issues, not scheduled
 
@@ -227,3 +227,4 @@ Asked for by the owner on 2026-12-23: better shot choices than the pot's geometr
 | -- | ----- | ----- |
 | K1 | A ball held by three others, with almost no speed and very high spin, can still reach the event limit or creep by up to 0.2 mm, microseconds at a time. 4 of 40,343 scenes started by hand in that state; none of about 10,600 real shots. | 2026-12-22, review of 9.7 |
 | K2 | On tables whose finished geometry was altered by hand (odd facing angles, jaw radius 0; the editor offers only `jawStyle`), a ball can go through a cushion: 77 of 34,382 scenes aimed at those jaws. The cause is not known; the pocket drop was not recomputed for those shapes. | 2026-12-22, review of 9.7 |
+| K3 | In some 6 ft snooker layouts the planner of phase 10 gives worse advice than the one before: it passes over a certain red for a harder one with better position. Found with `randomLayout(snooker-6@1, "snooker", seeded(7000003 + i * 104729))` of `packages/planner/test/playout.ts`, i = 68 (strong) and 23 (professional), before the fixes of the review and not measured again since; over 21 layouts the difference was within the noise. | 2026-12-23, review of phase 10 |

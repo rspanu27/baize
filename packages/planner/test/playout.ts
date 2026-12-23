@@ -1,7 +1,5 @@
 import { spotsFor } from "@baize/tables";
 import type { BallKind, TableSpec } from "@baize/tables";
-import { cueingAt } from "../src/execution";
-import { railsOf } from "../src/geometry";
 import { afterShot, judgeShot } from "../src/rules";
 import type { GameState, PlanBall, PlanInput, PlayerLevel, Route, ShotParams } from "../src/types";
 import { MEDIUM, ball, must, runnerFor } from "./helpers";
@@ -85,11 +83,32 @@ export const plainErrors: Execution = (shot, { level }, gauss) => ({
   tipOffset: shot.tipOffset,
 });
 
+/** How far behind the cue ball something stands in the cue's way, and how high, metres. */
+function inTheWay(
+  table: TableSpec,
+  cue: PlanBall,
+  balls: readonly PlanBall[],
+  aimRad: number,
+): { gapM: number; topM: number } | undefined {
+  const { widthM: W, lengthM: L } = table.playingArea;
+  for (let gapM = 0; gapM < 0.4; gapM += 0.004) {
+    const x = cue.x - (cue.radiusM + gapM) * Math.cos(aimRad);
+    const y = cue.y - (cue.radiusM + gapM) * Math.sin(aimRad);
+    if (balls.some((b) => b.id !== "cue" && Math.hypot(b.x - x, b.y - y) < b.radiusM + 0.004)) {
+      return { gapM, topM: 2 * cue.radiusM };
+    }
+    if (x < 0 || x > W || y < 0 || y > L) return { gapM, topM: table.cushion.noseHeightM };
+  }
+  return undefined;
+}
+
 /**
  * The player as people play: errors grow with power, spin and an awkward bridge, the tip is not
  * always at the height meant, and a tip that the cue cannot reach over a cushion or a ball
- * is played as low as it can be. The growth is written on its own here, with other numbers and
- * shapes than the planner's (`execution.ts`), so that the planner is not measured by itself.
+ * is played as low as it can be. The same kinds of error as the planner allows for
+ * (`execution.ts`), as those are the ones people know, but with its own shapes, numbers and
+ * reach rule. A planner that is right about them gains by it, and one that is wrong does not;
+ * `plainErrors` is the other end, a player for whom every stroke is as easy.
  */
 export const humanErrors: Execution = (shot, { balls, table, level }, gauss) => {
   const cue = must(
@@ -97,13 +116,17 @@ export const humanErrors: Execution = (shot, { balls, table, level }, gauss) => 
     "cue ball",
   );
   const { side, vertical } = shot.tipOffset;
-  const cueing = cueingAt(table, railsOf(table), cue, balls, shot.aimAngleRad);
-  const lowest = cueing.lowest ?? 0.45;
+  const way = inTheWay(table, cue, balls, shot.aimAngleRad);
+  const R = cue.radiusM;
+  // To get low the cue goes no steeper than about 30 degrees; near the middle, as steep as it takes.
+  const lowest = way ? Math.min(0.05, (way.topM + 0.006 - 0.6 * (way.gapM + R)) / R - 1) : -0.5;
   const reached = Math.max(vertical, lowest);
+  const steep = way ? Math.max(0, way.topM + 0.006 - R * (1 + reached)) / (way.gapM + R) : 0;
   const harder =
     (1 + 0.07 * shot.speedMps) *
     (1 + 0.8 * Math.hypot(side, 0.6 * vertical)) *
-    (cueing.lowest === undefined ? 3 : lowest > -0.2 ? 1.4 : 1);
+    (1 + 2 * steep) *
+    (lowest > -0.2 ? 1.2 : 1);
   const highest = Math.sqrt(Math.max(0, 0.24 - side * side));
   const struck = reached + gauss() * level.tipError;
   return {

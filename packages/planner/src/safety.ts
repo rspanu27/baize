@@ -3,7 +3,7 @@ import { pathClear } from "./geometry";
 import { atan2 } from "./math";
 import { positionAfter, positionValue } from "./position";
 import { ballsLeftFor, ballsOn, judgeShot, potValue } from "./rules";
-import { SPEED_NODES } from "./shots";
+import { SPEED_NODES, aimErrorOf } from "./shots";
 import type { PlanContext, Position, ShotOutcome } from "./shots";
 import type { GameState, PlanBall, PlannedShot, ShotParams } from "./types";
 
@@ -170,10 +170,11 @@ export function* safetyShotSteps(
         };
         const planned = play(aim, speedMps, 1 / 3);
         if (!planned.success || planned.judgement.potted.length > 0) continue;
+        const aimError = aimErrorOf(ctx, pos, shot);
         // The planned shot, the aim errors and the speed errors: a star of five shots.
         const outcomes: ShotOutcome[] = [planned];
         for (const n of aimNodes) {
-          outcomes.push(play(aim + n.z * ctx.level.aimErrorRad, speedMps, n.weight));
+          outcomes.push(play(aim + n.z * aimError, speedMps, n.weight));
         }
         for (const n of SPEED_NODES) {
           if (n.z === 0) continue;

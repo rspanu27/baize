@@ -86,9 +86,13 @@ export function nextMacrotask(): Promise<void> {
   });
 }
 
+/** Work this long, in ms, is followed by a pause; a timer may wait several ms for nothing. */
+const SLICE_MS = 12;
+
 /**
  * Runs the search in slices: one step of `planRoutes` at a time, each passed to `onProgress`
- * (the final one, `done: true`, too), with a macrotask before each step. Stops, resolving with
+ * (the final one, `done: true`, too), with a macrotask first and after every few ms of work. The
+ * clock decides only when to pause, never what is found. Stops, resolving with
  * undefined, as soon as `cancelled()` says so. Errors (an unknown level, a layout the physics
  * refuses) reject the promise as thrown; `planErrorMessage` turns them into plain words.
  */
@@ -100,11 +104,15 @@ export async function runPlanInSlices(
   await nextMacrotask();
   if (cancelled()) return undefined;
   const steps = planRoutes(planInputOf(req), searchOptionsOf(req));
+  let since = performance.now();
   for (;;) {
     const step = steps.next();
     onProgress(step.value);
     if (step.done) return step.value;
-    await nextMacrotask();
+    if (performance.now() - since >= SLICE_MS) {
+      await nextMacrotask();
+      since = performance.now();
+    }
     if (cancelled()) return undefined;
   }
 }

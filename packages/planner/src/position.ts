@@ -28,7 +28,10 @@ export function positionValue(ctx: PlanContext, pos: Position): number {
   return best;
 }
 
-/** Where the cue ball is taken to be for a ball that is not next: this far off, at this cut. */
+/**
+ * Where the cue ball is taken to be for a ball that is not next: this far off, at this cut. The
+ * same on every table: a share of the table's length was tried and played no better.
+ */
 const TYPICAL_CUE_M = 0.7;
 const TYPICAL_CUT_COS = 0.87;
 /** Chance of a later ball with no way into any pocket as the balls lie now. */

@@ -1,5 +1,5 @@
 import type { ShotParams } from "@baize/planner";
-import { MAX_TIP, SPEED_MAX, powerWord, spinWords } from "../shot/shotModel";
+import { MAX_TIP, SPEED_MAX, describeTip, powerWord, spinWords } from "../shot/shotModel";
 import { formatSpeed } from "../units/units";
 import type { UnitSystem } from "../units/units";
 import "./StrikeView.css";
@@ -48,7 +48,10 @@ export function StrikeView({
         </div>
         <div>
           <dt>Spin</dt>
-          <dd>{spin}</dd>
+          <dd>
+            {spin}
+            <span className="sr-only">. Tip: {describeTip(side, vertical)}</span>
+          </dd>
         </div>
       </dl>
     </div>

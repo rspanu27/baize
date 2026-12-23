@@ -3,7 +3,7 @@ import { chanceInWindow } from "./geometry";
 import { positionAfter, positionValue } from "./position";
 import { ballsLeftFor, judgeShot, potValue } from "./rules";
 import type { ShotJudgement } from "./rules";
-import { SPEED_NODES, aimErrorOf, makeContext, windowAround } from "./shots";
+import { SPEED_NODES, aimErrorOf, cueingFor, makeContext, windowAround } from "./shots";
 import type { Position } from "./shots";
 import type { PlanInput, ShotParams } from "./types";
 
@@ -26,6 +26,8 @@ export interface ShotRating {
   readonly window?: { readonly low: number; readonly high: number };
   /** Value of the next shot from where the balls stop (the geometric estimate), if it pots. */
   readonly leaves: number;
+  /** The cue gets low enough for this tip position over what is behind the cue ball. */
+  readonly inReach: boolean;
   /** Simulator calls used. */
   readonly runnerCalls: number;
 }
@@ -42,6 +44,7 @@ export function rateShot(input: PlanInput, shot: ShotParams): ShotRating {
     });
   const result = run(shot.aimAngleRad, shot.speedMps);
   const judgement = judgeShot(result, input.balls, input.cueBallId, input.state);
+  const inReach = shot.tipOffset.vertical >= cueingFor(ctx, pos, shot.aimAngleRad).lowest - 0.005;
   const left = ballsLeftFor(input.balls, input.cueBallId, input.state);
   const scores = (id: string): boolean => {
     const b = input.balls.find((x) => x.id === id);
@@ -50,7 +53,7 @@ export function rateShot(input: PlanInput, shot: ShotParams): ShotRating {
   // The ball meant is the first one potted that scores (an opponent's ball is not it).
   const firstPot = result.events.find((e) => e.type === "pocket" && scores(e.ballId));
   if (judgement.foul || !firstPot || firstPot.type !== "pocket") {
-    return { result, judgement, chance: 0, leaves: 0, runnerCalls: ctx.calls };
+    return { result, judgement, chance: 0, leaves: 0, inReach, runnerCalls: ctx.calls };
   }
   const intended = { targetId: firstPot.ballId, pocketId: firstPot.pocketId };
   const pots = (aimRad: number, speedMps: number): boolean => {
@@ -81,6 +84,7 @@ export function rateShot(input: PlanInput, shot: ShotParams): ShotRating {
     chance: chanceInWindow(window.low, window.high, aimErrorOf(ctx, pos, shot)) * speedShare,
     window,
     leaves: speedShare > 0 ? leaves / speedShare : 0,
+    inReach,
     runnerCalls: ctx.calls,
   };
 }

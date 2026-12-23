@@ -11,7 +11,7 @@ import type { Game } from "./playout";
 /**
  * The planner's advice followed by a simulated player whose errors are written on their own
  * (`playout.ts`). The comparison with an earlier planner needs many minutes and is in
- * docs/PROGRESS.md; this keeps a small part of it: what the planner promises is what happens.
+ * the README; this keeps a small part of it: what the planner promises is what happens.
  */
 const GAMES: readonly (readonly [Game, string])[] = [
   ["nine-ball", "pool-9@1"],

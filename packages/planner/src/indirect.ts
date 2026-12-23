@@ -149,12 +149,10 @@ export function indirectPairs(ctx: PlanContext, pos: Position): IndirectPair[] {
     const w = p.halfWindowRad * GEOMETRIC_WINDOW_SCALE;
     if (w <= 0) return;
     const cueing = cueingFor(ctx, pos, aimAt(cue, aimPoint));
-    if (cueing.lowest === undefined) return;
-    const vertical = Math.max(0, cueing.lowest);
     out.push({
       ...p,
       aimRad: aimAt(cue, aimPoint),
-      geometricChance: chanceInWindow(w, w, ctx.level.aimErrorRad * cueing.growth(vertical)),
+      geometricChance: chanceInWindow(w, w, ctx.level.aimErrorRad * cueing.growth(0)),
       value: potValue(p.target.kind, pos.state, left),
       leastSpeedMps: 1.2 * speedAtStart,
     });
@@ -491,7 +489,6 @@ export function candidatesFor(
   let start = pair.aimRad;
   const tried: { speedMps: number; vertical: number }[] = [];
   const { lowest } = cueingFor(ctx, pos, pair.aimRad);
-  if (lowest === undefined) return [];
   for (const { speedFactor, vertical } of options.ways) {
     const way = { speedFactor, vertical: Math.max(lowest, vertical) };
     const speedMps = Math.min(topSpeed, way.speedFactor * pair.leastSpeedMps);

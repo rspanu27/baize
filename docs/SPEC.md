@@ -317,9 +317,9 @@ Each phase ends with: all checks green in CI, a short demo note in `docs/PROGRES
 
 ### How it works
 1. **Shots** are generated for each ball that is on and each pocket it can reach: the ghost-ball line, refined with the simulator so throw and squirt are allowed for; then a spread of speeds and tip positions (stun, follow, draw, side). Blocked lines and impossible cuts are skipped. Later: kicks off a cushion, combinations, plants.
-2. **Pot chance** comes from the simulator: the range of aim angles that still pots the ball (found by searching the angle) against the player level's aim error, together with speed error. Player levels hold an aim error and a speed error; their values are estimates, marked as such.
-3. **Position** is scored by how good the next shot from where the cue ball stops is, under speed error (the cue ball's stopping place is simulated at a little more and a little less speed).
-4. **Search** is a beam search over shot sequences, a few shots deep, scored by expected value (pot chance times value, compounded along the route), with a fast geometric estimate of the next shot at the end of the route.
+2. **Pot chance** comes from the simulator: the range of aim angles that still pots the ball (found by searching the angle) against the player level's aim error, together with speed error. Player levels hold an aim, a speed and a tip-height error; their values are estimates, marked as such. The aim error grows with power, spin and a cue raised over a cushion or a ball.
+3. **Position** is scored by what the rest of the run is worth from where the cue ball stops, under the player's errors in speed, tip height and aim.
+4. **Search** goes over shot sequences, a few shots deep, scored by expected value (pot chance times value, compounded along the route), with a fast geometric estimate of the rest of the run at the end of the route. Every shot is shown with its power, spin and tip position.
 5. **Safety:** shots that hit a ball on legally, scored by the best pot chance the opponent would have afterwards, and by not leaving a foul.
 6. **Determinism:** no randomness, no clocks. Noise is modelled with fixed offsets, and the search is limited by the number of simulations, not by time, so the same input always gives the same route.
 

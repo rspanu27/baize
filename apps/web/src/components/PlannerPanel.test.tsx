@@ -749,7 +749,9 @@ describe("safeties", () => {
     expect(markup).toContain('aria-label="Use safety 1"');
     // How to hit it: 1.5 m/s with no spin.
     expect(markup).toContain('Medium <span class="mono">(1.5 m/s)</span>');
-    expect(markup).toContain("<dd>None: centre ball</dd>");
+    expect(markup).toContain(
+      '<dd>None: centre ball<span class="sr-only">. Tip: Centre ball</span></dd>',
+    );
     expect(markup).not.toContain("No route found");
 
     usePlanner.getState().useShot("safety", 0);
@@ -798,6 +800,20 @@ describe("rating the user's shot", () => {
     expect(markup).toContain("the 9 ball in the top-right corner");
     expect(markup).toMatch(new RegExp(`${String(Math.round(r.chance * 100))}% for a club player`));
     expect(markup).toContain("the rack is over");
+    expect(markup).not.toContain("strike higher");
+  });
+
+  test("says when the cue cannot get as low as the shot asks", () => {
+    const doc = straightPot();
+    // A ball just behind the cue ball, and a shot with strong draw.
+    const behind = doc.balls.flatMap((b) =>
+      b.id === "cue" ? [{ id: "5", kind: "5" as const, x: b.x + 0.042, y: b.y - 0.042 }] : [],
+    );
+    useEditor.getState().openDoc({ ...doc, balls: [...doc.balls, ...behind] });
+    useEditor.getState().setShot({ tipOffset: { side: 0, vertical: -0.45 } });
+    usePlanner.getState().rateCurrentShot();
+    const rating = ratingFor(usePlanner.getState().rating, present());
+    expect(rating?.rating?.inReach).toBe(false);
   });
 
   test("says when the shot pots nothing or fouls, and is cleared by a change", () => {

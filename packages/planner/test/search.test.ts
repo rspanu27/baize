@@ -150,6 +150,29 @@ describe("review fixes", () => {
   });
 });
 
+describe("tuning and wording", () => {
+  test("tuning a shot in small steps never leaves the planner with a worse one", () => {
+    for (const b of BENCHMARKS) {
+      const input = inputOf(b);
+      const worth = (improve: number) =>
+        must(planRoute(input, { ...OPTIONS, maxDepth: 1, improve }).best, "a route").expectedValue;
+      expect(worth(2)).toBeGreaterThanOrEqual(worth(0) - 1e-9);
+    }
+  });
+
+  test("with one ball left the search is one shot deep", () => {
+    const b = must(
+      BENCHMARKS.find((x) => x.state.game === "nine-ball"),
+      "a nine-ball benchmark",
+    );
+    const input = inputOf(b);
+    const balls = input.balls.filter((x) => x.id === "cue" || x.kind === "9");
+    const r = planRoute({ ...input, balls }, OPTIONS);
+    expect(r.best?.steps).toHaveLength(1);
+    expect(r.depth).toBe(1);
+  });
+});
+
 describe("routes are carried on", () => {
   test("a two-ball 9-ball ending is planned to the end, not stopped after the 8", () => {
     const b = must(BENCHMARKS[0], "benchmark");

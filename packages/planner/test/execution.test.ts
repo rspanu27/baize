@@ -1,11 +1,14 @@
+import { getTablePreset } from "@baize/tables";
 import { describe, expect, test } from "vitest";
 import { MAX_TIP, aimErrorFor, cueingAt, strokeGrowth } from "../src/execution";
 import { railsOf } from "../src/geometry";
 import { getPlayerLevel } from "../src/levels";
 import { runValue } from "../src/position";
+import { rateShot } from "../src/rate";
+import { DEFAULT_SAFETY_OPTIONS, safetyShots } from "../src/safety";
 import { planRoute } from "../src/search";
-import { improveShot, makeContext, playableVerticals, potCandidates } from "../src/shots";
-import type { Position } from "../src/shots";
+import { improveShotSteps, makeContext, playableVerticals, potCandidates } from "../src/shots";
+import type { PotCandidate, Position } from "../src/shots";
 import type { GameState, PlanBall, PlanInput } from "../src/types";
 import { MEDIUM, TABLES, ball, must, runnerFor } from "./helpers";
 
@@ -41,27 +44,50 @@ describe.each(NAMED)("room for the cue on %s", (_name, table) => {
     expect(c.growth(0)).toBeLessThan(1.1);
   });
 
-  test("off a cushion straight behind there is no draw, only the top of the ball", () => {
+  test("off a cushion straight behind draw is short and hard, and centre ball harder than usual", () => {
     const cue = cueAt(R, L * 0.3);
     const away = cueingAt(table, rails, cue, [], 0);
-    expect(must(away.lowest, "a way to hit it")).toBeGreaterThan(0.3);
+    expect(away.lowest).toBeGreaterThan(-0.35);
+    expect(away.growth(away.lowest)).toBeGreaterThan(2);
+    expect(away.growth(0)).toBeGreaterThan(1.7);
+    // High on the ball the cue is nearly level.
+    expect(away.growth(0.4)).toBeLessThan(away.growth(0) - 0.4);
     // Played along the cushion the cue is beside it, not over it.
     expect(cueingAt(table, rails, cue, [], Math.PI / 2).lowest).toBe(-MAX_TIP);
     // The farther off the cushion, the lower the tip can go, and the easier the stroke.
-    const near = cueingAt(table, rails, cueAt(R + 0.05, L * 0.3), [], 0);
+    const near = cueingAt(table, rails, cueAt(R + 0.008, L * 0.3), [], 0);
     const far = cueingAt(table, rails, cueAt(R + 0.3, L * 0.3), [], 0);
-    expect(must(near.lowest, "near")).toBeLessThan(must(away.lowest, "away"));
-    expect(must(far.lowest, "far")).toBeLessThan(must(near.lowest, "near"));
+    expect(near.lowest).toBeLessThan(away.lowest);
+    expect(far.lowest).toBeLessThan(near.lowest);
     expect(far.growth(0)).toBeLessThan(near.growth(0));
   });
 
-  test("a ball right behind the cue ball leaves no room; beside the cue it does not matter", () => {
+  test("a ball right behind the cue ball leaves little draw, and a harder stroke still", () => {
     const cue = cueAt(W / 2, L / 2);
-    const behind = ball(table, "a", object, W / 2 - 2.2 * R, L / 2);
+    const behind = (gapM: number) => ball(table, "a", object, W / 2 - 2 * R - gapM, L / 2);
     const beside = ball(table, "a", object, W / 2 - 2.2 * R, L / 2 + 3 * R);
-    expect(cueingAt(table, rails, cue, [cue, behind], 0).lowest).toBeUndefined();
+    const over = cueingAt(table, rails, cue, [cue, behind(0.005)], 0);
+    expect(over.lowest).toBeGreaterThan(-0.35);
+    expect(over.growth(0)).toBeGreaterThan(2.2);
+    // The more room, the easier, all the way to none in the way.
+    let last = Number.POSITIVE_INFINITY;
+    for (const gap of [0.005, 0.03, 0.06, 0.12, 0.3]) {
+      const g = cueingAt(table, rails, cue, [cue, behind(gap)], 0).growth(0);
+      expect(g).toBeLessThan(last);
+      last = g;
+    }
+    expect(last).toBeLessThan(1.4);
     expect(cueingAt(table, rails, cue, [cue, beside], 0).lowest).toBe(-MAX_TIP);
-    expect(cueingAt(table, rails, cue, [cue, behind], Math.PI).lowest).toBe(-MAX_TIP);
+    expect(cueingAt(table, rails, cue, [cue, behind(0.005)], Math.PI).lowest).toBe(-MAX_TIP);
+  });
+
+  test("striking a little higher never makes a sudden difference", () => {
+    const cueing = cueingAt(table, rails, cueAt(R, L * 0.3), [], 0);
+    for (let v = 0; v < MAX_TIP; v += 0.01) {
+      const step = cueing.growth(v) - cueing.growth(v + 0.01);
+      expect(step).toBeGreaterThanOrEqual(0);
+      expect(step).toBeLessThan(0.15);
+    }
   });
 });
 
@@ -101,8 +127,68 @@ test("with the cue ball on a cushion, no planned shot strikes below what the cue
   const step = must(planRoute(input).best?.steps[0], "a step");
   for (const { shot } of [...candidates, step]) {
     const c = cueingAt(pool, railsOf(pool), cue, input.balls, shot.aimAngleRad);
-    expect(shot.tipOffset.vertical).toBeGreaterThanOrEqual(must(c.lowest, "room") - 0.02);
+    expect(shot.tipOffset.vertical).toBeGreaterThanOrEqual(c.lowest - 0.02);
   }
+});
+
+test("a hanging ball is still potted with a ball just behind the cue ball", () => {
+  const table = must(getTablePreset("pool-9@1"), "9 ft");
+  const { widthM: W, lengthM: L } = table.playingArea;
+  const cue = ball(table, "cue", "cue", 0.5, 0.5);
+  for (const gap of [0, 0.01]) {
+    // The object ball hangs in the near corner; the other one is on the line behind.
+    const d = (2 * cue.radiusM + gap) / Math.SQRT2;
+    const balls = [
+      cue,
+      ball(table, "1", "1", 0.06, 0.06),
+      ball(table, "5", "5", cue.x + d + 1e-9, cue.y + d + 1e-9),
+      ball(table, "9", "9", W * 0.5, L * 0.8),
+    ];
+    const input = inputOf(table, balls, { game: "nine-ball" });
+    const first = must(planRoute(input).best?.steps[0], "a step");
+    const { lowest } = cueingAt(table, railsOf(table), cue, balls, first.shot.aimAngleRad);
+    expect(first.targetId).toBe("1");
+    expect(first.shot.tipOffset.vertical).toBeGreaterThanOrEqual(lowest);
+    expect(first.chance).toBeGreaterThan(0.6);
+  }
+});
+
+test("a rating says when the cue cannot get as low as the shot asks", () => {
+  const { widthM: W, lengthM: L } = pool.playingArea;
+  const rate = (x: number, vertical: number) =>
+    rateShot(
+      inputOf(
+        pool,
+        [ball(pool, "cue", "cue", x, L * 0.3), ball(pool, "9", "9", W * 0.8, L * 0.3)],
+        {
+          game: "nine-ball",
+        },
+      ),
+      { aimAngleRad: 0, speedMps: 1.5, tipOffset: { side: 0, vertical } },
+    ).inReach;
+  expect(rate(0.0286, -0.45)).toBe(false);
+  expect(rate(0.0286, 0)).toBe(true);
+  expect(rate(W * 0.4, -0.45)).toBe(true);
+});
+
+test("safeties and pots have the same errors: off a cushion both are less sure", () => {
+  const { widthM: W, lengthM: L } = pool.playingArea;
+  const legal = (x: number): number => {
+    const balls = [
+      ball(pool, "cue", "cue", x, L * 0.3),
+      ball(pool, "9", "9", x + W * 0.45, L * 0.3),
+    ];
+    const input = inputOf(pool, balls, { game: "nine-ball" }, CLUB);
+    // A thin cut: the wider the aim error, the more often the ball is missed.
+    const options = {
+      ...DEFAULT_SAFETY_OPTIONS,
+      contacts: [0.8, 0.85, 0.9, 0.93, 0.96],
+      keep: 100,
+    };
+    const shots = safetyShots(makeContext(input), posOf(input), options);
+    return shots.reduce((sum, s) => sum + s.chance, 0);
+  };
+  expect(legal(0.0286)).toBeLessThan(legal(W * 0.4));
 });
 
 describe("what the rest of the run is worth", () => {
@@ -141,6 +227,14 @@ describe("what the rest of the run is worth", () => {
     expect(value([cue])).toBe(0);
   });
 });
+
+const improveShot = (...args: Parameters<typeof improveShotSteps>): PotCandidate => {
+  const it = improveShotSteps(...args);
+  for (;;) {
+    const r = it.next();
+    if (r.done) return r.value;
+  }
+};
 
 test("small steps make a shot better by the measure given, or leave it as it was", () => {
   const { widthM: W, lengthM: L } = pool.playingArea;
