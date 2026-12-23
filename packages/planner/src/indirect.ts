@@ -8,7 +8,6 @@ import {
   ghostBall,
   laneHalfWidthM,
   pathClear,
-  railsOf,
 } from "./geometry";
 import type { PocketTarget } from "./geometry";
 import { GEOMETRIC_WINDOW_SCALE } from "./position";
@@ -18,7 +17,9 @@ import {
   SPEED_NODES,
   SPEED_NODE_Z,
   aimAt,
+  aimErrorOf,
   cueOf,
+  cueingFor,
   playPot,
   windowAround,
 } from "./shots";
@@ -128,7 +129,7 @@ export function indirectPairs(ctx: PlanContext, pos: Position): IndirectPair[] {
   const cue = cueOf(pos);
   const on = ballsOn(pos.balls, pos.cueBallId, pos.state);
   const left = ballsLeftFor(pos.balls, pos.cueBallId, pos.state);
-  const rails = railsOf(ctx.table);
+  const { rails } = ctx;
   const noseM = ctx.table.cushion.noseHeightM;
   const slowing = 2 * ctx.cloth.rollingResistance * STANDARD_GRAVITY;
   /** Speed at the start of a rolling path that ends with `speed`. */
@@ -147,10 +148,13 @@ export function indirectPairs(ctx: PlanContext, pos: Position): IndirectPair[] {
   ): void => {
     const w = p.halfWindowRad * GEOMETRIC_WINDOW_SCALE;
     if (w <= 0) return;
+    const cueing = cueingFor(ctx, pos, aimAt(cue, aimPoint));
+    if (cueing.lowest === undefined) return;
+    const vertical = Math.max(0, cueing.lowest);
     out.push({
       ...p,
       aimRad: aimAt(cue, aimPoint),
-      geometricChance: chanceInWindow(w, w, ctx.level.aimErrorRad),
+      geometricChance: chanceInWindow(w, w, ctx.level.aimErrorRad * cueing.growth(vertical)),
       value: potValue(p.target.kind, pos.state, left),
       leastSpeedMps: 1.2 * speedAtStart,
     });
@@ -486,7 +490,10 @@ export function candidatesFor(
   const topSpeed = options.maxSpeedMps / (1 + SPEED_NODE_Z * ctx.level.speedError);
   let start = pair.aimRad;
   const tried: { speedMps: number; vertical: number }[] = [];
-  for (const way of options.ways) {
+  const { lowest } = cueingFor(ctx, pos, pair.aimRad);
+  if (lowest === undefined) return [];
+  for (const { speedFactor, vertical } of options.ways) {
+    const way = { speedFactor, vertical: Math.max(lowest, vertical) };
     const speedMps = Math.min(topSpeed, way.speedFactor * pair.leastSpeedMps);
     // Held to the top speed, two ways can be one and the same.
     if (tried.some((w) => w.speedMps === speedMps && w.vertical === way.vertical)) continue;
@@ -511,12 +518,14 @@ export function candidatesFor(
     if (!planned?.success || !playedAs(planned.result, pair, pos.cueBallId)) continue;
     let speedShare = 0;
     for (const o of outcomes) if (o.success) speedShare += o.weight;
+    const shot: ShotParams = { aimAngleRad, speedMps, tipOffset };
+    const aimError = aimErrorOf(ctx, pos, shot);
     out.push({
       targetId: pair.target.id,
       via: pair.via,
       pocketId: pair.pocket.id,
-      shot: { aimAngleRad, speedMps, tipOffset },
-      chance: chanceInWindow(halfWindowRad, halfWindowRad, ctx.level.aimErrorRad) * speedShare,
+      shot,
+      chance: chanceInWindow(halfWindowRad, halfWindowRad, aimError) * speedShare,
       value: pair.value,
       halfWindowRad,
       outcomes,

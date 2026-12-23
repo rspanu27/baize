@@ -84,7 +84,7 @@ describe.each(TABLES.map((t) => [t.id === "custom" ? t.name : t.id, t] as const)
       const scored = candidates.map((c) => {
         const centre = must(c.outcomes[0], "planned outcome");
         const next = positionAfter(ctx, pos(balls), centre);
-        return { leave: leaveValue(ctx, pos(balls), c), next: positionValue(ctx, next) };
+        return { leave: leaveValue(ctx, pos(balls), c.outcomes), next: positionValue(ctx, next) };
       });
       // Leave values follow the next position's value (they average it over speed errors).
       const best = scored.reduce((a, b) => (b.leave > a.leave ? b : a));

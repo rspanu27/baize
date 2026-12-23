@@ -54,6 +54,8 @@ export interface PlayerLevel {
   readonly aimErrorRad: number;
   /** Standard deviation of the cue ball's speed, as a share of the intended speed. */
   readonly speedError: number;
+  /** Standard deviation of how high the tip strikes, as a share of the ball's radius. */
+  readonly tipError: number;
 }
 
 /** Everything one planning run needs. */

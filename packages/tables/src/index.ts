@@ -13,7 +13,12 @@ export {
 } from "./ballStyle";
 export { CUE_BALL_COLOUR, UNKNOWN_BALL_COLOUR, ballAppearance } from "./presets/ballColours";
 export type { BallAppearance } from "./presets/ballColours";
-export { BALL_BALL_FRICTION, BALL_TO_CUE_END_MASS_RATIO, cueEndMassKg } from "./presets/contact";
+export {
+  BALL_BALL_FRICTION,
+  BALL_TO_CUE_END_MASS_RATIO,
+  CUE_SHAFT_RADIUS_M,
+  cueEndMassKg,
+} from "./presets/contact";
 export {
   CLOTH_COLOURS,
   CLOTH_SPEEDS,

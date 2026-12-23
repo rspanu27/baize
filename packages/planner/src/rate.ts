@@ -3,7 +3,7 @@ import { chanceInWindow } from "./geometry";
 import { positionAfter, positionValue } from "./position";
 import { ballsLeftFor, judgeShot, potValue } from "./rules";
 import type { ShotJudgement } from "./rules";
-import { SPEED_NODES, makeContext, windowAround } from "./shots";
+import { SPEED_NODES, aimErrorOf, makeContext, windowAround } from "./shots";
 import type { Position } from "./shots";
 import type { PlanInput, ShotParams } from "./types";
 
@@ -78,7 +78,7 @@ export function rateShot(input: PlanInput, shot: ShotParams): ShotRating {
     result,
     judgement,
     potted: intended,
-    chance: chanceInWindow(window.low, window.high, ctx.level.aimErrorRad) * speedShare,
+    chance: chanceInWindow(window.low, window.high, aimErrorOf(ctx, pos, shot)) * speedShare,
     window,
     leaves: speedShare > 0 ? leaves / speedShare : 0,
     runnerCalls: ctx.calls,

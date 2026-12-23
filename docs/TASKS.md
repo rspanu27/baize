@@ -210,6 +210,17 @@ Chosen by the owner on 2026-12-22 from a list of ideas. Not chosen for now: labe
 | 9.6 | Independent review, fixes, PROGRESS entry                                                                                          | R, L  | all  | Findings closed; `pnpm check` and e2e pass                                                                                                                                                   | done (2026-12-22): two reviews, each checked again after the fixes; docs/PROGRESS.md |
 | 9.7 | Physics: a ball in a slot of its own width, between two still balls or a jaw and a ball, stops the simulation at its event limit (found by the review of 9.5) | L, R | 9.5 | The six scenes in `packages/physics/test/regressions.test.ts` finish; golden recordings unchanged; soak of frozen lines without a stuck shot | done (2026-12-22): reviewed four times, every finding closed or noted below |
 
+## Phase 10: a better planner
+
+Asked for by the owner on 2026-12-23: better shot choices than the pot's geometry gives, and the power and spin of each shot shown.
+
+| ID | Task | Owner | Deps | Done-check | Status |
+| -- | ---- | ----- | ---- | ---------- | ------ |
+| 10.1 | A yardstick: a simulated player with errors follows the planner's advice; old and new are compared on the same layouts | L | 9.5 | `packages/planner/test/playout.ts`; the comparison is written in docs/PROGRESS.md | started (2026-12-23) |
+| 10.2 | Better choices: stroke difficulty, room for the cue, the whole rest of the run, shots tuned in small steps, search that corrects its estimate | L | 10.1 | More balls potted on the yardstick than before; chances promised match those made; speed targets of SPEC section 10 | started (2026-12-23) |
+| 10.3 | Power, spin and tip position shown for every planned shot and safety | U | 10.2 | Unit tests; looked at on desktop and phone | started (2026-12-23) |
+| 10.4 | Independent review, fixes, PROGRESS entry | R, L | all | Findings closed; `pnpm check` and e2e pass | todo |
+
 ## Known issues, not scheduled
 
 | ID | Issue | Found |

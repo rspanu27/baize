@@ -136,6 +136,49 @@ export function potValue(kind: BallKind, state: GameState, objectBallsLeft: numb
   }
 }
 
+/** Points for a snooker ball; 0 for any other kind. */
+export function snookerValue(kind: BallKind): number {
+  return kind === "red" || isColour(kind) ? SNOOKER_VALUE[kind] : 0;
+}
+
+/** The snooker colours among these balls, lowest first. */
+export function coloursInOrder(balls: readonly PlanBall[]): PlanBall[] {
+  return SNOOKER_COLOURS.flatMap((colour) => balls.filter((b) => b.kind === colour));
+}
+
+/** Whether potting this ball next, legally, is the end of the rack. */
+export function endsRack(
+  kind: BallKind,
+  pos: { readonly balls: readonly PlanBall[]; readonly state: GameState },
+): boolean {
+  const { state } = pos;
+  if (state.game === "nine-ball") return kind === "9";
+  if (state.game === "eight-ball") return kind === gameBall(state.group);
+  return state.game === "snooker" && state.phase === "colours" && kind === "black";
+}
+
+/**
+ * The balls a pool player has left to pot, in the order they are expected to go: by number in
+ * nine-ball, else the easiest first (`sort`), with the game ball last.
+ */
+export function laterInPool(
+  rest: readonly PlanBall[],
+  state: Exclude<GameState, { game: "snooker" }>,
+  sort: (balls: readonly PlanBall[]) => PlanBall[],
+): PlanBall[] {
+  if (state.game === "straight") return sort(rest);
+  if (state.game === "nine-ball") {
+    return rest
+      .filter((b) => poolNumber(b.kind) > 0 && poolNumber(b.kind) <= 9)
+      .sort((a, b) => poolNumber(a.kind) - poolNumber(b.kind));
+  }
+  const game = gameBall(state.group);
+  return [
+    ...sort(rest.filter((b) => inGroup(b.kind, state.group))),
+    ...rest.filter((b) => b.kind === game),
+  ];
+}
+
 export type FoulReason =
   "no-contact" | "wrong-ball-first" | "cue-potted" | "ball-not-on-potted" | "no-rail";
 

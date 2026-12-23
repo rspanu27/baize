@@ -37,3 +37,10 @@ export const BALL_TO_CUE_END_MASS_RATIO = 28;
 export function cueEndMassKg(ballMassKg: number): number {
   return ballMassKg / BALL_TO_CUE_END_MASS_RATIO;
 }
+
+/**
+ * Radius of the cue's shaft near the tip, metres: what has to clear a cushion or a ball behind
+ * the cue ball. UNVERIFIED: from the usual tip widths of 12 to 13 mm for pool and 9 to 10 mm for
+ * snooker, with the wider one used for both, since the shaft thickens towards the hand.
+ */
+export const CUE_SHAFT_RADIUS_M = 0.0065;

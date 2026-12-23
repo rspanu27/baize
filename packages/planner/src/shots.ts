@@ -1,6 +1,8 @@
 import { STANDARD_GRAVITY } from "@baize/physics";
-import type { SimResult, Vec2 } from "@baize/physics";
-import { chanceInWindow, estimatePot, pathClear, pocketTargets } from "./geometry";
+import type { CushionSegment, SimResult, Vec2 } from "@baize/physics";
+import { MAX_TIP, aimErrorFor, cueingAt } from "./execution";
+import type { Cueing } from "./execution";
+import { chanceInWindow, estimatePot, pathClear, pocketTargets, railsOf } from "./geometry";
 import type { PocketTarget, PotEstimate } from "./geometry";
 import { atan2 } from "./math";
 import { ballsLeftFor, ballsOn, judgeShot, potValue } from "./rules";
@@ -36,6 +38,7 @@ export interface Position {
 export interface PlanContext {
   readonly table: PlanInput["table"];
   readonly pockets: readonly PocketTarget[];
+  readonly rails: readonly CushionSegment[];
   readonly level: PlayerLevel;
   readonly cloth: PlanInput["cloth"];
   readonly run: ShotRunner;
@@ -46,6 +49,7 @@ export function makeContext(input: PlanInput): PlanContext {
   const ctx: PlanContext = {
     table: input.table,
     pockets: pocketTargets(input.table),
+    rails: railsOf(input.table),
     level: input.level,
     cloth: input.cloth,
     calls: 0,
@@ -62,7 +66,9 @@ export interface PotPair {
   readonly target: PlanBall;
   readonly pocket: PocketTarget;
   readonly estimate: PotEstimate;
-  /** Geometric pot chance for the player's level, with no throw, squirt or speed error. */
+  /** The player's aim error for the easiest stroke that plays it, radians. */
+  readonly aimErrorRad: number;
+  /** Geometric pot chance with that aim error, and no throw, squirt or speed error. */
   readonly geometricChance: number;
   readonly value: number;
 }
@@ -71,6 +77,23 @@ export function cueOf(pos: Position): PlanBall {
   const cue = pos.balls.find((b) => b.id === pos.cueBallId);
   if (!cue) throw new Error(`no cue ball ${pos.cueBallId}`);
   return cue;
+}
+
+/** The room for the cue behind the cue ball, for a shot in this direction. */
+export function cueingFor(ctx: PlanContext, pos: Position, aimRad: number): Cueing {
+  return cueingAt(ctx.table, ctx.rails, cueOf(pos), pos.balls, aimRad);
+}
+
+/** The spread of the cue ball's direction when this player plays this shot from here, radians. */
+export function aimErrorOf(ctx: PlanContext, pos: Position, shot: ShotParams): number {
+  return aimErrorFor(ctx.level, cueingFor(ctx, pos, shot.aimAngleRad), shot);
+}
+
+/** The tip heights of a list that the cue can reach, with the lowest it can where some are not. */
+export function playableVerticals(verticals: readonly number[], lowest: number): number[] {
+  const out = verticals.filter((v) => v >= lowest);
+  if (out.length < verticals.length && !out.includes(lowest)) out.unshift(lowest);
+  return out;
 }
 
 /** cos(80 degrees): thinner cuts are not tried (ARCHITECTURE section 10). */
@@ -100,12 +123,20 @@ export function potPairs(ctx: PlanContext, pos: Position): PotPair[] {
       const ids = [cue.id, target.id];
       if (!pathClear(cue, estimate.ghost, cue.radiusM, pos.balls, ids)) continue;
       if (!pathClear(target, pocket.aim, target.radiusM, pos.balls, ids)) continue;
+      const cueing = cueingFor(ctx, pos, aimAt(cue, estimate.ghost));
+      if (cueing.lowest === undefined) continue;
       const w = estimate.aimHalfWindowRad;
+      const aimErrorRad = aimErrorFor(ctx.level, cueing, {
+        aimAngleRad: 0,
+        speedMps: leastSpeedMps(estimate, ctx.cloth),
+        tipOffset: { side: 0, vertical: Math.max(0, cueing.lowest) },
+      });
       pairs.push({
         target,
         pocket,
         estimate,
-        geometricChance: chanceInWindow(w, w, ctx.level.aimErrorRad),
+        aimErrorRad,
+        geometricChance: chanceInWindow(w, w, aimErrorRad),
         value,
       });
     }
@@ -142,6 +173,17 @@ export interface PotCandidate {
   readonly halfWindowRad: number;
   /** The shot at the planned speed, then at the slower and faster speed nodes. */
   readonly outcomes: readonly ShotOutcome[];
+  /** Direct pots: how to aim another way of playing the same pot (see `improveShot`). */
+  readonly aiming?: AimModel;
+}
+
+/** What it takes to re-aim a pot for another speed or tip. */
+export interface AimModel {
+  /** Change in the object ball's direction per radian of aim. */
+  readonly slope: number;
+  /** The pocket line, and the wanted departure from it, radians. */
+  readonly desired: Vec2;
+  readonly wantedRad: number;
 }
 
 export interface ShotOutcome {
@@ -286,7 +328,7 @@ export function remeasureChance(ctx: PlanContext, pos: Position, c: PotCandidate
   for (const o of c.outcomes) if (o.success) speedShare += o.weight;
   return {
     ...c,
-    chance: chanceInWindow(w.low, w.high, ctx.level.aimErrorRad) * speedShare,
+    chance: chanceInWindow(w.low, w.high, aimErrorOf(ctx, pos, c.shot)) * speedShare,
     halfWindowRad: (w.low + w.high) / 2,
   };
 }
@@ -387,17 +429,170 @@ function variants(
   least: number,
   topSpeed: number,
   options: ShotOptions,
+  lowest: number,
 ): { speedMps: number; tip: ShotParams["tipOffset"] }[] {
   const out: { speedMps: number; tip: ShotParams["tipOffset"] }[] = [];
   const speeds = options.speedFactors.map((f) => Math.min(topSpeed, f * least));
   for (const speedMps of speeds) {
-    for (const vertical of options.verticals) out.push({ speedMps, tip: { side: 0, vertical } });
+    for (const vertical of playableVerticals(options.verticals, lowest)) {
+      out.push({ speedMps, tip: { side: 0, vertical } });
+    }
   }
   const middle = speeds.slice(1, -1);
   for (const speedMps of middle) {
-    for (const vertical of options.sideVerticals) {
-      for (const side of options.sides) out.push({ speedMps, tip: { side, vertical } });
+    for (const vertical of playableVerticals(options.sideVerticals, lowest)) {
+      for (const side of options.sides) {
+        if (side * side + vertical * vertical > MAX_TIP * MAX_TIP) continue;
+        out.push({ speedMps, tip: { side, vertical } });
+      }
     }
+  }
+  return out;
+}
+
+/** One way of playing a direct pot, before it is aimed. */
+interface Variant {
+  readonly targetId: string;
+  readonly pocketId: PocketTarget["id"];
+  readonly value: number;
+  readonly halfWindowRad: number;
+  readonly aiming: AimModel;
+  /** Where to start aiming. */
+  readonly aimRad: number;
+  readonly speedMps: number;
+  readonly tip: ShotParams["tipOffset"];
+  readonly cueing: Cueing;
+}
+
+/**
+ * Aims one way of playing a pot so that its object ball leaves in the wanted direction, and plays
+ * it at the speeds the player may hit. Undefined when it does not drop at the planned speed.
+ */
+function playVariant(ctx: PlanContext, pos: Position, v: Variant): PotCandidate | undefined {
+  const { aiming, speedMps, tip } = v;
+  const playAt = (aim: number, speed: number) =>
+    playPot(ctx, pos, v.targetId, v.pocketId, aim, speed, tip);
+  const probe = playAt(v.aimRad, speedMps);
+  const f = departureError(probe.result, pos.cueBallId, v.targetId, aiming.desired);
+  if (f === undefined) return undefined;
+  const aimAngleRad = v.aimRad + (aiming.wantedRad - f) / aiming.slope;
+  const outcomes: ShotOutcome[] = SPEED_NODES.map((node) => {
+    const speed = speedMps * (1 + node.z * ctx.level.speedError);
+    const r =
+      node.z === 0 && Math.abs(aimAngleRad - v.aimRad) < 1e-9 ? probe : playAt(aimAngleRad, speed);
+    return { weight: node.weight, speedMps: speed, ...r };
+  });
+  // Planned speed first.
+  outcomes.sort((a, b) => (a.weight === b.weight ? a.speedMps - b.speedMps : b.weight - a.weight));
+  if (outcomes[0]?.success !== true) return undefined;
+  let speedShare = 0;
+  for (const o of outcomes) if (o.success) speedShare += o.weight;
+  const shot: ShotParams = { aimAngleRad, speedMps, tipOffset: tip };
+  const w = v.halfWindowRad;
+  return {
+    targetId: v.targetId,
+    pocketId: v.pocketId,
+    shot,
+    chance: chanceInWindow(w, w, aimErrorFor(ctx.level, v.cueing, shot)) * speedShare,
+    value: v.value,
+    halfWindowRad: w,
+    outcomes,
+    aiming,
+  };
+}
+
+/** Steps tried around a shot to improve it: a factor on the speed, and shares of the radius. */
+const SPEED_STEP = 1.14;
+const VERTICAL_STEP = 0.1;
+const SIDE_STEP = 0.12;
+
+/**
+ * Improves a direct pot by small steps in speed, tip height and side, as long as `worth` (called
+ * with each way of playing it) goes up. The generator's grid is coarse; the cue ball's stopping
+ * place is not. At most `rounds` steps; each round costs up to 24 simulations.
+ */
+export function improveShot(
+  ctx: PlanContext,
+  pos: Position,
+  candidate: PotCandidate,
+  worth: (c: PotCandidate) => number,
+  rounds: number,
+  maxSpeedMps: number,
+): PotCandidate {
+  const { aiming } = candidate;
+  if (!aiming) return candidate;
+  const topSpeed = maxSpeedMps / (1 + SPEED_NODE_Z * ctx.level.speedError);
+  let best = candidate;
+  let bestWorth = worth(candidate);
+  for (let round = 0; round < rounds; round++) {
+    const { speedMps, tipOffset, aimAngleRad } = best.shot;
+    const { side, vertical } = tipOffset;
+    const cueing = cueingFor(ctx, pos, aimAngleRad);
+    const steps: { speedMps: number; tip: ShotParams["tipOffset"] }[] = [
+      { speedMps: speedMps * SPEED_STEP, tip: tipOffset },
+      { speedMps: speedMps / SPEED_STEP, tip: tipOffset },
+      { speedMps, tip: { side, vertical: vertical + VERTICAL_STEP } },
+      { speedMps, tip: { side, vertical: vertical - VERTICAL_STEP } },
+      { speedMps, tip: { side: side + SIDE_STEP, vertical } },
+      { speedMps, tip: { side: side - SIDE_STEP, vertical } },
+    ];
+    let next: PotCandidate | undefined;
+    for (const step of steps) {
+      const { tip } = step;
+      if (step.speedMps > topSpeed || tip.vertical < (cueing.lowest ?? MAX_TIP)) continue;
+      if (tip.side * tip.side + tip.vertical * tip.vertical > MAX_TIP * MAX_TIP) continue;
+      const c = playVariant(ctx, pos, {
+        targetId: best.targetId,
+        pocketId: best.pocketId,
+        value: best.value,
+        halfWindowRad: best.halfWindowRad,
+        aiming,
+        aimRad: aimAngleRad,
+        speedMps: step.speedMps,
+        tip,
+        cueing,
+      });
+      if (!c) continue;
+      const w = worth(c);
+      if (w <= bestWorth) continue;
+      next = c;
+      bestWorth = w;
+    }
+    if (!next) break;
+    best = next;
+  }
+  return best;
+}
+
+/** Half of the eight corners of the three errors: enough for their means and spreads. */
+const ERROR_CORNERS = [
+  [1, 1, 1],
+  [1, -1, -1],
+  [-1, 1, -1],
+  [-1, -1, 1],
+] as const;
+/** With a fifth of the weight in the middle, corners this far out keep the spread right. */
+const CORNER_Z = Math.sqrt(5 / 4);
+
+/**
+ * The same shot with the player's errors in speed, tip height and aim all at once: the planned
+ * shot and four corners, a fifth of the weight each. The aim error is kept inside the window, as
+ * these say where the balls end up when the pot is made.
+ */
+export function withErrors(ctx: PlanContext, pos: Position, c: PotCandidate): ShotOutcome[] {
+  const planned = c.outcomes[0];
+  if (!planned) return [];
+  const { aimAngleRad, speedMps, tipOffset } = c.shot;
+  const aim = Math.min(CORNER_Z * aimErrorOf(ctx, pos, c.shot), 0.6 * c.halfWindowRad);
+  const highest = Math.sqrt(Math.max(0, MAX_TIP * MAX_TIP - tipOffset.side * tipOffset.side));
+  const out: ShotOutcome[] = [{ ...planned, weight: 1 / 5 }];
+  for (const [a, b, d] of ERROR_CORNERS) {
+    const speed = speedMps * (1 + a * CORNER_Z * ctx.level.speedError);
+    const v = tipOffset.vertical + b * CORNER_Z * ctx.level.tipError;
+    const vertical = Math.max(-highest, Math.min(highest, v));
+    const tip = { side: tipOffset.side, vertical };
+    const r = playPot(ctx, pos, c.targetId, c.pocketId, aimAngleRad + d * aim, speed, tip);
+    out.push({ weight: 1 / 5, speedMps: speed, ...r });
   }
   return out;
 }
@@ -428,50 +623,38 @@ export function* potCandidateSteps(
   for (const pair of potPairs(ctx, pos).slice(0, options.maxPairs)) {
     yield;
     const least = leastSpeedMps(pair.estimate, ctx.cloth);
+    const cueing = cueingFor(ctx, pos, aimAt(cueOf(pos), pair.estimate.ghost));
+    if (cueing.lowest === undefined) continue;
     // The fastest planned speed leaves room for the player hitting it harder by mistake.
     const topSpeed = options.maxSpeedMps / (1 + SPEED_NODE_Z * ctx.level.speedError);
-    const baseSpeed = Math.min(topSpeed, least * (options.speedFactors[1] ?? 1.8));
-    // The window is measured on a stun shot; if that scratches or misses, on follow, then draw.
+    const [slow = 1.3, middle = 1.8, quick = 2.6] = options.speedFactors;
+    const verticals = playableVerticals(BASE_VERTICALS, cueing.lowest);
+    // The window is measured on a stun shot; if that scratches or misses, on follow, then draw,
+    // then the same at a lower and a higher speed.
     let base: CentredPot | undefined;
-    for (const vertical of BASE_VERTICALS) {
-      base = centrePot(ctx, pos, pair, baseSpeed, { side: 0, vertical });
-      if (base) break;
+    for (const factor of [middle, slow, quick]) {
+      const speedMps = Math.min(topSpeed, least * factor);
+      for (const vertical of verticals) {
+        base ??= centrePot(ctx, pos, pair, speedMps, { side: 0, vertical });
+      }
     }
     if (!base) continue;
     // The direction the object ball leaves in at the middle of the base window.
     const wanted = base.slope * (base.centreRad - base.aimRad);
-    for (const v of variants(least, topSpeed, options)) {
-      // Re-aim the variant so its object ball leaves where the base window's middle sends it.
-      const probe = play(ctx, pos, pair, base.centreRad, v.speedMps, v.tip);
-      const f = departureError(probe.result, pos.cueBallId, pair.target.id, base.desired);
-      if (f === undefined) continue;
-      const aimRad = base.centreRad + (wanted - f) / base.slope;
-      const outcomes: ShotOutcome[] = SPEED_NODES.map((node) => {
-        const speedMps = v.speedMps * (1 + node.z * ctx.level.speedError);
-        const r =
-          node.z === 0 && Math.abs(aimRad - base.centreRad) < 1e-9
-            ? probe
-            : play(ctx, pos, pair, aimRad, speedMps, v.tip);
-        return { weight: node.weight, speedMps, ...r };
-      });
-      // Planned speed first.
-      outcomes.sort((a, b) =>
-        a.weight === b.weight ? a.speedMps - b.speedMps : b.weight - a.weight,
-      );
-      const centre = outcomes[0];
-      if (!centre?.success) continue;
-      let speedShare = 0;
-      for (const o of outcomes) if (o.success) speedShare += o.weight;
-      const w = base.halfWindowRad;
-      out.push({
+    const aiming: AimModel = { slope: base.slope, desired: base.desired, wantedRad: wanted };
+    for (const v of variants(least, topSpeed, options, cueing.lowest)) {
+      const c = playVariant(ctx, pos, {
         targetId: pair.target.id,
         pocketId: pair.pocket.id,
-        shot: { aimAngleRad: aimRad, speedMps: v.speedMps, tipOffset: v.tip },
-        chance: chanceInWindow(w, w, ctx.level.aimErrorRad) * speedShare,
         value: pair.value,
-        halfWindowRad: w,
-        outcomes,
+        halfWindowRad: base.halfWindowRad,
+        aiming,
+        aimRad: base.centreRad,
+        speedMps: v.speedMps,
+        tip: v.tip,
+        cueing,
       });
+      if (c) out.push(c);
     }
   }
   return out
