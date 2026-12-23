@@ -22,6 +22,9 @@ import { useDoc } from "../store/store";
 import { ballName } from "../view/ballLook";
 import { EDITOR_ORIENTATION } from "../view/transform";
 import type { Orientation } from "../view/transform";
+import type { UnitSystem } from "../units/units";
+import { useUnitSystem } from "../units/usePreference";
+import { StrikeView } from "./StrikeView";
 import { Segmented } from "./ui/Segmented";
 import { ICON } from "./ui/icons";
 import "./PlannerPanel.css";
@@ -50,6 +53,7 @@ export interface PlannerPanelViewProps {
   /** The rating, only if it is of `doc`. */
   rating: Rating | undefined;
   orientation: Orientation;
+  units: UnitSystem;
   actions: PlannerPanelActions;
 }
 
@@ -254,6 +258,7 @@ export function PlannerPanelView({
   plan,
   rating,
   orientation,
+  units,
   actions,
 }: PlannerPanelViewProps) {
   const id = useId();
@@ -360,6 +365,7 @@ export function PlannerPanelView({
                 >
                   {stepWords(step, kindOf, planState, orientation)}
                 </button>
+                <StrikeView shot={step.shot} units={units} />
               </li>
             ))}
           </ol>
@@ -410,6 +416,7 @@ export function PlannerPanelView({
                 >
                   Use this shot
                 </button>
+                <StrikeView shot={s.shot} units={units} />
               </li>
             ))}
           </ol>
@@ -441,6 +448,7 @@ export interface PlannerPanelProps {
 export function PlannerPanel({ createClient = createPlanner }: PlannerPanelProps) {
   const doc = useDoc();
   const planner = usePlanner();
+  const [units] = useUnitSystem();
   const clientRef = useRef<PlannerClient | undefined>(undefined);
   const scene = simulationFor(doc).scene;
   const { docChanged } = planner;
@@ -474,6 +482,7 @@ export function PlannerPanel({ createClient = createPlanner }: PlannerPanelProps
       plan={planFor(planner.plan, doc)}
       rating={ratingFor(planner.rating, doc)}
       orientation={EDITOR_ORIENTATION}
+      units={units}
       actions={{
         setState: planner.setChosenState,
         setLevel: planner.setLevel,

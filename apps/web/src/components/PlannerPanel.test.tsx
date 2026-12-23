@@ -123,6 +123,7 @@ function panelMarkup(): string {
       plan={planFor(s.plan, doc)}
       rating={ratingFor(s.rating, doc)}
       orientation="landscape"
+      units="metric"
       actions={{
         setState: () => undefined,
         setLevel: () => undefined,
@@ -311,8 +312,12 @@ describe("finding a route", () => {
     const markup = panelMarkup();
     expect(markup).toMatch(/<ol class="planner-route" aria-label="Route">/);
     expect(markup).toMatch(
-      /<li><button type="button" aria-pressed="false">8 ball, [a-z-]+ (corner|middle), \d+%<\/button><\/li>/,
+      /<li><button type="button" aria-pressed="false">8 ball, [a-z-]+ (corner|middle), \d+%<\/button><div class="strike">/,
     );
+    // Each step says how to hit it, and so does each safety if there are any.
+    const shots = steps.length + (plan?.safeties?.length ?? 0);
+    expect(markup.match(/<dt>Power<\/dt>/g)).toHaveLength(shots);
+    expect(markup.match(/<dt>Spin<\/dt>/g)).toHaveLength(shots);
     expect(markup).toContain("Use this shot");
     expect(markup).toContain("Searched");
   });
@@ -742,6 +747,9 @@ describe("safeties", () => {
     expect(markup).toContain("No good pot: safeties");
     expect(markup).toContain("Hit the 9 ball: leaves the opponent 12%");
     expect(markup).toContain('aria-label="Use safety 1"');
+    // How to hit it: 1.5 m/s with no spin.
+    expect(markup).toContain('Medium <span class="mono">(1.5 m/s)</span>');
+    expect(markup).toContain("<dd>None: centre ball</dd>");
     expect(markup).not.toContain("No route found");
 
     usePlanner.getState().useShot("safety", 0);

@@ -1,0 +1,80 @@
+.strike {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+}
+
+.strike-face {
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.strike-ball {
+  fill: var(--text);
+  stroke: var(--border-strong);
+}
+
+.strike-limit {
+  fill: none;
+  stroke: var(--text-faint);
+  stroke-dasharray: 2 2;
+  stroke-width: 0.6;
+}
+
+.strike-cross {
+  stroke: var(--text-faint);
+  stroke-width: 0.4;
+}
+
+.strike-tip {
+  fill: var(--accent-press);
+  stroke: var(--bg);
+  stroke-width: 1;
+}
+
+.strike-words {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  min-width: 0;
+}
+
+.strike-words > div {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.strike-words dt {
+  flex: none;
+  width: 2.75rem;
+  color: var(--text-muted);
+}
+
+.strike-words dd {
+  flex: 1 1 auto;
+  margin: 0;
+  min-width: 0;
+}
+
+.strike-meter {
+  display: block;
+  height: 3px;
+  margin-top: 3px;
+  max-width: 9rem;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.strike-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}

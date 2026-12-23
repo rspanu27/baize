@@ -96,6 +96,31 @@ export function speedName(speedMps: number): string | undefined {
   return SPEED_STOPS.find((s) => Math.abs(s.speedMps - speedMps) <= 0.05 * s.speedMps)?.name;
 }
 
+/** The named speed nearest to any speed, by proportion: "Medium" for 1.8 m/s and around it. */
+export function powerWord(speedMps: number): string {
+  let word = SPEED_STOPS[0]?.name ?? "";
+  for (const [i, stop] of SPEED_STOPS.entries()) {
+    const before = SPEED_STOPS[i - 1];
+    if (before && speedMps * speedMps >= before.speedMps * stop.speedMps) word = stop.name;
+  }
+  return word;
+}
+
+/** How much of a spin: a touch, plain, or strong, by the tip's distance from the middle. */
+function amount(offset: number, name: string): string {
+  const size = Math.abs(offset);
+  return size < 0.15 ? `a touch of ${name}` : size < 0.3 ? name : `strong ${name}`;
+}
+
+/** The spin of a shot as a coach says it: "Strong draw, a touch of left side". */
+export function spinWords(side: number, vertical: number): string {
+  const parts: string[] = [];
+  if (Math.abs(vertical) >= 0.05) parts.push(amount(vertical, vertical > 0 ? "follow" : "draw"));
+  if (Math.abs(side) >= 0.05) parts.push(amount(side, side > 0 ? "right side" : "left side"));
+  const words = parts.length > 0 ? parts.join(", ") : "none: centre ball";
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /**
  * How far a ball struck at this speed would roll on this cloth with nothing in its way, in
  * table lengths: a feel for the speed that does not depend on units. Uses the natural-roll

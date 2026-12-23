@@ -101,6 +101,14 @@
   padding-left: var(--space-1);
 }
 
+.planner-route .strike {
+  padding: var(--space-2) var(--space-3);
+}
+
+.planner-safeties .strike {
+  flex: 1 1 100%;
+}
+
 .planner-route button {
   width: 100%;
   justify-content: flex-start;
