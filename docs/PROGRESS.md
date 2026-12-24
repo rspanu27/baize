@@ -414,6 +414,7 @@ The owner's clip, from the balls as the site names them, now gives its one shot:
 ball 4.7 m/s, 7.6 mm from what was seen. The clip is HDR, which each browser shows in its own way, so
 ten colour renderings were tried as well: all give the shot, starting at 4.3 to 4.4 s with 4.7 m/s
 (before, none). In the darkest the fit is rough (31 mm).
+The owner then ran the clip on the live site, where it gives its shot.
 
 Measured on drawn clips (`BAIZE_CLIP_SET`, `packages/vision/README.md`), the last 24 of which (300 to
 323) were not looked at:
@@ -444,4 +445,3 @@ Known gaps:
   hand settles it.
 - The drawn clips have no hands or bodies; those cases are tested one by one
   (`packages/vision/test/cueBall.test.ts`).
-- The clip itself was not run in a browser here, only its frames through the site's code.
