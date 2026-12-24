@@ -84,6 +84,14 @@ const CLUSTER_ACCEL_TOL = 1e-7;
  * half a micrometre, so nothing visible is lost. It only removes energy.
  */
 const CREEP_SPEED = 1e-3;
+/**
+ * A ball stopped for creeping is not stopped again for this long, seconds. Friction needs up to a
+ * millisecond to bring it past `CREEP_SPEED`: stopped at every event of a busy cluster (with
+ * neighbours that spin too), it would never get going.
+ */
+const CREEP_AGAIN_S = 2e-3;
+/** A ball whose surface is within this distance of a jaw is at it, metres. Design tolerance. */
+const AT_JAW_M = 1e-4;
 /** Longest a set of pressing balls keeps one shared set of accelerations before re-solving. */
 const FORCED_MAX_S = 0.05;
 /** Upper bound on relaxation sweeps; a line of 22 balls converges well inside it. */
@@ -174,6 +182,8 @@ interface Body {
   heldOn: string | undefined;
   /** The instant of this ball's last slow contact with a cushion or jaw. */
   slowCushionAt: number;
+  /** The instant it was last stopped for creeping (`CREEP_SPEED`). */
+  creptAt: number;
 }
 
 function fail(code: SimInputError["code"], message: string): never {
@@ -371,6 +381,7 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
       forced: false,
       heldOn: undefined,
       slowCushionAt: -1,
+      creptAt: -1,
     });
   }
   // pairTime[i * n + j] for i < j: absolute time of the next collision between i and j.
@@ -722,7 +733,7 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
    * A ball with a lot of spin and next to no speed, held by the balls around it, is driven into
    * them by the cloth. The speeds of a few micrometres per second left over from step 1 used to
    * count as the ball leaving a neighbour, so that contact was not pressed, and it was closed
-   * again microseconds later: thousands of events. Such a ball is stopped once
+   * again microseconds later: thousands of events. Such a ball is stopped
    * (`CREEP_SPEED`), and all the contacts it is driven into press together.
    *
    * One case has no answer here: a ball sliding through a slot of its own width between two
@@ -806,6 +817,16 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
     const fixed: boolean[] = new Array<boolean>(n).fill(false);
     const rolls: boolean[] = new Array<boolean>(n).fill(false);
     const crept: boolean[] = new Array<boolean>(n).fill(false);
+    // A jaw is no contact of this solver: there a ball is held only by being stopped each time.
+    const atJaw = members.some((i) => {
+      const at = pos[i] as Vec2;
+      return arcs.some((arc) => {
+        const dx = at.x - arc.centre.x;
+        const dy = at.y - arc.centre.y;
+        const reach = arc.radiusM + (bodies[i] as Body).contactDist + AT_JAW_M;
+        return dx * dx + dy * dy < reach * reach;
+      });
+    });
     const restLimit = REST_SPEED * REST_SPEED;
     const slipSq = (i: number): number => {
       const u = slipVelocity(vel[i] as Vec2, spin[i] as Vec3, (bodies[i] as Body).radiusM);
@@ -830,10 +851,14 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
       }
       const v = vel[i] as Vec2;
       const speedSq = v.x * v.x + v.y * v.y;
-      // Once only: moving neighbours may give it a small speed again.
-      if (!crept[i] && speedSq > 0 && speedSq < CREEP_SPEED * CREEP_SPEED) {
+      // Once in this solution, since moving neighbours may give it a small speed again, and not
+      // again too soon.
+      const body = bodies[i] as Body;
+      const due = !crept[i] && (atJaw || now - body.creptAt >= CREEP_AGAIN_S);
+      if (due && speedSq > 0 && speedSq < CREEP_SPEED * CREEP_SPEED) {
         vel[i] = { x: 0, y: 0 };
         crept[i] = true;
+        body.creptAt = now;
         return true;
       }
       return false;

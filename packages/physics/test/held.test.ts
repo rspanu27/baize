@@ -67,4 +67,31 @@ describe("a spinning ball held by its neighbours", () => {
     });
     expect(Math.max(...moved.slice(1))).toBeGreaterThan(0.005);
   });
+
+  test("with a neighbour that spins too, it still gets going", () => {
+    // Many small contacts: stopped at each of them, the ball would stay where it is. Found by the
+    // review of task 9.9; integrated in steps of 4 microseconds, o1 rolls 13 mm in this time.
+    const ballAt = (id: string, x: number, y: number) => poolBall(id, x, y);
+    const input: SimInput = {
+      table: POOL_9,
+      cloth: FAST,
+      balls: [
+        {
+          ...ballAt("held", 0.625768, 0.751705),
+          velocity: { x: -0.00518, y: 0.008846 },
+          spin: { x: -50.53, y: 234.6, z: 11.84 },
+        },
+        ballAt("o0", 0.5702, 0.76506),
+        { ...ballAt("o1", 0.678622, 0.729966), spin: { x: -11.49, y: -81.91, z: -6.81 } },
+        ballAt("o2", 0.592354, 0.705341),
+      ],
+      ballRestitution: 0.96,
+    };
+    const result = simulate(input);
+    expect(result.status).toBe("complete");
+    expect(result.events.length).toBeLessThan(100);
+    const o1 = sampleAt(result, 0.2).find((b) => b.id === "o1");
+    if (!o1) throw new Error("no o1");
+    expect(Math.hypot(o1.position.x - 0.678622, o1.position.y - 0.729966)).toBeGreaterThan(0.01);
+  });
 });
