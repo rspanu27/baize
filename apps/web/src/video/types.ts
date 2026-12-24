@@ -17,6 +17,8 @@ interface ClipShotSpan {
   /** Clip time at which the cue ball starts to move and at which every ball is still again. */
   readonly startS: number;
   readonly endS: number;
+  /** True when the clip ends while balls are still moving (`endS` is then the clip's end). */
+  readonly cutOff?: boolean;
   readonly cueBallId: string;
   /**
    * The balls at rest before the shot, in table metres: where the tracker had them, made
@@ -62,14 +64,20 @@ export interface FittedClipShot extends ClipShotSpan {
 
 /** A clip after analysis. */
 export interface ClipAnalysis {
-  /** Size of the clip's frames as shown; `camera` maps table points into these pixels. */
+  /**
+   * Size of the clip's frames as shown; `camera` maps table points into these pixels, on the
+   * first frame.
+   */
   readonly widthPx: number;
   readonly heightPx: number;
   readonly camera: Camera;
   readonly table: TableSpec;
   readonly ballSet: BallSetSpec;
   readonly durationS: number;
-  /** The tracked balls, one entry per decoded frame (clip time order). */
+  /**
+   * The tracked balls, one entry per decoded frame (clip time order), with where the camera had
+   * moved to (`view`, in these pixels) when it was not quite still.
+   */
   readonly frames: readonly TrackedFrame[];
   readonly shots: readonly ClipShot[];
   /** The document's cloth colour when the clip was analysed (the "table" theme's cloth). */

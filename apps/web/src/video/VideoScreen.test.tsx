@@ -131,6 +131,7 @@ describe("calibrating: the photo review's corner handles on the first frame", ()
       onCornerKey: vi.fn(),
       onTurn: vi.fn(),
       onFindAgain: vi.fn(),
+      onMoreRoom: vi.fn(),
       onConfirm: vi.fn(),
       onCancel: vi.fn(),
       onSelect: vi.fn(),

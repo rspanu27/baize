@@ -74,6 +74,9 @@ describe("words for the shots found", () => {
   test("a shot the fit could not explain is listed as such", () => {
     expect(shotLabel(unfitted)).toBe("Shot 2 at 0:09.0");
     expect(shotDetails(unfitted, "metric")).toBe(NOT_FITTED);
+    expect(shotDetails({ ...shot, cutOff: true }, "metric")).toBe(
+      `${shotDetails(shot, "metric")}, the clip ends before the balls stop`,
+    );
     expect(shotsFoundText([shot])).toBe("1 shot found.");
     expect(shotsFoundText([shot, unfitted])).toBe("2 shots found, 1 could not be fitted.");
   });

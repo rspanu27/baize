@@ -40,11 +40,12 @@ export type ShotChoice = "whole" | number;
 
 export const NO_SHOTS = "No shot was found in this clip.";
 export const NO_SHOTS_HINT =
-  "Check that the camera was still, that the whole table is in view, and that the cue ball can be seen on the first frame. Adjusting the corners and tracking again can help.";
+  "Check that the corners are on the table's corners, that the cue ball is marked in the right place on the first frame, and that the camera moved only a little. Adjusting the corners and tracking again can help.";
 
 export const MESSAGE_STOPPED = "Tracking stopped. Nothing was kept.";
 export const MESSAGE_PICK_SHOT = "Pick a shot to open it in the editor.";
 export const NOT_FITTED = "could not be fitted";
+export const CUT_OFF = "the clip ends before the balls stop";
 export const MESSAGE_NOT_FITTED =
   "This shot could not be fitted to the physics, so it cannot be opened in the editor. Its video has no overlays.";
 
@@ -82,8 +83,9 @@ export function shotLabel(shot: ClipShot): string {
 
 /** What the fit found: "cue ball 2.4 m/s, good fit (0.6 cm)", or "could not be fitted". */
 export function shotDetails(shot: ClipShot, units: UnitSystem): string {
-  if (!shot.fitted) return NOT_FITTED;
-  return `cue ball ${formatSpeed(shot.shot.speedMps, units)}, ${fitText(shot.rmsM, units)}`;
+  const cut = shot.cutOff ? `, ${CUT_OFF}` : "";
+  if (!shot.fitted) return NOT_FITTED + cut;
+  return `cue ball ${formatSpeed(shot.shot.speedMps, units)}, ${fitText(shot.rmsM, units)}${cut}`;
 }
 
 /** "2 shots found.", "2 shots found, 1 could not be fitted." */

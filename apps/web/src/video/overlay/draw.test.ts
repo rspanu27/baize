@@ -70,6 +70,30 @@ describe("trails", () => {
     }
   });
 
+  test("trails and the ghost ball follow a camera that moved, and only from that frame on", () => {
+    // From one second after the strike the camera shows everything 12 px right and 7 px lower.
+    const movedS = shot.strikeS + 1;
+    const moved: ClipAnalysis = {
+      ...analysis,
+      frames: analysis.frames.map((f) =>
+        f.timeS >= movedS ? { ...f, view: [1, 0, 12, 0, 1, 7, 0, 0, 1] } : f,
+      ),
+    };
+    const options = { cueTrail: true, ghostBall: true };
+    const points = (a: ClipAnalysis, t: number) =>
+      draw(options, t, false, a).strokes.flatMap((s) => s.runs.flat());
+    const at = movedS + 0.2;
+    const still = points(analysis, at);
+    const followed = points(moved, at);
+    expect(followed).toHaveLength(still.length);
+    expect(still.length).toBeGreaterThan(10);
+    followed.forEach((p, i) => {
+      expect(p.x).toBeCloseTo((still[i]?.x ?? NaN) + 12, 6);
+      expect(p.y).toBeCloseTo((still[i]?.y ?? NaN) + 7, 6);
+    });
+    expect(points(moved, movedS - 0.2)).toEqual(points(analysis, movedS - 0.2));
+  });
+
   test("each trail has a halo under it, drawn first", () => {
     const fake = draw({ cueTrail: true }, shot.strikeS + 1);
     const halo = fake.strokes.findIndex((s) => s.kind === "stroke" && s.width === 4 + 3);

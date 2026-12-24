@@ -69,6 +69,7 @@ function props(over: Partial<PhotoReviewViewProps> = {}): PhotoReviewViewProps {
     onCornerKey: vi.fn(),
     onTurn: vi.fn(),
     onFindAgain: vi.fn(),
+    onMoreRoom: vi.fn(),
     onConfirm: vi.fn(),
     onCancel: vi.fn(),
     onSelect: vi.fn(),
@@ -112,11 +113,12 @@ describe("PhotoReviewView", () => {
     expect(share).toBeCloseTo((100 * W) / w, 5);
   });
 
-  test("has the four buttons and the summary", () => {
+  test("has the five buttons and the summary", () => {
     const markup = render(props());
     for (const name of [
       "Turn the table round",
       "Find the table again",
+      "A corner is outside the picture",
       "Use these balls",
       "Cancel",
     ]) {

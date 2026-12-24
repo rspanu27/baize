@@ -1,6 +1,6 @@
 import { ballAppearance, ballSizeOf, sanitizeLayout } from "@baize/tables";
 import type { BallKind, BallSetSpec, Layout, TableSpec } from "@baize/tables";
-import { CORNER_OUTSIDE_SHARE, apparentRadiusPx, ballInPhoto } from "@baize/vision";
+import { apparentRadiusPx, ballInPhoto } from "@baize/vision";
 import type { Camera, ImagePoint, ImportProblem, ImportResult, TableCorners } from "@baize/vision";
 import { ballName, isLowConfidence } from "../view/ballLook";
 
@@ -11,13 +11,16 @@ import { ballName, isLowConfidence } from "../view/ballLook";
 
 /**
  * Room left around the photo on every side, as a share of its size, so that corners can lie
- * outside it. It grows when a corner lies farther out (`roomFor`), up to `MAX_ROOM`, which
- * is a little more than the table finder allows a corner it found outside the photo.
+ * outside it. It grows when a corner lies farther out (`roomFor`) or the person asks for more
+ * (`moreRoom`), up to `MAX_ROOM`: a phone held upright beside a table easily leaves a corner
+ * half the picture's width outside it.
  */
 export const PAD_FRACTION = 0.12;
 /** Free room kept beyond the outermost corner, so that its handle can be taken and moved on. */
 const ROOM_BEYOND = 0.05;
-export const MAX_ROOM = CORNER_OUTSIDE_SHARE + ROOM_BEYOND;
+export const MAX_ROOM = 1;
+/** Room added at a time when the person asks for more. */
+const ROOM_STEP = 0.25;
 
 /** The default corner rectangle is this far in from the photo's edges, as a share of its size. */
 export const DEFAULT_INSET = 0.2;
@@ -58,6 +61,9 @@ export function roomFor(corners: TableCorners, widthPx: number, heightPx: number
   }
   return clamp(out + ROOM_BEYOND, PAD_FRACTION, MAX_ROOM);
 }
+
+/** One step more room around the photo. */
+export const moreRoom = (room: number): number => Math.min(MAX_ROOM, room + ROOM_STEP);
 
 /** The area the overlay covers: the photo plus the room around it, in photo pixels. */
 export function paddedArea(

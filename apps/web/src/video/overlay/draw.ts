@@ -1,6 +1,7 @@
 import { sampleAt } from "@baize/physics";
 import type { BallSample } from "@baize/physics";
 import type { BallKind } from "@baize/tables";
+import { tableToImage } from "@baize/vision";
 import { ballLook } from "../../view/ballLook";
 import { pathColour } from "../../view/pathArt";
 import { THEMES } from "../../view/theme";
@@ -40,6 +41,8 @@ const LABEL_PAD = 14;
 const LABEL_GAP = 10;
 const SMALL_FONT = 20;
 const BIG_FONT = 28;
+/** Frame times read from a file and worked out by a timeline differ by rounding only, seconds. */
+const FRAME_TIME_SLACK_S = 1e-4;
 const FONT_FAMILY = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 
 /**
@@ -109,7 +112,8 @@ function trailLines(
   samples: readonly BallSample[],
   colours: ThemeColours,
   place: (trail: BallTrail, x: number, y: number) => PxPoint | undefined,
-  space: "picture" | "table",
+  /** The path's points: already in the first frame's picture (moved by this), or on the table. */
+  space: ((p: PxPoint) => PxPoint) | "table",
   width: (trail: BallTrail) => number,
   halo: number,
 ): Line[] {
@@ -118,8 +122,8 @@ function trailLines(
     const current =
       s && s.state !== "pocketed" ? place(trail, s.position.x, s.position.y) : undefined;
     const points =
-      space === "picture"
-        ? pathUpTo(trail.picture, simT, current, (x, y) => ({ x, y }))
+      space !== "table"
+        ? pathUpTo(trail.picture, simT, current, (x, y) => space({ x, y }))
         : pathUpTo(trail.table, simT, current, (x, y) => place(trail, x, y) as PxPoint);
     return { points, colour: trailColour(trail, colours), width: width(trail), halo };
   });
@@ -205,6 +209,27 @@ function nearestFrame(analysis: ClipAnalysis, t: number) {
   const before = frames[lo - 1];
   if (before && after && Math.abs(before.timeS - t) <= Math.abs(after.timeS - t)) return before;
   return after;
+}
+
+/**
+ * Where a point of the first frame's picture is in the frame shown at `t` (the last one that
+ * has started): the overlays stay on the table when the camera was not quite still.
+ */
+export function followCamera(analysis: ClipAnalysis, t: number): (p: PxPoint) => PxPoint {
+  const { frames } = analysis;
+  let lo = 0;
+  let hi = frames.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if ((frames[mid]?.timeS ?? 0) <= t + FRAME_TIME_SLACK_S) lo = mid;
+    else hi = mid - 1;
+  }
+  const view = frames[lo]?.view;
+  if (!view) return (p) => p;
+  return (p) => {
+    const q = tableToImage(view, p);
+    return { x: q.u, y: q.v };
+  };
 }
 
 /** The balls on the minimap: from the fit during a shot, else from the nearest tracked frame. */
@@ -322,14 +347,18 @@ export function drawOverlay(
   ctx.lineCap = "round";
   ctx.globalAlpha = 1;
 
+  const follow = followCamera(analysis, clipTimeS);
   if (ps && samples && simT > 0) {
     const lines = trailLines(
       trailsShown(ps, options),
       simT,
       samples,
       colours,
-      (trail, x, y) => toPicture(analysis, x, y, trail.radiusM),
-      "picture",
+      (trail, x, y) => {
+        const p = toPicture(analysis, x, y, trail.radiusM);
+        return p && follow(p);
+      },
+      follow,
       (trail) => (trail.role === "cue" ? CUE_WIDTH : BALL_WIDTH) * u,
       HALO * u,
     );
@@ -338,7 +367,8 @@ export function drawOverlay(
 
   const ghost = ps?.ghost;
   if (options.ghostBall && ghost?.picture && simT >= ghost.simS) {
-    const { x, y, r } = ghost.picture;
+    const { x, y } = follow(ghost.picture);
+    const { r } = ghost.picture;
     drawGhost(
       ctx,
       x,

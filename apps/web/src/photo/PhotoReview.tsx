@@ -10,7 +10,9 @@ import { toPhotoPoint } from "./overlay";
 import {
   CORNER_LABELS,
   NOTE_EDITS_LOST,
+  MAX_ROOM,
   PAD_FRACTION,
+  moreRoom,
   addReviewBall,
   arrowStep,
   ballFinderOf,
@@ -100,6 +102,8 @@ export interface PhotoReviewViewProps {
   onCornerKey: (index: number, du: number, dv: number) => void;
   onTurn: () => void;
   onFindAgain: () => void;
+  /** One step more room around the photo, for a corner outside it. */
+  onMoreRoom: () => void;
   onConfirm: () => void;
   onCancel: () => void;
   onSelect: (id: number | undefined) => void;
@@ -439,7 +443,8 @@ export function PhotoReviewView(props: PhotoReviewViewProps) {
           ))}
           <p id={helpId} className="photo-help">
             Drag each handle onto its corner of the playing area, or select it and use the arrow
-            keys (Shift for bigger steps). The orange edge is the baulk end.{text.note}
+            keys (Shift for bigger steps). For a corner outside the picture, make room around it and
+            line the edges up with the cushions. The orange edge is the baulk end.{text.note}
           </p>
           <div className="photo-row">
             <button type="button" onClick={props.onTurn} disabled={props.busy}>
@@ -447,6 +452,9 @@ export function PhotoReviewView(props: PhotoReviewViewProps) {
             </button>
             <button type="button" onClick={props.onFindAgain} disabled={props.busy}>
               Find the table again
+            </button>
+            <button type="button" onClick={props.onMoreRoom} disabled={room >= MAX_ROOM}>
+              A corner is outside the picture
             </button>
           </div>
 
@@ -698,6 +706,9 @@ export function PhotoReviewDialog(props: PhotoReviewDialogProps) {
         const turned = turnCorners(cornersRef.current);
         setBoth(turned);
         void rerun(turned);
+      }}
+      onMoreRoom={() => {
+        setRoom(moreRoom);
       }}
       onFindAgain={() => {
         clearTimeout(timer.current);

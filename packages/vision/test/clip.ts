@@ -71,6 +71,12 @@ export interface ClipSpec {
   };
   /** E.g. `cameraOf(pose)`. */
   camera: Camera;
+  /**
+   * A camera that moves (a phone held in the hand): where it is at a clip time, same picture
+   * size as `camera`. Held for the length of a frame, so it adds no blur of its own. Frames take
+   * longer to draw: nothing of the picture stays the same.
+   */
+  cameraAt?: (tS: number) => Camera;
   look: SceneLook;
   /** Frames per second, e.g. 30 or 120. */
   fps: number;
@@ -86,6 +92,8 @@ export interface ClipSpec {
    * is a function of clip time, drawn over the table and balls. Undefined: nothing in the way.
    */
   occluder?: (tS: number) => Occluder | undefined;
+  /** Its colour; default `OCCLUDER_RGB`. */
+  occluderRgb?: readonly [number, number, number];
 }
 
 export interface ClipFrameTruth {
@@ -209,7 +217,10 @@ export function renderClip(spec: ClipSpec): RenderedClip {
 
   // Pictures for the average are drawn without noise; noise goes on the finished frame.
   const quiet: SceneLook = { ...look, noise: 0 };
-  const background = renderPixels(camera, table, ballSet, { balls: [] }, quiet).data;
+  const emptyTable = (cam: Camera) => renderPixels(cam, table, ballSet, { balls: [] }, quiet).data;
+  const stillBackground = spec.cameraAt ? undefined : emptyTable(camera);
+  const cameraAt = (tS: number): Camera => spec.cameraAt?.(tS) ?? camera;
+  const occluderRgb = spec.occluderRgb ?? OCCLUDER_RGB;
 
   const lightIn = look.light ?? { x: 0.3, y: -0.2, z: 1 };
   const lightLen = Math.hypot(lightIn.x, lightIn.y, lightIn.z);
@@ -227,7 +238,7 @@ export function renderClip(spec: ClipSpec): RenderedClip {
   const whole: PixelBox = { i0: 0, j0: 0, i1: width, j1: height };
 
   /** Image box around the points, padded by a pixel and clipped to the image. */
-  const boxOf = (points: { x: number; y: number; z: number }[]): PixelBox => {
+  const boxOf = (camera: Camera, points: { x: number; y: number; z: number }[]): PixelBox => {
     let uMin = Infinity;
     let uMax = -Infinity;
     let vMin = Infinity;
@@ -254,7 +265,7 @@ export function renderClip(spec: ClipSpec): RenderedClip {
    * of its bounding cube, and its shadow, which lies inside a disc of radius r / lz around the
    * point below the ball along the light (the cloth section of a cylinder of radius r).
    */
-  const ballBoxes = (x: number, y: number, r: number): PixelBox[] => {
+  const ballBoxes = (camera: Camera, x: number, y: number, r: number): PixelBox[] => {
     const cube: { x: number; y: number; z: number }[] = [];
     for (const dx of [-r, r]) {
       for (const dy of [-r, r]) {
@@ -270,7 +281,7 @@ export function renderClip(spec: ClipSpec): RenderedClip {
     for (const dx of [-sr, sr]) {
       for (const dy of [-sr, sr]) shadow.push({ x: sx + dx, y: sy + dy, z: 0 });
     }
-    return [boxOf(cube), boxOf(shadow)];
+    return [boxOf(camera, cube), boxOf(camera, shadow)];
   };
 
   // Scratch space, reused between frames (frames are rendered one at a time).
@@ -283,6 +294,7 @@ export function renderClip(spec: ClipSpec): RenderedClip {
   const truthAt = (index: number): ClipFrameTruth => {
     const timeS = index / fps;
     const midS = timeS + exposureS / 2;
+    const camera = cameraAt(timeS);
     const placed = placedAt(midS);
     const occluder = spec.occluder?.(midS);
     return {
@@ -316,6 +328,8 @@ export function renderClip(spec: ClipSpec): RenderedClip {
       throw new Error(`no frame ${index}`);
     }
     const timeS = index / fps;
+    const camera = cameraAt(timeS);
+    const background = stillBackground ?? emptyTable(camera);
     for (let p = 0; p < nPix; p++) {
       for (let k = 0; k < 3; k++) sum[3 * p + k] = samples * (background[4 * p + k] as number);
     }
@@ -344,7 +358,7 @@ export function renderClip(spec: ClipSpec): RenderedClip {
       // reaching into it is drawn too and each pixel equals the full picture's.
       for (const k of onTable) {
         const p = placed[k] as Placed;
-        for (const box of ballBoxes(p.x, p.y, radii[k] as number)) {
+        for (const box of ballBoxes(camera, p.x, p.y, radii[k] as number)) {
           if (box.i1 <= box.i0 || box.j1 <= box.j0) continue;
           const part = renderPixels(camera, table, ballSet, { balls: layout }, quiet, box).data;
           const bw = box.i1 - box.i0;
@@ -371,7 +385,7 @@ export function renderClip(spec: ClipSpec): RenderedClip {
             if (distanceToSegment(i + 0.5, j + 0.5, occ) > occ.radiusPx) continue;
             const p2 = j * width + i;
             touch(p2);
-            for (let c = 0; c < 3; c++) value[3 * p2 + c] = OCCLUDER_RGB[c] as number;
+            for (let c = 0; c < 3; c++) value[3 * p2 + c] = occluderRgb[c] as number;
           }
         }
       }

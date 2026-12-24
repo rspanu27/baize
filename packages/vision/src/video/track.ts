@@ -1,7 +1,12 @@
 import { ballSizeOf, pocketDropCircles } from "@baize/tables";
 import type { BallKind, BallSetSpec, TableSpec } from "@baize/tables";
 import { apparentRadiusPx, imageToTableAtHeight, projectPoint } from "../geometry/camera";
-import type { Camera, ImagePoint, PhotoImage } from "../types";
+import type { Camera, ImagePoint, Mat3, PhotoImage } from "../types";
+import { tableToImage } from "../geometry/homography";
+import { assign } from "./assign";
+import type { Match } from "./assign";
+import { createSteady } from "./steady";
+import type { Steady } from "./steady";
 
 /**
  * Ball tracking through a clip from a camera that does not move (task 7.5, SPEC section 11).
@@ -49,6 +54,11 @@ export interface TrackedBall {
 
 export interface TrackedFrame {
   readonly timeS: number;
+  /**
+   * Where the camera had moved to: pixels of the first frame to pixels of this one, for points
+   * at about ball height. Absent while the camera is where it was. `seen` allows for it.
+   */
+  readonly view?: Mat3;
   readonly balls: readonly TrackedBall[];
 }
 
@@ -93,17 +103,71 @@ const CLOTH_BRIGHT_MIN = 0.35;
 const CLOTH_BRIGHT_MAX = 1.6;
 /** Blobs smaller than this share of a far ball's disc are noise. */
 const MIN_BLOB_SHARE = 0.2;
-/** A blob larger than this many balls (with their streaks) is something in the way. */
-const OCCLUDER_BALLS = 4;
+/**
+ * A ball fills its disc with evidence; a cue, however long, covers only a band of it (about a
+ * third at the tip, half or a little more at the thick end). Less than this share filled is not a ball.
+ */
+const LEAST_FILLED = 0.55;
+/** Steps of the search for the best filled disc, as a share of the ball's radius in the picture. */
+const FILL_STEP = 0.25;
+/** In something large (a hand, an arm, a cue touching the ball) only this colour is the ball. */
+const INSIDE_COLOUR = 0.16;
+/** A resting ball seen to have left is looked for as far as it could go in this long, seconds. */
+const FIRST_SEARCH_S = 0.15;
+/** Kinds of evidence, which are also their weights; a sure pixel becomes IN_BLOB once grouped. */
+const DOUBTFUL = 1;
+const SURE = 2;
+const IN_BLOB = 3;
+/** Numbers kept per pixel in the running sums. */
+const SUMS = 5;
+/** Something that is no ball and has not moved for this long is part of the table, seconds. */
+const STILL_AFTER_S = 1;
+/** Smaller things are noise and left alone, pixels. */
+const MIN_STILL_PX = 12;
+/** Colours are compared in bins of this many levels per channel: 256 >> BIN_SHIFT. */
+const BIN_SHIFT = 4;
+const BINS = 256 >> BIN_SHIFT;
+/** A colour belongs to the table when it covers this share of it on the first frame. */
+const TABLE_COLOUR_SHARE = 0.0004;
+/** ... and is a shade of the cloth: the cosine of the angle between their hues is at least this. */
+const SAME_HUE = 0.8;
+/** A cloth whose colour differences are smaller than this is grey or white, levels. */
+const GREY_TINT = 14;
+/** ... unless a ball shows it over this share of its disc. */
+const BALL_COLOUR_SHARE = 0.01;
+/** The well-filled spots of a ball or a streak form a line no wider than this, in radii. */
+const CORE_WIDTH = 0.35;
+/** Pixels up to this many radii from that line belong to the ball. */
+const BALL_EDGE = 1.25;
+/** A blob of which this share belongs to the ball is the ball, whole. */
+const ALL_BALL = 0.92;
+/**
+ * ... when it is as thick as a ball: the spread of its pixels across its narrow side is at least
+ * this share of a disc's (half the radius). The upper half of a pale ball is only half as thick.
+ */
+const ALL_SEEN = 0.85;
+/** A resting ball has left when at least this share of its place shows cloth again. */
+const UNCOVERED_SHARE = 0.15;
+/** The background is renewed this far round a place, in radii ... */
+const REFRESH_RADII = 1.5;
+/** The cloth under a ball is guessed from this many spots on a ring this many radii round it. */
+const RING_SPOTS = 32;
+const RING_RADII = 1.7;
+/** ... and, where a ball left, only when no more than this share of it shows something. */
+const LITTLE_SHARE = 0.02;
 /** How far a ball may land from where it was predicted, as a share of its travel, plus radii. */
 const GATE_TRAVEL = 0.8;
 const GATE_RADII = 3;
 /** Velocity smoothing: share of the new measurement. */
 const VELOCITY_GAIN = 0.7;
-/** A blob may hold balls whose expected areas (discs and streaks) add up to this share more. */
-const SHARE_SLACK = 1.4;
-/** A resting ball's first move: the blob's colour within this (sum of channels over 765). */
-const FIRST_MOVE_COLOUR = 0.45;
+/** A ball's colour in the clip stays within this of its own (sum of channels over 765). */
+const MOST_COLOUR = 0.45;
+/** How much the colour counts against the distance when choosing between two places. */
+const COLOUR_WEIGHT = 2;
+/** Share of a ball's newly seen colour that goes into the colour it is known by. */
+const COLOUR_GAIN = 0.3;
+/** A ball taken as potted that turns up again near the pocket within this long was not, seconds. */
+const RATTLE_S = 1;
 /** A hidden ball slows by this much, m/s per second (about rolling on a cloth, rounded up). */
 const HIDDEN_DECEL = 0.2;
 /** A cushion keeps this share of a hidden ball's speed square to it. */
@@ -116,6 +180,11 @@ const POT_FRAMES = 2;
 const LOST_SEARCH_M = 0.5;
 /** On the first frame, a ball's place is refined from the pixels within this many radii. */
 const REFINE_RADII = 1.5;
+
+/** A camera that moved the table by less than this in the picture has not moved, pixels. */
+const STILL_PX = 0.15;
+/** Pixels either side of the table's rows that are also carried back (balls at the cushions). */
+const ROW_MARGIN_PX = 40;
 
 interface Ball {
   id: string;
@@ -133,9 +202,16 @@ interface Ball {
   unseenFrames: number;
   /** When it stopped, once at rest after moving. */
   stoppedAtS?: number;
+  /** At rest: since when its place has looked different (something in front of it, or it left). */
+  disturbedAtS?: number;
   /** Where it rested before it moved, to clean the background once it is clear of it. */
   leftFrom?: { x: number; y: number };
   colour: [number, number, number];
+}
+
+/** A place a ball could be, with the colour seen there. */
+interface Candidate extends Match {
+  readonly colour: readonly [number, number, number];
 }
 
 interface Blob {
@@ -182,6 +258,15 @@ export function createTracker(
   /** Per row, the columns inside the table (the playing area grown by a ball, at ball height). */
   let rows: { from: number; to: number }[] = [];
   let lastT = 0;
+  let steady: Steady | undefined;
+  /** 1 for each colour (in bins) that the empty table shows on the first frame. */
+  let tableColours = new Uint8Array(0);
+  /** What each pixel of the table says in the last frame: nothing, DOUBTFUL, SURE or IN_BLOB. */
+  let evidence = new Uint8Array(0);
+  /** Per row, running sums: weight of the evidence, red, green, blue and number of sure pixels. */
+  let sums = new Int32Array(0);
+  /** Things seen that are no ball and have not moved, and since when. */
+  let stillThings: { u: number; v: number; n: number; sinceS: number }[] = [];
 
   const view = (b: { x: number; y: number }, r: number) => {
     const p = { x: b.x, y: b.y, z: r };
@@ -214,7 +299,10 @@ export function createTracker(
     widthPx = image.widthPx;
     heightPx = image.heightPx;
     background = new Uint8ClampedArray(image.data);
+    sums = new Int32Array(SUMS * (widthPx + 1) * heightPx);
+    evidence = new Uint8Array(widthPx * heightPx);
     lastT = timeS;
+    steady = createSteady(image, table, camera);
     // The table's outline at ball height, grown by a ball radius so balls at a cushion count.
     const g = smallestR;
     const quad = [
@@ -243,7 +331,7 @@ export function createTracker(
         to: Math.min(widthPx - 1, Math.floor(to - 0.5)),
       });
     }
-    refineStart(image);
+    refineStart(image.data, balls);
     // Each ball's colour, from the middle of its disc.
     for (const b of balls) {
       const px = disc(b, 0.6);
@@ -281,6 +369,7 @@ export function createTracker(
     };
     clothChroma = [median(rs), median(gs)];
     clothBright = median(ys);
+    learnTableColours(image.data, taken);
   }
 
   /**
@@ -289,13 +378,12 @@ export function createTracker(
    * places come from the photo finder (or a person) and may be a centimetre or more off; a ball
    * at rest is never measured again until it moves, so its place matters for everything after.
    */
-  function refineStart(image: PhotoImage) {
-    const data = image.data;
+  function refineStart(data: Uint8ClampedArray, which: readonly Ball[]) {
     for (let pass = 0; pass < 2; pass++) {
       const views = balls.map((b) => view(b, b.radiusM));
       balls.forEach((b, i) => {
         const v = views[i];
-        if (!v) return;
+        if (!v || !which.includes(b)) return;
         const r = v.radius * REFINE_RADII;
         let su = 0;
         let sv = 0;
@@ -328,6 +416,122 @@ export function createTracker(
           b.y = at.y;
         }
       });
+    }
+  }
+
+  /** Whether the camera has moved enough to matter: some corner of the table's rows shifts. */
+  const movesTable = (h: Mat3): boolean =>
+    [0, Math.floor(rows.length / 2), rows.length - 1].some((j) =>
+      [0, widthPx].some((u) => {
+        const p = tableToImage(h, { x: u, y: j });
+        return Math.hypot(p.u - u, p.v - j) > STILL_PX;
+      }),
+    );
+
+  /**
+   * The frame as the first frame's camera would have shown it, over the table; elsewhere, and
+   * where this frame does not reach, the background (so nothing is seen to have changed there).
+   */
+  const asFirst = (image: PhotoImage, h: Mat3): Uint8ClampedArray => {
+    const out = new Uint8ClampedArray(background as Uint8ClampedArray);
+    const from = image.data;
+    for (let j = 0; j < heightPx; j++) {
+      const row = rows[j];
+      if (!row || row.to < row.from) continue;
+      const i0 = Math.max(0, row.from - ROW_MARGIN_PX);
+      const i1 = Math.min(widthPx - 1, row.to + ROW_MARGIN_PX);
+      for (let i = i0; i <= i1; i++) {
+        const x = i + 0.5;
+        const y = j + 0.5;
+        const w = h[6] * x + h[7] * y + h[8];
+        const fu = (h[0] * x + h[1] * y + h[2]) / w - 0.5;
+        const fv = (h[3] * x + h[4] * y + h[5]) / w - 0.5;
+        const u = Math.floor(fu);
+        const v = Math.floor(fv);
+        if (!(w > 0) || u < 0 || v < 0 || u >= widthPx - 1 || v >= heightPx - 1) continue;
+        const a = fu - u;
+        const b = fv - v;
+        const p = 4 * (v * widthPx + u);
+        const q = 4 * (j * widthPx + i);
+        const below = p + 4 * widthPx;
+        for (let c = 0; c < 3; c++) {
+          out[q + c] =
+            (1 - b) * ((1 - a) * (from[p + c] as number) + a * (from[p + 4 + c] as number)) +
+            b * ((1 - a) * (from[below + c] as number) + a * (from[below + 4 + c] as number));
+        }
+      }
+    }
+    return out;
+  };
+
+  const colourBin = (data: Uint8ClampedArray, p: number): number =>
+    ((data[4 * p] as number) >> BIN_SHIFT) * BINS * BINS +
+    ((data[4 * p + 1] as number) >> BIN_SHIFT) * BINS +
+    ((data[4 * p + 2] as number) >> BIN_SHIFT);
+
+  /** Whether a colour bin is the cloth's hue (or as grey as a grey cloth), and no brighter. */
+  const shadeOfCloth = (bin: number): boolean => {
+    const mid = (n: number) => (n % BINS) * (1 << BIN_SHIFT) + (1 << BIN_SHIFT) / 2;
+    const tint = (r: number, g: number, b: number) => {
+      const y = 0.299 * r + 0.587 * g + 0.114 * b;
+      return { y, cb: b - y, cr: r - y };
+    };
+    const [cr, cg] = clothChroma;
+    const cloth = tint(cr * clothBright, cg * clothBright, (1 - cr - cg) * clothBright);
+    const c = tint(mid(Math.floor(bin / (BINS * BINS))), mid(Math.floor(bin / BINS)), mid(bin));
+    if (c.y > cloth.y + (1 << BIN_SHIFT)) return false;
+    const strong = Math.hypot(cloth.cb, cloth.cr);
+    const own = Math.hypot(c.cb, c.cr);
+    if (strong < GREY_TINT) return own < 2 * GREY_TINT;
+    return c.cb * cloth.cb + c.cr * cloth.cr >= SAME_HUE * strong * own;
+  };
+
+  /**
+   * The colours the empty table shows on the first frame, besides the cloth's own: the shaded
+   * faces of the cushions, the balls' shadows. A camera that clips a bright
+   * cloth turns its shadow into another colour, which no rule about "the same colour, darker"
+   * catches; but the same shadow is there on the first frame, beside the balls at rest. A
+   * colour that a ball shows as well is left out, so that no ball becomes invisible, and so is
+   * anything that is not a shade of the cloth (a cue or a hand over the table on that frame).
+   */
+  function learnTableColours(data: Uint8ClampedArray, taken: ReadonlySet<number>) {
+    const count = new Float64Array(BINS ** 3);
+    let total = 0;
+    for (let j = 0; j < heightPx; j++) {
+      const row = rows[j];
+      if (!row) continue;
+      for (let i = row.from; i <= row.to; i++) {
+        const p = j * widthPx + i;
+        if (taken.has(p)) continue;
+        total++;
+        const c = colourBin(data, p);
+        count[c] = (count[c] as number) + 1;
+      }
+    }
+    // Shadows lie under the balls, within the ring that was left out above.
+    for (const b of balls) {
+      const own = new Set(disc(b, 1.15));
+      for (const p of disc(b, 1.6)) {
+        if (own.has(p)) continue;
+        const c = colourBin(data, p);
+        count[c] = (count[c] as number) + 1;
+        total++;
+      }
+    }
+    tableColours = new Uint8Array(BINS ** 3);
+    for (let c = 0; c < count.length; c++) {
+      if ((count[c] as number) >= TABLE_COLOUR_SHARE * total && shadeOfCloth(c)) {
+        tableColours[c] = 1;
+      }
+    }
+    for (const b of balls) {
+      const px = disc(b, 0.9);
+      const mine = new Map<number, number>();
+      for (const p of px) {
+        const c = colourBin(data, p);
+        mine.set(c, (mine.get(c) ?? 0) + 1);
+      }
+      for (const [c, n] of mine) if (n >= BALL_COLOUR_SHARE * px.length) tableColours[c] = 0;
     }
   }
 
@@ -364,31 +568,128 @@ export function createTracker(
     return Math.sqrt(dr * dr + dg * dg) <= CLOTH_CHROMA;
   };
 
+  /** Cloth, or another colour of the empty table (a shaded cushion, a shadow). */
+  const tableLike = (data: Uint8ClampedArray, p: number): boolean =>
+    clothLike(data, p) || tableColours[colourBin(data, p)] === 1;
+
+  /**
+   * What a pixel says about a ball being there. Sure: it differs from the empty table in a way
+   * neither a shadow nor cloth coming back into view explains. Doubtful: it differs, but shows
+   * a shade the table also has. That is a shadow, or the underside of a pale ball, which mirrors
+   * the cloth; a ball is made of both, a shadow of the second kind only.
+   */
+  const evidenceAt = (data: Uint8ClampedArray, p: number): number => {
+    const bg = background as Uint8ClampedArray;
+    let differs = false;
+    for (let c = 0; c < 3; c++) {
+      const d = (data[4 * p + c] as number) - (bg[4 * p + c] as number);
+      if (d > options.diffLevel || -d > options.diffLevel) differs = true;
+    }
+    if (!differs) return 0;
+    if (changed(data, p) && !tableLike(data, p)) return SURE;
+    return tableLike(bg, p) ? DOUBTFUL : 0;
+  };
+
   /** Copies the frame into the background over a ball's place (it now shows what is there). */
   const refresh = (data: Uint8ClampedArray, at: { x: number; y: number }, r: number) => {
     const bg = background as Uint8ClampedArray;
     const ghost = { ...at, radiusM: r } as Ball;
-    for (const p of disc(ghost, 1.5)) {
+    for (const p of disc(ghost, REFRESH_RADII)) {
       for (let c = 0; c < 4; c++) bg[4 * p + c] = data[4 * p + c] as number;
     }
   };
 
-  /** Blobs of evidence pixels on the table. */
+  /**
+   * Takes a ball that leaves its place out of the background: the cloth it stood on is filled in
+   * from the cloth around it. Until its place is seen empty (`emptyAt`) this is a guess, but a
+   * far better one than the ball: whatever comes there next is compared with cloth.
+   */
+  const takeOut = (b: Ball) => {
+    const bg = background as Uint8ClampedArray;
+    const v = view(b, b.radiusM);
+    if (!v) return;
+    const others = balls.flatMap((o) => {
+      const at = o !== b && o.state === "rest" ? view(o, o.radiusM) : undefined;
+      return at ? [at] : [];
+    });
+    const near = (u: number, w: number, radii: number): boolean =>
+      others.some((o) => Math.hypot(u - o.centre.u, w - o.centre.v) <= radii * o.radius);
+    const ring: { u: number; v: number; colour: number[] }[] = [];
+    for (let k = 0; k < RING_SPOTS; k++) {
+      const angle = (2 * Math.PI * k) / RING_SPOTS;
+      const u = v.centre.u + RING_RADII * v.radius * Math.cos(angle);
+      const w = v.centre.v + RING_RADII * v.radius * Math.sin(angle);
+      const i = Math.floor(u);
+      const j = Math.floor(w);
+      if (i < 0 || j < 0 || i >= widthPx || j >= heightPx || near(u, w, REFRESH_RADII)) continue;
+      const p = j * widthPx + i;
+      if (!tableLike(bg, p)) continue;
+      ring.push({ u, v: w, colour: [0, 1, 2].map((c) => bg[4 * p + c] as number) });
+    }
+    if (ring.length === 0) return;
+    for (const p of disc(b, REFRESH_RADII)) {
+      const u = (p % widthPx) + 0.5;
+      const w = Math.floor(p / widthPx) + 0.5;
+      if (near(u, w, 1)) continue;
+      let sum = 0;
+      const colour = [0, 0, 0];
+      for (const r of ring) {
+        const weight = 1 / ((r.u - u) ** 2 + (r.v - w) ** 2 + 1);
+        sum += weight;
+        for (let c = 0; c < 3; c++) {
+          colour[c] = (colour[c] as number) + weight * (r.colour[c] as number);
+        }
+      }
+      for (let c = 0; c < 3; c++) bg[4 * p + c] = (colour[c] as number) / sum;
+    }
+  };
+
+  /**
+   * Whether a place a ball left shows the empty table and nothing else, as far as `refresh`
+   * would copy it: no ball that has come there or beside it, no cue, no hand.
+   */
+  const emptyAt = (at: { x: number; y: number }, r: number): boolean => {
+    const px = disc({ ...at, radiusM: r } as Ball, REFRESH_RADII);
+    let n = 0;
+    for (const p of px) if ((evidence[p] as number) >= SURE) n++;
+    return n <= LITTLE_SHARE * px.length;
+  };
+
+  /** Blobs of evidence pixels on the table; also fills `sums` for `filled`. */
   function blobs(data: Uint8ClampedArray): Blob[] {
-    const evidence = new Uint8Array(widthPx * heightPx);
     for (let j = 0; j < heightPx; j++) {
       const row = rows[j];
-      if (!row) continue;
+      if (!row || row.to < row.from) continue;
+      const base = SUMS * j * (widthPx + 1);
+      let weight = 0;
+      let n = 0;
+      let r = 0;
+      let g = 0;
+      let b = 0;
       for (let i = row.from; i <= row.to; i++) {
         const p = j * widthPx + i;
-        if (changed(data, p) && !clothLike(data, p)) evidence[p] = 1;
+        const kind = evidenceAt(data, p);
+        evidence[p] = kind;
+        weight += kind;
+        if (kind === SURE) {
+          n++;
+          r += data[4 * p] as number;
+          g += data[4 * p + 1] as number;
+          b += data[4 * p + 2] as number;
+        }
+        const at = base + SUMS * (i + 1);
+        sums[at] = weight;
+        sums[at + 1] = r;
+        sums[at + 2] = g;
+        sums[at + 3] = b;
+        sums[at + 4] = n;
       }
     }
     const out: Blob[] = [];
     const stack: number[] = [];
     for (let p = 0; p < evidence.length; p++) {
-      if (evidence[p] !== 1) continue;
-      evidence[p] = 2;
+      if (evidence[p] !== SURE) continue;
+      evidence[p] = IN_BLOB;
       stack.push(p);
       const blob: Blob = {
         pixels: [],
@@ -420,8 +721,8 @@ export function createTracker(
           v < heightPx - 1 ? q + widthPx : -1,
         ];
         for (const n of nbrs) {
-          if (n >= 0 && evidence[n] === 1) {
-            evidence[n] = 2;
+          if (n >= 0 && evidence[n] === SURE) {
+            evidence[n] = IN_BLOB;
             stack.push(n);
           }
         }
@@ -432,6 +733,208 @@ export function createTracker(
     }
     return out;
   }
+
+  /**
+   * How much of a disc is evidence (of the part in the picture; doubtful pixels count half), and
+   * the mean colour of its sure pixels.
+   */
+  const filled = (
+    c: ImagePoint,
+    r: number,
+  ): { share: number; colour: [number, number, number] } => {
+    let total = 0;
+    let weight = 0;
+    let n = 0;
+    let red = 0;
+    let green = 0;
+    let blue = 0;
+    const j0 = Math.max(0, Math.ceil(c.v - r - 0.5));
+    const j1 = Math.min(heightPx - 1, Math.floor(c.v + r - 0.5));
+    for (let j = j0; j <= j1; j++) {
+      const dv = j + 0.5 - c.v;
+      const half = Math.sqrt(Math.max(0, r * r - dv * dv));
+      const i0 = Math.max(0, Math.ceil(c.u - half - 0.5));
+      const i1 = Math.min(widthPx - 1, Math.floor(c.u + half - 0.5));
+      if (i1 < i0) continue;
+      total += i1 - i0 + 1;
+      const row = rows[j];
+      if (!row) continue;
+      // Evidence is only inside the table's rows.
+      const a = Math.max(i0, row.from);
+      const b = Math.min(i1, row.to);
+      if (b < a) continue;
+      const base = SUMS * j * (widthPx + 1);
+      const from = base + SUMS * a;
+      const to = base + SUMS * (b + 1);
+      weight += (sums[to] as number) - (sums[from] as number);
+      n += (sums[to + 4] as number) - (sums[from + 4] as number);
+      red += (sums[to + 1] as number) - (sums[from + 1] as number);
+      green += (sums[to + 2] as number) - (sums[from + 2] as number);
+      blue += (sums[to + 3] as number) - (sums[from + 3] as number);
+    }
+    return {
+      share: total > 0 ? weight / (SURE * total) : 0,
+      colour: n > 0 ? [red / n, green / n, blue / n] : [0, 0, 0],
+    };
+  };
+
+  const apart = (a: ImagePoint, b: ImagePoint): number => Math.hypot(a.u - b.u, a.v - b.v);
+
+  const colourGap = (a: readonly number[], b: readonly number[]): number =>
+    (Math.abs((a[0] as number) - (b[0] as number)) +
+      Math.abs((a[1] as number) - (b[1] as number)) +
+      Math.abs((a[2] as number) - (b[2] as number))) /
+    765;
+
+  /** Spread (standard deviation) of a blob's pixels across its narrow side. */
+  const thickness = (blob: Blob): number => {
+    const n = blob.pixels.length;
+    const cu = blob.sumU / n;
+    const cv = blob.sumV / n;
+    let uu = 0;
+    let uv = 0;
+    let vv = 0;
+    for (const q of blob.pixels) {
+      const u = (q % widthPx) + 0.5 - cu;
+      const v = Math.floor(q / widthPx) + 0.5 - cv;
+      uu += (u * u) / n;
+      uv += (u * v) / n;
+      vv += (v * v) / n;
+    }
+    return Math.sqrt(Math.max(0, (uu + vv) / 2 - Math.sqrt(((uu - vv) / 2) ** 2 + uv * uv)));
+  };
+
+  /**
+   * Where in a blob a ball could be: the middle of the blob when it is nothing but a ball or
+   * its streak; the middle of the part as wide as a ball when something thin (a cue, a shadow)
+   * is joined to it; inside something large, the full disc of the ball's own colour nearest to
+   * where the ball is expected. Undefined when no disc of the ball's size is filled.
+   */
+  const placeIn = (
+    b: Ball,
+    blob: Blob,
+    pred: { x: number; y: number },
+    gate: number,
+  ): { at: ImagePoint; inside: boolean } | undefined => {
+    const n = blob.pixels.length;
+    const middle = { u: blob.sumU / n, v: blob.sumV / n };
+    const onTable = imageToTableAtHeight(camera, middle, b.radiusM);
+    const near = view(onTable ?? pred, b.radiusM) ?? view(pred, b.radiusM);
+    if (!near) return undefined;
+    const step = Math.max(1, FILL_STEP * near.radius);
+    const spots: { u: number; v: number; share: number; colour: number; d: number }[] = [];
+    let most = 0;
+    for (let v = blob.minV + 0.5; v <= blob.maxV + 0.5; v += step) {
+      for (let u = blob.minU + 0.5; u <= blob.maxU + 0.5; u += step) {
+        const at = imageToTableAtHeight(camera, { u, v }, b.radiusM);
+        if (!at) continue;
+        const d = Math.hypot(at.x - pred.x, at.y - pred.y);
+        if (d > gate) continue;
+        const r = apparentRadiusPx(camera, { x: at.x, y: at.y, z: b.radiusM }, b.radiusM);
+        if (!r) continue;
+        const f = filled({ u, v }, r);
+        if (f.share < LEAST_FILLED) continue;
+        if (f.share > most) most = f.share;
+        spots.push({ u, v, share: f.share, colour: colourGap(f.colour, b.colour), d });
+      }
+    }
+    if (spots.length === 0) return undefined;
+    const core = spots.filter((p) => p.share >= 0.9 * most);
+    // The core's direction and width: a ball gives a spot, a streak a line of them.
+    let cu = 0;
+    let cv = 0;
+    for (const p of core) {
+      cu += p.u / core.length;
+      cv += p.v / core.length;
+    }
+    let uu = 0;
+    let uv = 0;
+    let vv = 0;
+    for (const p of core) {
+      uu += (p.u - cu) ** 2 / core.length;
+      uv += ((p.u - cu) * (p.v - cv)) / core.length;
+      vv += (p.v - cv) ** 2 / core.length;
+    }
+    const across = Math.sqrt(
+      Math.max(0, (uu + vv) / 2 - Math.sqrt(((uu - vv) / 2) ** 2 + uv * uv)),
+    );
+    const R = near.radius;
+    if (across <= CORE_WIDTH * R) {
+      const angle = 0.5 * Math.atan2(2 * uv, uu - vv);
+      const du = Math.cos(angle);
+      const dv = Math.sin(angle);
+      let from = 0;
+      let to = 0;
+      for (const p of core) {
+        const t = (p.u - cu) * du + (p.v - cv) * dv;
+        from = Math.min(from, t);
+        to = Math.max(to, t);
+      }
+      // Nothing but a ball or its streak, and all of it seen: its middle is the blob's.
+      let kept = 0;
+      for (const q of blob.pixels) {
+        const u = (q % widthPx) + 0.5 - cu;
+        const v = Math.floor(q / widthPx) + 0.5 - cv;
+        const t = Math.max(from, Math.min(to, u * du + v * dv));
+        if (Math.hypot(u - t * du, v - t * dv) <= BALL_EDGE * R) kept++;
+      }
+      if (kept >= ALL_BALL * n && thickness(blob) >= ALL_SEEN * (R / 2)) {
+        return { at: middle, inside: false };
+      }
+      // Otherwise the middle of the evidence, sure or doubtful, under the ball or its streak.
+      let at = { u: cu, v: cv };
+      for (let pass = 0; pass < 3; pass++) {
+        let su = 0;
+        let sv = 0;
+        let m = 0;
+        const reach = R + Math.max(-from, to);
+        for (
+          let j = Math.max(0, Math.floor(at.v - reach));
+          j <= Math.min(heightPx - 1, Math.ceil(at.v + reach));
+          j++
+        ) {
+          for (
+            let i = Math.max(0, Math.floor(at.u - reach));
+            i <= Math.min(widthPx - 1, Math.ceil(at.u + reach));
+            i++
+          ) {
+            if (evidence[j * widthPx + i] === 0) continue;
+            const u = i + 0.5 - at.u;
+            const v = j + 0.5 - at.v;
+            const t = Math.max(from, Math.min(to, u * du + v * dv));
+            if (Math.hypot(u - t * du, v - t * dv) > R) continue;
+            su += u;
+            sv += v;
+            m++;
+          }
+        }
+        if (m === 0) break;
+        at = { u: at.u + su / m, v: at.v + sv / m };
+      }
+      return { at, inside: false };
+    }
+    let best: (typeof spots)[number] | undefined;
+    let bestCost = Number.POSITIVE_INFINITY;
+    for (const p of spots) {
+      if (p.colour > INSIDE_COLOUR) continue;
+      const cost = p.d / gate + p.colour / INSIDE_COLOUR + (1 - p.share);
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = p;
+      }
+    }
+    return best ? { at: { u: best.u, v: best.v }, inside: true } : undefined;
+  };
+
+  /** Whether some part of the blob's bounding box may be within `gate` metres of a place. */
+  const reaches = (blob: Blob, b: Ball, pred: { x: number; y: number }, gate: number): boolean => {
+    const c = view(pred, b.radiusM)?.centre;
+    if (!c) return false;
+    const u = Math.max(blob.minU, Math.min(blob.maxU + 1, c.u));
+    const v = Math.max(blob.minV, Math.min(blob.maxV + 1, c.v));
+    const at = imageToTableAtHeight(camera, { u, v }, b.radiusM);
+    return at !== undefined && Math.hypot(at.x - pred.x, at.y - pred.y) <= 1.5 * gate;
+  };
 
   /** When a ball was last seen (its first frame for a ball that has not moved yet). */
   const lastSeenT = (b: Ball): number => b.seenAtS;
@@ -464,9 +967,49 @@ export function createTracker(
   const pottedNear = (b: Ball): boolean =>
     pockets.some((c) => Math.hypot(b.x - c.x, b.y - c.y) <= c.radiusM + 2 * b.radiusM);
 
-  function snapshot(timeS: number, seen: Map<Ball, ImagePoint>): TrackedFrame {
+  /**
+   * Things that are no ball and lie still (a hand on the table, a chalk, the part of a ball a cue
+   * hid on the first frame) become part of the background after a while, and a resting ball
+   * they touch is measured again: it may have been hidden when it was first placed.
+   */
+  function settleStill(
+    data: Uint8ClampedArray,
+    found: readonly Blob[],
+    owners: ReadonlyMap<number, unknown>,
+    timeS: number,
+  ) {
+    const now: typeof stillThings = [];
+    found.forEach((blob, k) => {
+      const n = blob.pixels.length;
+      if (owners.has(k) || n < MIN_STILL_PX) return;
+      const u = blob.sumU / n;
+      const v = blob.sumV / n;
+      const before = stillThings.find(
+        (o) => Math.hypot(o.u - u, o.v - v) <= 1 && Math.abs(o.n - n) <= 0.15 * n,
+      );
+      if (!before) {
+        now.push({ u, v, n, sinceS: timeS });
+      } else if (timeS - before.sinceS < STILL_AFTER_S) {
+        now.push(before);
+      } else {
+        const bg = background as Uint8ClampedArray;
+        for (const p of blob.pixels) {
+          for (let c = 0; c < 4; c++) bg[4 * p + c] = data[4 * p + c] as number;
+        }
+        const touched = balls.filter((b) => {
+          const at = b.state === "rest" ? view(b, b.radiusM) : undefined;
+          return at !== undefined && Math.hypot(at.centre.u - u, at.centre.v - v) <= 2 * at.radius;
+        });
+        if (touched.length > 0) refineStart(data, touched);
+      }
+    });
+    stillThings = now;
+  }
+
+  function snapshot(timeS: number, seen: Map<Ball, ImagePoint>, moved?: Mat3): TrackedFrame {
     return {
       timeS,
+      ...(moved ? { view: moved } : {}),
       balls: balls.map((b) => {
         const at = seen.get(b);
         return {
@@ -477,7 +1020,7 @@ export function createTracker(
           y: b.y,
           vx: b.vx,
           vy: b.vy,
-          ...(at ? { seen: at } : {}),
+          ...(at ? { seen: moved ? tableToImage(moved, { x: at.u, y: at.v }) : at } : {}),
           ...(b.stoppedAtS === undefined ? {} : { stoppedAtS: b.stoppedAtS }),
         };
       }),
@@ -492,24 +1035,46 @@ export function createTracker(
       }
       const dt = Math.max(1e-6, timeS - lastT);
       lastT = timeS;
-      const data = image.data;
+      const moved = (steady as Steady).follow(image);
+      const shift = movesTable(moved.toFrame) ? moved.toFrame : undefined;
+      if (!moved.sure) {
+        // The table was not recognised in this frame (a jolt, someone in front of the camera):
+        // it says nothing about any ball. Moving balls carry on as predicted.
+        for (const b of balls) {
+          if (b.state !== "moving" && b.state !== "hidden") continue;
+          coast(b, dt);
+          b.state = timeS - b.seenAtS > options.lostAfterS ? "lost" : "hidden";
+        }
+        return snapshot(timeS, new Map(), shift);
+      }
+      const data = shift ? asFirst(image, shift) : image.data;
 
       // Which balls to look for: those moving or hidden, and resting ones whose place changed.
       const wanted: Ball[] = [];
       for (const b of balls) {
-        if (b.state === "pocketed") continue;
+        if (b.state === "pocketed" && timeS - b.seenAtS > RATTLE_S) continue;
         if (b.state === "rest") {
           const px = disc(b, 0.8);
           let n = 0;
-          for (const p of px) if (changed(data, p)) n++;
-          if (px.length === 0 || n / px.length <= options.disturbedShare) continue;
-          // A cue or a hand over the ball also changes its place; it is told apart when the ball
-          // is matched (a first move takes only a blob of a ball's size and about its colour).
+          let cloth = 0;
+          for (const p of px) {
+            if (!changed(data, p)) continue;
+            n++;
+            if (tableLike(data, p)) cloth++;
+          }
+          if (px.length === 0 || n < UNCOVERED_SHARE * px.length) {
+            delete b.disturbedAtS;
+            continue;
+          }
+          b.disturbedAtS ??= timeS - dt;
+          // A cue, a hand or another ball in front of it also changes its place, but only a ball
+          // that has left shows cloth there.
+          if (cloth < UNCOVERED_SHARE * px.length) continue;
         }
         wanted.push(b);
       }
       const seen = new Map<Ball, ImagePoint>();
-      if (wanted.length === 0) return snapshot(timeS, seen);
+      if (wanted.length === 0) return snapshot(timeS, seen, shift);
 
       const found = blobs(data);
       // The smallest disc a ball can show on this table: the farthest corner, smallest ball.
@@ -526,22 +1091,17 @@ export function createTracker(
       );
 
       // Candidate matches: each wanted ball with each blob near its prediction.
-      interface Match {
-        ball: Ball;
-        blob: number;
-        cost: number;
-        /** The area the ball is expected to cover (disc and streak), pixels. */
-        expectedPx: number;
-      }
-      const matches: Match[] = [];
+      const matches: Candidate[] = [];
       for (const b of wanted) {
         const moving = b.state === "moving" || b.state === "hidden";
         const pred = { x: b.x + b.vx * dt, y: b.y + b.vy * dt };
         const speed = Math.hypot(b.vx, b.vy);
-        const travel = moving ? speed * dt : options.maxSpeedMps * dt;
+        // A resting ball may have left while something hid its place: count from then.
+        const awayS = b.state === "rest" ? timeS - (b.disturbedAtS ?? timeS - dt) : dt;
+        const travel = moving ? speed * dt : options.maxSpeedMps * Math.min(awayS, FIRST_SEARCH_S);
         const hiddenFor = b.state === "hidden" ? timeS - b.seenAtS : 0;
         const gate =
-          b.state === "lost"
+          b.state === "lost" || b.state === "pocketed"
             ? LOST_SEARCH_M
             : GATE_TRAVEL * travel +
               GATE_RADII * b.radiusM +
@@ -550,62 +1110,60 @@ export function createTracker(
         const ref = view(pred, b.radiusM);
         if (!ref) continue;
         const area = Math.PI * ref.radius * ref.radius;
-        // The most a ball can cover: its disc swept along a frame's travel (a streak).
         const travelPx = (travel / b.radiusM) * ref.radius;
-        const mostPx = area + 2 * ref.radius * travelPx;
         found.forEach((blob, k) => {
           const n = blob.pixels.length;
           if (n < MIN_BLOB_SHARE * Math.min(area, farDiscPx)) return;
-          const centre = { u: blob.sumU / n, v: blob.sumV / n };
-          const at = imageToTableAtHeight(camera, centre, b.radiusM);
+          if (!reaches(blob, b, pred, gate)) return;
+          const place = placeIn(b, blob, pred, gate);
+          if (!place) return;
+          const at = imageToTableAtHeight(camera, place.at, b.radiusM);
           if (!at) return;
           const d = Math.hypot(at.x - pred.x, at.y - pred.y);
-          // A blob much larger than balls can be is something in the way.
-          if (n / mostPx > OCCLUDER_BALLS) return;
-          if (d > gate + Math.sqrt(n / Math.PI) * (b.radiusM / ref.radius)) return;
-          let colourDiff = 0;
-          for (let c = 0; c < 3; c++) {
-            colourDiff += Math.abs((blob.colour[c] as number) - (b.colour[c] as number));
-          }
+          const { colour } = filled(place.at, ref.radius);
+          const colourDiff = colourGap(colour, b.colour);
+          if (colourDiff > (b.state === "pocketed" ? INSIDE_COLOUR : MOST_COLOUR)) return;
           if (!moving) {
-            // A resting ball's first move, or a lost ball found again: a blob no bigger than
-            // one ball and its streak, of about the ball's colour (not a cue, a hand or an arm).
-            if (n > SHARE_SLACK * mostPx) return;
-            if (colourDiff / 765 > FIRST_MOVE_COLOUR) return;
+            // A resting ball's first move, or a lost ball found again: a ball on its own (not
+            // a hand or an arm).
+            if (place.inside) return;
           }
-          const lostCost = b.state === "lost" ? 1 : 0;
           matches.push({
-            ball: b,
+            ball: balls.indexOf(b),
             blob: k,
-            cost: d / gate + colourDiff / 765 + lostCost,
+            cost: d / gate + COLOUR_WEIGHT * colourDiff,
+            shares: moving,
+            at: place.at,
+            radiusPx: ref.radius,
+            colour,
             expectedPx: area + 2 * ref.radius * (moving ? travelPx : 0),
           });
         });
       }
-      matches.sort((p, q) => p.cost - q.cost || balls.indexOf(p.ball) - balls.indexOf(q.ball));
-
-      // Each ball takes its best blob; a blob takes as many balls as it is large enough for.
-      // Moving balls choose first. A resting ball whose place changed takes only a blob no moving
-      // ball has: its own pixels do not differ from the background while it is still there, so a
-      // blob next to it is most likely a moving ball passing.
+      // Balls that move, or have left their place, are placed together; then balls that were
+      // lost or taken as potted may take what is left.
       const owners = new Map<number, Ball[]>();
-      const explained = new Map<number, number>();
-      const assigned = new Set<Ball>();
-      const settled = (b: Ball) => b.state === "rest" || b.state === "lost";
-      for (const pass of [false, true]) {
-        for (const m of matches) {
-          if (assigned.has(m.ball) || settled(m.ball) !== pass) continue;
-          const blob = found[m.blob] as Blob;
-          const list = owners.get(m.blob) ?? [];
-          if (pass && list.length > 0) continue;
-          // A blob holds as many balls as their expected areas (discs and streaks) fill.
-          const used = explained.get(m.blob) ?? 0;
-          if (list.length > 0 && used + m.expectedPx > SHARE_SLACK * blob.pixels.length) continue;
-          list.push(m.ball);
-          owners.set(m.blob, list);
-          explained.set(m.blob, used + m.expectedPx);
-          assigned.add(m.ball);
-        }
+      const placed = new Map<Ball, Candidate>();
+      const blobPx = found.map((blob) => blob.pixels.length);
+      const gone = (m: Candidate) => {
+        const { state } = balls[m.ball] as Ball;
+        return state === "lost" || state === "pocketed";
+      };
+      const first = assign(
+        matches.filter((m) => !gone(m)),
+        blobPx,
+      );
+      const free = matches.filter(
+        (m) =>
+          gone(m) &&
+          [...first.values()].every(
+            (o) => o.blob !== m.blob && apart(o.at, m.at) >= Math.min(o.radiusPx, m.radiusPx),
+          ),
+      );
+      for (const m of [...first.values(), ...assign(free, blobPx).values()] as Candidate[]) {
+        const ball = balls[m.ball] as Ball;
+        owners.set(m.blob, [...(owners.get(m.blob) ?? []), ball]);
+        placed.set(ball, m);
       }
 
       // Where each ball is: the middle of its blob, or of its share of a shared blob.
@@ -617,8 +1175,14 @@ export function createTracker(
             ? { ...v.centre }
             : { u: blob.sumU / blob.pixels.length, v: blob.sumV / blob.pixels.length };
         });
-        if (owned.length === 1) {
-          centres[0] = { u: blob.sumU / blob.pixels.length, v: blob.sumV / blob.pixels.length };
+        const alone = owned.length === 1 ? (owned[0] as Ball) : undefined;
+        const place = alone && placed.get(alone);
+        if (alone && place) {
+          centres[0] = place.at;
+          // Light differs over the table and a ball turns: its colour is learnt as it goes.
+          alone.colour = alone.colour.map(
+            (c, k) => c + COLOUR_GAIN * ((place.colour[k] as number) - c),
+          ) as [number, number, number];
         } else {
           for (let iter = 0; iter < 5; iter++) {
             const sums = centres.map(() => ({ u: 0, v: 0, n: 0 }));
@@ -650,8 +1214,11 @@ export function createTracker(
           if (!at) return;
           const vx = (at.x - b.x) / dt;
           const vy = (at.y - b.y) / dt;
-          const fresh = b.state === "rest" || b.state === "lost";
-          if (b.state === "rest") b.leftFrom = { x: b.x, y: b.y };
+          const fresh = b.state !== "moving" && b.state !== "hidden";
+          if (b.state === "rest") {
+            b.leftFrom = { x: b.x, y: b.y };
+            takeOut(b);
+          }
           if (fresh) b.recent = [{ t: lastSeenT(b), x: b.x, y: b.y }];
           b.vx = fresh ? vx : VELOCITY_GAIN * vx + (1 - VELOCITY_GAIN) * b.vx;
           b.vy = fresh ? vy : VELOCITY_GAIN * vy + (1 - VELOCITY_GAIN) * b.vy;
@@ -661,6 +1228,7 @@ export function createTracker(
           b.unseenFrames = 0;
           b.state = "moving";
           delete b.stoppedAtS;
+          delete b.disturbedAtS;
           b.recent.push({ t: timeS, x: at.x, y: at.y });
           seen.set(b, c);
         });
@@ -670,7 +1238,7 @@ export function createTracker(
       for (const b of wanted) {
         if (seen.has(b)) continue;
         // Its place changed but nothing like it moved off; or it is lost and still not found.
-        if (b.state === "rest" || b.state === "lost") continue;
+        if (b.state !== "moving" && b.state !== "hidden") continue;
         b.unseenFrames++;
         coast(b, dt);
         if (b.unseenFrames <= POT_FRAMES && pottedNear(b)) {
@@ -686,26 +1254,25 @@ export function createTracker(
         }
       }
 
+      settleStill(data, found, owners, timeS);
+
       // Balls that have stopped rest again, and become part of the background; places left
       // behind are cleaned once the ball is clear of them.
       for (const b of balls) {
-        if (b.state !== "moving" || !seen.has(b)) continue;
-        if (b.leftFrom && Math.hypot(b.x - b.leftFrom.x, b.y - b.leftFrom.y) > 3 * b.radiusM) {
-          const clear = balls.every(
+        const { leftFrom } = b;
+        if (
+          leftFrom &&
+          balls.every(
             (o) =>
-              o === b ||
               o.state === "pocketed" ||
-              Math.hypot(
-                o.x - (b.leftFrom as { x: number }).x,
-                o.y - (b.leftFrom as { y: number }).y,
-              ) >
-                3 * o.radiusM,
-          );
-          if (clear) {
-            refresh(data, b.leftFrom, b.radiusM);
-            delete b.leftFrom;
-          }
+              Math.hypot(o.x - leftFrom.x, o.y - leftFrom.y) > 3 * o.radiusM,
+          ) &&
+          emptyAt(leftFrom, b.radiusM)
+        ) {
+          refresh(data, leftFrom, b.radiusM);
+          delete b.leftFrom;
         }
+        if (b.state !== "moving" || !seen.has(b)) continue;
         // At rest once it has stayed within `restMoveM` for `restWindowS`: over time, so that
         // the jitter of a centroid at a high frame rate is not read as speed.
         const since = timeS - options.restWindowS;
@@ -723,7 +1290,7 @@ export function createTracker(
           }
         }
       }
-      return snapshot(timeS, seen);
+      return snapshot(timeS, seen, shift);
     },
   };
 }

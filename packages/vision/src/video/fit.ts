@@ -1,5 +1,5 @@
 import { MAX_TIP_OFFSET, sampleAt } from "@baize/physics";
-import type { BallInput, ShotInput, SimResult } from "@baize/physics";
+import type { BallInput, BallSample, ShotInput, SimResult } from "@baize/physics";
 import { ballSizeOf } from "@baize/tables";
 import type { BallKind, BallSetSpec } from "@baize/tables";
 import type { TrackedFrame } from "./track";
@@ -55,21 +55,46 @@ const MAX_TIP = MAX_TIP_OFFSET;
 const STRIKE_MARGIN_S = 0.03;
 /** A seen position further than this many radii from the simulation counts only this far. */
 const CAP_RADII = 4;
-const MAX_EVALUATIONS = 600;
 /** How steeply a strike time outside its frames is pushed back, metres of error per second. */
 const STRIKE_WALL = 10;
+/** Side used to measure how far the cue ball leaves the aim line per unit of side (squirt). */
+const SQUIRT_PROBE = 0.2;
+
+/**
+ * The search. A shot is chaotic: after a collision or two, a hair's difference in the strike
+ * puts every ball elsewhere, so fitting the whole shot from a rough guess ends in one of many
+ * wrong answers. The shot is therefore fitted from its beginning: first the cue ball's own run
+ * up to the first contact, from several tip heights; then a little past the contact, from each
+ * of those with left, no and right side; then further and further, keeping the best few each
+ * time.
+ */
+const FIRST_HEIGHTS = [-0.35, 0, 0.35];
+const FIRST_SIDES = [-0.2, 0, 0.2];
+const FIRST_RUNS = 70;
+/** How far past the first contact each round looks, seconds; how many it keeps; its runs each. */
+const ROUNDS: readonly { readonly pastS: number; readonly keep: number; readonly runs: number }[] =
+  [
+    { pastS: 0.2, keep: 5, runs: 60 },
+    { pastS: 0.6, keep: 4, runs: 70 },
+    { pastS: 1.5, keep: 3, runs: 80 },
+    { pastS: Number.POSITIVE_INFINITY, keep: 2, runs: 120 },
+  ];
+/** Final polish of the best ones: a fresh, smaller simplex each time. */
+const POLISH = [0.5, 0.2, 0.1];
+const POLISH_RUNS = 120;
 
 interface Params {
-  aim: number;
+  /** The direction the cue ball sets off in. */
+  direction: number;
   speed: number;
   vertical: number;
   side: number;
   strike: number;
 }
 
-const toVec = (p: Params): number[] => [p.aim, p.speed, p.vertical, p.side, p.strike];
+const toVec = (p: Params): number[] => [p.direction, p.speed, p.vertical, p.side, p.strike];
 const fromVec = (v: readonly number[]): Params => ({
-  aim: v[0] as number,
+  direction: v[0] as number,
   speed: v[1] as number,
   vertical: v[2] as number,
   side: v[3] as number,
@@ -149,8 +174,10 @@ export function fitShot(input: FitInput): FitResult | undefined {
   const R = input.ballSet.object.diameterM / 2;
   const cap = CAP_RADII * R;
 
-  // Where each ball was seen, frame by frame.
-  const seen: { t: number; index: number; x: number; y: number }[] = [];
+  // Where each ball was seen, frame by frame. A ball at rest counts too (the simulation must
+  // leave it alone), but the error is reckoned per position of a moving ball: otherwise a
+  // table full of balls that nothing touches would make any fit look good.
+  const seen: { t: number; index: number; x: number; y: number; moving: boolean }[] = [];
   const cueIndex = balls.findIndex((b) => b.id === cueBallId);
   // The first moment another ball moves: before it, only the cue ball's own run matters.
   const firstOther = frames.find((f) =>
@@ -162,7 +189,8 @@ export function fitShot(input: FitInput): FitResult | undefined {
       if (!b.seen && b.state !== "rest") return;
       if (b.state === "pocketed" || b.state === "lost" || b.state === "hidden") return;
       const index = balls.findIndex((x) => x.id === b.id);
-      if (index >= 0) seen.push({ t: f.timeS, index, x: b.x, y: b.y });
+      if (index < 0) return;
+      seen.push({ t: f.timeS, index, x: b.x, y: b.y, moving: b.state === "moving" });
     });
   }
 
@@ -174,8 +202,6 @@ export function fitShot(input: FitInput): FitResult | undefined {
   const a = cueTrack[0];
   const c = cueTrack[Math.min(2, cueTrack.length - 1)];
   if (!a?.b || !c?.b || c === a) return undefined;
-  const dx = c.b.x - cueStart.x;
-  const dy = c.b.y - cueStart.y;
   const step = Math.hypot(c.b.x - a.b.x, c.b.y - a.b.y) / Math.max(1e-6, c.t - a.t);
   const fps =
     1 / Math.max(1e-6, (frames[1] as TrackedFrame).timeS - (frames[0] as TrackedFrame).timeS);
@@ -186,56 +212,62 @@ export function fitShot(input: FitInput): FitResult | undefined {
   // is noticed a few frames late, which would leave the true strike outside the window.
   const strikeFrom = Math.min(strike0, a.t) - Math.max(STRIKE_MARGIN_S, 1 / fps);
   const strikeTo = a.t + 0.5 / fps;
-  const guess: Params = {
-    aim: Math.atan2(dy, dx),
-    speed: Math.max(0.1, step * 1.1),
-    vertical: 0,
-    side: 0,
-    strike: Math.min(strikeTo, Math.max(strikeFrom, strike0)),
-  };
+  const direction0 = Math.atan2(c.b.y - cueStart.y, c.b.x - cueStart.x);
+  const speed0 = Math.max(0.1, step * 1.1);
 
-  let lastResult: SimResult | undefined;
-  // Stage 1 compares only the cue ball before it reaches another ball, with no side: a smooth
-  // problem in the aim, the speed, the moment of the strike and the tip's height (follow or
-  // draw changes how a struck ball slides at first). Stage 2 uses everything.
-  let firstStage = true;
-  const cost = (v: number[]): number => {
-    const p = firstStage
-      ? fromVec([v[0] as number, v[1] as number, v[3] as number, 0, v[2] as number])
-      : fromVec(v);
-    const tipR = Math.hypot(p.vertical, p.side);
-    // Outside the tip limit or with no speed: a steep wall that keeps the search inside.
-    let penalty = 0;
-    // The strike is between the last frame with the cue ball at rest and the first with it
-    // moving: outside that, a steep wall (a later strike with more speed and less follow
-    // could otherwise pass close to the same positions).
-    const early = strikeFrom - p.strike;
-    const late = p.strike - strikeTo;
-    if (early > 0) penalty += (early * STRIKE_WALL) ** 2;
-    if (late > 0) penalty += (late * STRIKE_WALL) ** 2;
-    if (tipR > MAX_TIP) penalty += (tipR - MAX_TIP) * 1e3;
-    if (p.speed <= 0.05) penalty += (0.05 - p.speed) * 1e3;
-    const k = tipR > MAX_TIP ? MAX_TIP / tipR : 1;
-    let result: SimResult;
+  let evaluations = 0;
+  const simulateFor = (p: Params): SimResult | undefined => {
+    evaluations++;
     try {
-      result = input.run(balls, {
-        ballId: cueBallId,
-        aimAngleRad: p.aim,
-        speedMps: Math.max(0.05, p.speed),
-        tipOffset: { side: p.side * k * 0.999, vertical: p.vertical * k * 0.999 },
-      });
+      return input.run(balls, strikeOf(p));
     } catch {
-      return 1e6 + penalty;
+      return undefined;
     }
-    lastResult = result;
+  };
+  /** The strike for these parameters, with the tip kept inside the limit. */
+  const strikeOf = (p: Params) => {
+    const k = Math.min(1, MAX_TIP / Math.max(1e-12, Math.hypot(p.vertical, p.side))) * 0.999;
+    const side = p.side * k;
+    return {
+      ballId: cueBallId,
+      aimAngleRad: p.direction - squirt * side,
+      speedMps: Math.max(0.05, p.speed),
+      tipOffset: { side, vertical: p.vertical * k },
+    };
+  };
+  // The search is over the direction the cue ball sets off in, which is what the picture shows:
+  // the aim differs from it by the squirt, so searching the aim would tie it to the side.
+  let squirt = 0;
+  const probe = simulateFor({
+    direction: direction0,
+    speed: speed0,
+    vertical: 0,
+    side: SQUIRT_PROBE,
+    strike: 0,
+  });
+  const v = probe ? sampleAt(probe, 0)[cueIndex]?.velocity : undefined;
+  if (v && Math.hypot(v.x, v.y) > 0) {
+    const off = Math.atan2(v.y, v.x) - direction0;
+    squirt = Math.atan2(Math.sin(off), Math.cos(off)) / (SQUIRT_PROBE * 0.999);
+  }
+
+  /** Mean squared distance between the simulated and the seen positions before `untilS`. */
+  const distance = (
+    p: Params,
+    untilS: number,
+    onlyCue: boolean,
+  ): { value: number; result: SimResult | undefined } => {
+    const result = simulateFor(p);
+    if (!result) return { value: 1e6, result };
     let sum = 0;
+    let used = 0;
     // Positions are compared at each frame's time from the strike; one sampling per frame.
     let cachedT = Number.NaN;
-    let samples = sampleAt(result, 0);
-    let used = 0;
+    let samples: readonly BallSample[] = [];
     for (const s of seen) {
-      if (firstStage && (s.index !== cueIndex || s.t >= contactS)) continue;
-      used++;
+      if (s.t >= untilS) break;
+      if (onlyCue && s.index !== cueIndex) continue;
+      if (s.moving) used++;
       const t = s.t - p.strike;
       if (t !== cachedT) {
         samples = sampleAt(result, t);
@@ -246,63 +278,96 @@ export function fitShot(input: FitInput): FitResult | undefined {
       const d = Math.min(cap, Math.hypot(at.position.x - s.x, at.position.y - s.y));
       sum += d * d;
     }
-    return sum / Math.max(1, used) + penalty;
+    return { value: sum / Math.max(1, used), result };
+  };
+  /** The cost of a guess: the distance, and steep walls round what a strike can be. */
+  const walls = (p: Params): number => {
+    const early = Math.max(0, strikeFrom - p.strike);
+    const late = Math.max(0, p.strike - strikeTo);
+    // Outside the strike's frames, a later strike with more speed and less follow could
+    // otherwise pass close to the same positions.
+    return (
+      (early * STRIKE_WALL) ** 2 +
+      (late * STRIKE_WALL) ** 2 +
+      Math.max(0, Math.hypot(p.vertical, p.side) - MAX_TIP) * 1e3 +
+      Math.max(0, 0.05 - p.speed) * 1e3
+    );
   };
 
-  // Two ways in, keeping the better: (a) everything at once from the first guess; (b) stage 1,
-  // aim, speed and strike time from the cue ball's run to its first contact, then everything.
-  firstStage = false;
-  const allSteps = [0.01, guess.speed * 0.1, 0.15, 0.1, 0.5 / fps];
-  let direct = minimise(cost, toVec(guess), allSteps, MAX_EVALUATIONS / 4);
-  const directAgain = minimise(
-    cost,
-    direct.best,
-    allSteps.map((s) => s * 0.3),
-    MAX_EVALUATIONS / 4,
-  );
-  if (directAgain.value <= direct.value) direct = directAgain;
-  firstStage = true;
-  const first = minimise(
-    cost,
-    [guess.aim, guess.speed, guess.strike, 0],
-    [0.01, guess.speed * 0.1, 0.5 / fps, 0.15],
-    MAX_EVALUATIONS / 6,
-  );
-  firstStage = false;
-  const fromFirst = fromVec([
-    first.best[0] as number,
-    first.best[1] as number,
-    first.best[3] as number,
-    0,
-    first.best[2] as number,
-  ]);
-  // Stage 2: everything, from stage 1's answer; a second start with smaller steps escapes a
-  // collapsed simplex.
-  const steps = [0.004, fromFirst.speed * 0.05, 0.15, 0.1, 0.25 / fps];
-  let fit = minimise(cost, toVec(fromFirst), steps, MAX_EVALUATIONS / 6);
-  const again = minimise(
-    cost,
-    fit.best,
-    steps.map((s) => s * 0.3),
-    MAX_EVALUATIONS / 6,
-  );
-  const evaluations = direct.evals + directAgain.evals + first.evals + fit.evals + again.evals;
-  if (again.value <= fit.value) fit = again;
-  if (direct.value < fit.value) fit = direct;
-  const best = fromVec(fit.best);
-  const final = cost(fit.best);
-  const result = lastResult;
-  if (!result) return undefined;
-  const k = Math.min(1, MAX_TIP / Math.max(1e-12, Math.hypot(best.vertical, best.side)));
+  interface Found {
+    v: number[];
+    y: number;
+  }
+  const better = (p: Found, q: Found) => p.y - q.y;
+  const steps = (speed: number, k: number) => [
+    0.005 * k,
+    speed * 0.05 * k,
+    0.12 * k,
+    0.1 * k,
+    (0.3 / fps) * k,
+  ];
+
+  // The cue ball's own run, from several tip heights (no side: it hardly shows before a cushion).
+  let found: Found[] = FIRST_HEIGHTS.map((height) => {
+    const from = [direction0, speed0, Math.min(strikeTo, Math.max(strikeFrom, strike0)), height];
+    const toParams = (x: readonly number[]) =>
+      fromVec([x[0] as number, x[1] as number, x[3] as number, 0, x[2] as number]);
+    const m = minimise(
+      (x) => distance(toParams(x), contactS, true).value + walls(toParams(x)),
+      from,
+      [0.01, speed0 * 0.1, 0.5 / fps, 0.12],
+      FIRST_RUNS,
+    );
+    return { v: toVec(toParams(m.best)), y: m.value };
+  });
+
+  // Then past the first contact, further each round. Without a contact the first round already
+  // covers everything.
+  let first = true;
+  for (const round of ROUNDS) {
+    const until = Number.isFinite(contactS) ? contactS + round.pastS : Number.POSITIVE_INFINITY;
+    const starts = first
+      ? found.flatMap((f) =>
+          FIRST_SIDES.map((side) => {
+            const p = fromVec(f.v);
+            return toVec({ ...p, side });
+          }),
+        )
+      : found.map((f) => f.v);
+    first = false;
+    const cost = (x: number[]) => {
+      const p = fromVec(x);
+      return distance(p, until, false).value + walls(p);
+    };
+    found = starts
+      .map((x) => {
+        const m = minimise(cost, x, steps(x[1] as number, 1), round.runs);
+        return { v: m.best, y: m.value };
+      })
+      .sort(better)
+      .slice(0, round.keep);
+  }
+  const whole = (x: number[]) => {
+    const p = fromVec(x);
+    return distance(p, Number.POSITIVE_INFINITY, false).value + walls(p);
+  };
+  for (const k of POLISH) {
+    found = found
+      .map((f) => {
+        const m = minimise(whole, f.v, steps(f.v[1] as number, k), POLISH_RUNS);
+        return m.value <= f.y ? { v: m.best, y: m.value } : f;
+      })
+      .sort(better);
+  }
+  const best = fromVec((found[0] as Found).v);
+  const final = distance(best, Number.POSITIVE_INFINITY, false);
+  if (!final.result) return undefined;
+  const { aimAngleRad, speedMps, tipOffset } = strikeOf(best);
   return {
-    shot: {
-      aimAngleRad: best.aim,
-      speedMps: Math.max(0.05, best.speed),
-      tipOffset: { side: best.side * k * 0.999, vertical: best.vertical * k * 0.999 },
-    },
+    shot: { aimAngleRad, speedMps, tipOffset },
     strikeS: best.strike,
-    result,
-    rmsM: Math.sqrt(final),
-    evaluations: evaluations + 1,
+    result: final.result,
+    rmsM: Math.sqrt(final.value),
+    evaluations,
   };
 }

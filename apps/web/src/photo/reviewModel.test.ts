@@ -23,6 +23,7 @@ import {
   removeReviewBall,
   reviewBalls,
   reviewMessages,
+  moreRoom,
   roomFor,
   setBallKind,
   summaryText,
@@ -78,6 +79,13 @@ describe("corners", () => {
     const farthest = at(500 * (1 + CORNER_OUTSIDE_SHARE));
     expect(roomFor(farthest, 1000, 500)).toBeGreaterThan(CORNER_OUTSIDE_SHARE);
     expect(roomFor(at(5000), 1000, 500)).toBe(MAX_ROOM);
+    // The person can ask for more, step by step, up to the same limit.
+    expect(moreRoom(PAD_FRACTION)).toBeGreaterThanOrEqual(PAD_FRACTION + 0.2);
+    let room = PAD_FRACTION;
+    for (let i = 0; i < 5; i++) room = moreRoom(room);
+    expect(room).toBe(MAX_ROOM);
+    // A phone held upright beside a table: a corner half the picture's width to the left.
+    expect(moveCorner(inside, 0, { u: -500, v: 300 }, 1000, 500, MAX_ROOM)[0].u).toBe(-500);
     // With more room a corner can be moved farther out.
     expect(moveCorner(inside, 0, { u: 200, v: 640 }, 1000, 500)[0].v).toBe(560);
     expect(moveCorner(inside, 0, { u: 200, v: 640 }, 1000, 500, 0.3)[0].v).toBe(640);

@@ -1,7 +1,7 @@
 import { sanitizeLayout } from "@baize/tables";
 import type { BallKind, BallSetSpec, TableSpec } from "@baize/tables";
 import { createTracker, findShots, fitShot } from "@baize/vision";
-import type { Camera, PhotoImage, TrackedFrame, Tracker } from "@baize/vision";
+import type { Camera, Mat3, PhotoImage, TrackedFrame, Tracker } from "@baize/vision";
 import type { Scene } from "../doc/resolve";
 import { editorRunner } from "../sim/simulator";
 import type { Tuning } from "../sim/tuning";
@@ -78,6 +78,11 @@ export function placeableBalls(
   });
 }
 
+/** A map between two frames' pixels, for frames `k` times the size. */
+export function scaledView(h: Mat3, k: number): Mat3 {
+  return [h[0], h[1], h[2] * k, h[3], h[4], h[5] * k, h[6] / k, h[7] / k, h[8]];
+}
+
 /** The vision steps the analysis uses; stand-ins in tests. */
 export interface AnalysisSteps {
   readonly createTracker: typeof createTracker;
@@ -97,6 +102,7 @@ export function createAnalysis(init: AnalysisInit, steps: AnalysisSteps = VISION
       // Where balls were seen, in the clip's display pixels (the overlays draw at that size).
       frames.push({
         timeS: f.timeS,
+        ...(f.view ? { view: scaledView(f.view, k) } : {}),
         balls: f.balls.map((b) =>
           b.seen ? { ...b, seen: { u: b.seen.u * k, v: b.seen.v * k } } : b,
         ),
@@ -123,6 +129,7 @@ export function createAnalysis(init: AnalysisInit, steps: AnalysisSteps = VISION
           index: n,
           startS: span.startS,
           endS: span.endS,
+          ...(span.complete ? {} : { cutOff: true }),
           cueBallId: cue.id,
           balls,
         };

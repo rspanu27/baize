@@ -91,9 +91,9 @@ describe("results", () => {
     const markup = view(props({ shots: [], choice: "whole" }));
     expect(markup).toContain(`<p role="status">${NO_SHOTS}</p>`);
     expect(markup).toContain(NO_SHOTS_HINT);
-    expect(NO_SHOTS_HINT).toMatch(/camera was still/);
-    expect(NO_SHOTS_HINT).toMatch(/whole table/);
-    expect(NO_SHOTS_HINT).toMatch(/cue ball can be seen on the first frame/);
+    expect(NO_SHOTS_HINT).toMatch(/camera moved only a little/);
+    expect(NO_SHOTS_HINT).toMatch(/table's corners/);
+    expect(NO_SHOTS_HINT).toMatch(/cue ball is marked in the right place on the first frame/);
     expect(labelWith(markup, "Whole clip")).toContain('checked=""');
     expect(markup).toMatch(/<button type="button" class="btn-primary">Save video</);
     expect(markup).toMatch(/disabled=""[^>]*>Open in editor/);

@@ -13,9 +13,12 @@ import { loadFonts } from "./fonts";
  * seen in perspective, 3 s at 30 frames a second: the table still for 0.8 s, then the cue ball
  * rolling up the table in a straight line, slowing evenly and stopping after a second, then
  * still again. The motion is drawn, not simulated, so the physics fit may well be rough.
+ *
+ * `handheld` moves the whole picture from frame to frame as a phone in the hand does: a few
+ * pixels of tremble on a slow drift of up to 16.
  */
-async function rollingClip(page: Page): Promise<Buffer> {
-  const base64 = await page.evaluate(async () => {
+async function rollingClip(page: Page, handheld = false): Promise<Buffer> {
+  const base64 = await page.evaluate(async (sway) => {
     const path = "/src/video/media.ts";
     const m = (await import(path)) as typeof import("../src/video/media");
     const w = 1200;
@@ -52,8 +55,15 @@ async function rollingClip(page: Page): Promise<Buffer> {
     };
     const writer = await m.createClipWriter(canvas);
     for (let i = 0; i < FRAMES; i++) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = "#77736d";
       ctx.fillRect(0, 0, w, h);
+      if (sway) {
+        ctx.translate(
+          13 * Math.sin(i / 30) + 3 * Math.sin(i / 1.7),
+          9 * Math.sin(i / 23) + 3 * Math.sin(i / 1.3),
+        );
+      }
       quad(
         [
           [120, 735],
@@ -95,7 +105,7 @@ async function rollingClip(page: Page): Promise<Buffer> {
     let binary = "";
     for (const b of bytes) binary += String.fromCharCode(b);
     return btoa(binary);
-  });
+  }, handheld);
   return Buffer.from(base64, "base64");
 }
 
@@ -253,4 +263,34 @@ test("a clip is tracked, saved as a video and opened in the editor, and nothing 
   expect(hash).not.toMatch(/break|data:|blob:/);
   expect(hash.length).toBeLessThan(5_000);
   expect(errors).toEqual([]);
+});
+
+test("a clip filmed with the phone in the hand gives its shot too", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Open" }).click();
+  await page.getByLabel("Video clip of the table").setInputFiles({
+    name: "hand.mp4",
+    mimeType: "video/mp4",
+    buffer: await rollingClip(page, true),
+  });
+  const review = page.getByRole("dialog", { name: "Find the table" });
+  await expect(review).toBeVisible({ timeout: 30_000 });
+  await expect(review.getByRole("button", { name: /^cue ball/ })).toHaveCount(1);
+  // There is always room to place a corner that is outside the picture.
+  const picture = review.locator(".photo-img");
+  const width = async () => (await picture.boundingBox())?.width ?? 0;
+  const before = await width();
+  await review.getByRole("button", { name: "A corner is outside the picture" }).click();
+  expect(await width()).toBeLessThan(0.9 * before);
+  await review.getByRole("button", { name: "Use this table" }).click();
+  const screen = page.getByRole("dialog", { name: "Overlay a clip" });
+  await screen.getByRole("button", { name: "Track the balls", exact: true }).click();
+  await expect(screen).toHaveAttribute("data-phase", "analysed", { timeout: 120_000 });
+  await expect(screen.getByText("1 shot found.")).toBeVisible();
+  await expect(screen.getByText(/^Shot 1 at 0:00\.[89]/)).toBeVisible();
+  await mkdir("test-results/video-screen", { recursive: true });
+  await screen.getByRole("slider", { name: "Preview time" }).fill("60");
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: "test-results/video-screen/hand-held.png" });
 });

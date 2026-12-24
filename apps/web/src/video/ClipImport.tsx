@@ -16,7 +16,7 @@ import "./VideoScreen.css";
 const VideoScreen = lazy(() => import("./VideoScreen"));
 
 export const CLIP_GUIDANCE =
-  "Keep the camera still (a tripod or a propped phone), with the whole table in view and the diamonds visible. The clip stays on this device.";
+  "Prop the phone up, or hold it as still as you can, with the whole table in view from the first moment. The clip stays on this device.";
 
 /** File types offered when choosing a clip. */
 export const CLIP_ACCEPT = "video/*,.mp4,.mov,.webm";

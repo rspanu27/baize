@@ -208,13 +208,16 @@ describe("shot start and end (task 7.6)", () => {
     );
   });
 
-  test("no shot in a clip where nothing moves, and none that is cut off before the balls stop", () => {
+  test("no shot in a clip where nothing moves; one cut off by the end of the clip says so", () => {
     const spec = shotSpec("pool-9@1", POOL, "one", 0.03, 2.5, { leadInS: 0.5, tailS: 0.5 });
     const clip = renderClip(spec);
     const s = track(spec, clip);
     const strike = s.frames.findIndex((f) => f.balls.some((b) => b.state === "moving"));
     expect(findShots(s.frames.slice(0, strike), "cue")).toEqual([]);
-    expect(findShots(s.frames.slice(0, strike + 5), "cue")).toEqual([]);
+    // Until task 7.13 such a shot was dropped, and people who stop filming early got nothing.
+    expect(findShots(s.frames.slice(0, strike + 5), "cue")).toEqual([
+      expect.objectContaining({ startIndex: strike, endIndex: strike + 4, complete: false }),
+    ]);
   });
 });
 

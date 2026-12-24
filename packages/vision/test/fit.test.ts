@@ -1,12 +1,20 @@
-import { frictionalBallBall, mathavanCushion, prepareTable, simulate } from "@baize/physics";
+import {
+  frictionalBallBall,
+  mathavanCushion,
+  prepareTable,
+  sampleAt,
+  simulate,
+} from "@baize/physics";
+import type { BallSample } from "@baize/physics";
 import {
   BALL_BALL_FRICTION,
+  ballSizeOf,
   cueEndMassKg,
   getBallSet,
   getTablePreset,
   makeCloth,
 } from "@baize/tables";
-import type { BallSetSpec, ClothSpec, TableSpec } from "@baize/tables";
+import type { BallKind, BallSetSpec, ClothSpec, TableSpec } from "@baize/tables";
 import { describe, expect, test } from "vitest";
 import type { Camera } from "../src/index";
 import { fitShot } from "../src/video/fit";
@@ -16,7 +24,7 @@ import { createTracker } from "../src/video/track";
 import type { TrackedFrame } from "../src/video/track";
 import { renderClip } from "./clip";
 import type { ClipBall, ClipSpec } from "./clip";
-import { cameraOf } from "./synthetic";
+import { cameraOf, seeded } from "./synthetic";
 
 /**
  * The physics fit on synthetic clips (task 7.7): the strike found from the tracked balls is
@@ -142,3 +150,83 @@ describe.each([
     expect(dirErrDeg).toBeLessThan(0.5);
   });
 });
+
+/**
+ * The fit alone, on many shots: positions taken from the simulation with a millimetre or two of
+ * error, as the tracker gives them, instead of drawn clips. A shot is chaotic after a collision
+ * or two, and a search that only starts from the first guess ends in a wrong shot about half the
+ * time (28 of 60 such shots before task 7.13).
+ */
+test("a dozen shots of every kind are explained to within a few millimetres", () => {
+  const NOISE_M = 0.0015;
+  const bad: string[] = [];
+  for (let i = 0; i < 12; i++) {
+    const r = seeded(1000 + i * 77);
+    const id = ["pool-9@1", "snooker-12@1", "pool-7@1"][i % 3] as string;
+    const table = getTablePreset(id) as TableSpec;
+    const set = getBallSet(table.defaultBallSetId) as BallSetSpec;
+    const { widthM: W, lengthM: L } = table.playingArea;
+    const kinds: readonly BallKind[] =
+      table.game === "snooker" ? ["cue", "red", "black", "blue"] : ["cue", "1", "9", "5"];
+    const balls: ClipBall[] = [];
+    while (balls.length < 4) {
+      const x = 0.1 + r() * (W - 0.2);
+      const y = 0.1 + r() * (L - 0.2);
+      const kind = kinds[balls.length] as BallKind;
+      if (balls.every((b) => Math.hypot(b.x - x, b.y - y) > 0.12))
+        balls.push({ id: kind, kind, x, y });
+    }
+    const [cue, target] = balls as [ClipBall, ClipBall];
+    const shot = {
+      ballId: "cue",
+      aimAngleRad: Math.atan2(target.y - cue.y, target.x - cue.x) + (r() - 0.5) * 0.06,
+      speedMps: 1.2 + r() * 3,
+      tipOffset: { side: (r() - 0.5) * 0.5, vertical: (r() - 0.5) * 0.8 },
+    };
+    const run = runnerFor(table, set, makeCloth(CLOTH, "medium"));
+    const sized = balls.map((b) => {
+      const size = ballSizeOf(set, b.kind);
+      return { id: b.id, x: b.x, y: b.y, radiusM: size.diameterM / 2, massKg: size.massKg };
+    });
+    const truth = run(sized, shot);
+    const fps = i % 2 === 0 ? 30 : 60;
+    const strikeS = 0.1 + r() / fps;
+    const off = () => NOISE_M * (r() + r() + r() + r() - 2) * 1.7;
+    const frames: TrackedFrame[] = [];
+    for (let k = 0; k / fps < strikeS + truth.durationS + 0.2; k++) {
+      const t = k / fps - strikeS;
+      const at = sampleAt(truth, Math.max(0, t));
+      frames.push({
+        timeS: k / fps,
+        balls: balls.map((b, j) => {
+          const p = at[j] as BallSample;
+          const moving = t > 0 && (p.state === "sliding" || p.state === "rolling");
+          const state = p.state === "pocketed" ? "pocketed" : moving ? "moving" : "rest";
+          return {
+            id: b.id,
+            kind: b.kind,
+            state,
+            x: p.position.x + off(),
+            y: p.position.y + off(),
+            vx: 0,
+            vy: 0,
+            ...(moving ? { seen: { u: 0, v: 0 } } : {}),
+          };
+        }),
+      });
+    }
+    const start = frames.findIndex((f) => f.balls[0]?.state === "moving");
+    const fit = fitShot({
+      ballSet: set,
+      balls,
+      cueBallId: "cue",
+      frames: frames.slice(start - 1),
+      run,
+    });
+    const speedErr = fit ? Math.abs(fit.shot.speedMps / shot.speedMps - 1) : 1;
+    if (!fit || fit.rmsM > 0.006 || speedErr > 0.05) {
+      bad.push(`shot ${String(i)}: rms ${String(fit?.rmsM)}, speed off by ${String(speedErr)}`);
+    }
+  }
+  expect(bad.length, bad.join("; ")).toBeLessThanOrEqual(1);
+}, 60_000);

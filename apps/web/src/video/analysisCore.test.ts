@@ -1,5 +1,6 @@
 import { ballSizeOf, pocketDropCircles } from "@baize/tables";
 import type { BallKind } from "@baize/tables";
+import { tableToImage } from "@baize/vision";
 import type { Camera, ShotSpan, TrackedFrame } from "@baize/vision";
 import { describe, expect, test, vi } from "vitest";
 import { newDoc, resolveDoc } from "../doc/resolve";
@@ -76,9 +77,9 @@ describe("every shot found is kept", () => {
     ],
   };
   const spans: ShotSpan[] = [
-    { startIndex: 1, startS: 0.1, endIndex: 2, endS: 0.2 },
-    { startIndex: 3, startS: 0.3, endIndex: 4, endS: 0.4 },
-    { startIndex: 5, startS: 0.5, endIndex: 6, endS: 0.6 },
+    { startIndex: 1, startS: 0.1, endIndex: 2, endS: 0.2, complete: true },
+    { startIndex: 3, startS: 0.3, endIndex: 4, endS: 0.4, complete: true },
+    { startIndex: 5, startS: 0.5, endIndex: 6, endS: 0.6, complete: true },
   ];
 
   function run(fit: AnalysisSteps["fitShot"]) {
@@ -117,6 +118,34 @@ describe("every shot found is kept", () => {
     if (!fitted?.fitted) throw new Error("not fitted");
     expect(fitted.strikeS).toBe(0.5);
     expect(fitted.rmsM).toBe(0.004);
+  });
+
+  test("a shot the clip cuts off says so; the camera's movement is given in display pixels", () => {
+    const session = createAnalysis(
+      { ...init, toDisplay: 1.5 },
+      {
+        createTracker: () => ({
+          push: (_image, timeS) => ({
+            ...still(timeS, 0.6),
+            view: [1, 0, 4, 0, 1, 6, 0, 0.003, 1],
+          }),
+        }),
+        findShots: () => [{ ...(spans[0] as ShotSpan), complete: false }, spans[1] as ShotSpan],
+        fitShot: () => undefined,
+      },
+    );
+    for (let i = 0; i < 8; i++) {
+      session.push({ widthPx: 1, heightPx: 1, data: new Uint8ClampedArray(4) }, i / 10);
+    }
+    const { frames, shots } = session.finish();
+    expect(shots.map((s) => s.cutOff)).toEqual([true, undefined]);
+    const view = frames[3]?.view;
+    if (!view) throw new Error("no view");
+    // (10, 20) in the tracker's pixels is (15, 30) on screen, and so is where it went.
+    const w = 0.003 * 20 + 1;
+    const q = tableToImage(view, { x: 15, y: 30 });
+    expect(q.u).toBeCloseTo((1.5 * 14) / w, 9);
+    expect(q.v).toBeCloseTo((1.5 * 26) / w, 9);
   });
 
   test("the fit gets the placeable balls, and the shot keeps exactly those", () => {
