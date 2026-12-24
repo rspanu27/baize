@@ -50,10 +50,17 @@ const rating = rateShot(input, { aimAngleRad, speedMps, tipOffset });
 | `levels.ts`    | Player levels: aim, speed and tip-height error spreads (UNVERIFIED estimates).                                                                                                                                                                                                                                                                                                                             |
 | `execution.ts` | How hard a stroke is apart from its geometry: power, spin and a cue raised over a cushion or a ball widen the aim error, and tip heights too low for the cue are left out; centre ball always counts as in reach (UNVERIFIED sizes).                                                                                                                                                                       |
 
-Measured (2026-12-23, Node, development machine), ten random layouts each of a full table (15 reds
-and the colours, or 15 pool balls): the first route after 0.5 to 0.65 s (median; 0.85 s at worst), a
-3-shot route in 1.3 to 1.8 s (2.7 s at worst), and 40 to 65 ms between reports at the longest
-(median; once 160 ms). Pot chances against replays with the player's errors: mean gap 0.03 per bin.
+Measured (2026-12-24, Node, development machine), ten random layouts each of a full table (15 reds
+and the colours, or 15 pool balls); median, and the worst in brackets:
+
+|                            | First route   | 3-shot route  | Longest step |
+| -------------------------- | ------------- | ------------- | ------------ |
+| Pool, 9 ft                 | 0.3 s (0.5 s) | 0.7 s (1.3 s) | 39 ms (67)   |
+| Snooker, 12 ft             | 0.3 s (0.4 s) | 0.9 s (1.1 s) | 32 ms (48)   |
+| Pool, ball behind the line | 0.2 s (0.4 s) | 1.8 s (2.0 s) | 36 ms (61)   |
+| Snooker, ball in the D     | 0.3 s (0.3 s) | 2.0 s (2.5 s) | 25 ms (44)   |
+
+Pot chances against replays with the player's errors: mean gap 0.03 per bin.
 
 ### Is the advice good?
 
