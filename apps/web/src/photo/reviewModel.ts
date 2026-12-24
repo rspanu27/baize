@@ -39,6 +39,8 @@ export interface ReviewBall {
   x: number;
   y: number;
   confidence: number;
+  /** The person said what it is. (Confidence does not tell: a sure guess can also be 1.) */
+  kindByHand?: true;
 }
 
 /** A ball as drawn over the photo. */
@@ -302,7 +304,7 @@ export function setBallKind(
   id: number,
   kind: BallKind,
 ): ReviewBall[] {
-  return balls.map((b) => (b.id === id ? { ...b, kind, confidence: 1 } : b));
+  return balls.map((b) => (b.id === id ? { ...b, kind, confidence: 1, kindByHand: true } : b));
 }
 
 export function removeReviewBall(balls: readonly ReviewBall[], id: number): ReviewBall[] {
@@ -316,7 +318,8 @@ export function addReviewBall(
   at: { x: number; y: number },
 ): { balls: ReviewBall[]; id: number } {
   const id = nextId(balls);
-  return { balls: [...balls, { id, kind, x: at.x, y: at.y, confidence: 1 }], id };
+  const added: ReviewBall = { id, kind, x: at.x, y: at.y, confidence: 1, kindByHand: true };
+  return { balls: [...balls, added], id };
 }
 
 /** Where each ball and its outline appear in the photo; balls that cannot be placed are left out. */

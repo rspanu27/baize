@@ -424,16 +424,23 @@ Measured on drawn clips (`BAIZE_CLIP_SET`, `packages/vision/README.md`), the las
 | Cue ball named rightly and kept, all 168 | 168 | 167 |
 | Another ball named as the cue ball, put right | 0 of 978 | 926 of 978 |
 
-Independent review of the first version: two high findings (a rightly named cue ball was changed when
-it lay within about a centimetre of the ball it hit, or was under a hand, or when the clip began just
-after the contact), three medium and five low. All are fixed, each with a test that fails without the
-fix.
+Two independent reviews. The first had two high findings (a rightly named cue ball was changed when it
+lay within about a centimetre of the ball it hit, or was under a hand, or when the clip began just
+after the contact), three medium and five low. The second, of the fixes, had one high (a cue ball
+named from its colours could count as marked by hand, and then the clip could not change it), one
+medium (a ball that comes back off a cushion past the cue ball's place while a hand covers it) and
+four low. All are closed but that medium one, which is a known gap; every rule kept has a test that
+fails without it.
 
 Known gaps:
-- In clip 227 the tracker never finds the struck cue ball, and the ball it hits is then taken for it.
-  Before there was no shot at all in that clip.
-- A wrong name is left as it is where the clip does not show clearly which ball went first (52 of the
-  978, in 11 clips), or where the shot begins in the first quarter of a second.
+- In clip 227 the tracker never finds the struck cue ball, and the ball it hits is then taken for it,
+  whatever was marked (11 of the 52 names not put right). Before there was no shot at all in it.
+- Elsewhere a wrong name mostly stays as it is where the clip does not show clearly which ball went
+  first, or where the shot begins in its first quarter of a second.
+- A rightly named cue ball is changed when a hand hides it until the ball it hit has come back past
+  its place off a cushion (30 of 1,138 simulated shots with a covered cue ball). A rule against it was
+  tried and taken out: it left 26 more of the 978 wrong names as they were. Marking the cue ball by
+  hand settles it.
 - The drawn clips have no hands or bodies; those cases are tested one by one
   (`packages/vision/test/cueBall.test.ts`).
 - The clip itself was not run in a browser here, only its frames through the site's code.

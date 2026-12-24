@@ -10,6 +10,7 @@ import { projectPoint } from "@baize/vision";
 import type { Camera, TableCorners } from "@baize/vision";
 import { newDoc, resolveDoc } from "../doc/resolve";
 import type { Scene } from "../doc/resolve";
+import { setBallKind } from "../photo/reviewModel";
 import { NO_TUNING } from "../sim/tuning";
 import { MESSAGE_CANCELLED, analyseClip, ballsAsAnalysed, pageBackend } from "./analysis";
 import type { AnalysisBackend, AnalysisReply, AnalysisRequest } from "./analysis";
@@ -164,31 +165,28 @@ describe("analysing a clip", () => {
     30_000,
   );
 
-  test("a cue ball marked by hand is said to be, one named from its colours is not", async () => {
+  test("balls named by hand are said to be, not those whose colours leave no doubt", async () => {
     const { scene, calibrated, images } = setup();
-    for (const [confidence, byHand] of [
-      [0.99, false],
-      [1, true],
+    const byHand = setBallKind(calibrated.balls, 0, "cue");
+    for (const [balls, told] of [
+      [calibrated.balls, [undefined, undefined, undefined]],
+      [byHand, [true, undefined, undefined]],
     ] as const) {
+      expect(balls.map((b) => b.confidence)).toEqual([1, 1, 1]);
       const { backend } = slowFit();
       const send = vi.spyOn(backend, "send");
       const controller = new AbortController();
-      const run = analyseClip(
-        { ...calibrated, balls: calibrated.balls.map((b) => ({ ...b, confidence })) },
-        scene,
-        NO_TUNING,
-        {
-          backend,
-          signal: controller.signal,
-          readPixels: (frame) => {
-            controller.abort();
-            return images.get(frame) as PhotoImage;
-          },
+      const run = analyseClip({ ...calibrated, balls }, scene, NO_TUNING, {
+        backend,
+        signal: controller.signal,
+        readPixels: (frame) => {
+          controller.abort();
+          return images.get(frame) as PhotoImage;
         },
-      );
+      });
       await expect(run).rejects.toThrow(MESSAGE_CANCELLED);
       const first = send.mock.calls[0]?.[0];
-      expect(first?.type === "init" && first.init.cueBallByHand).toBe(byHand);
+      expect(first?.type === "init" && first.init.balls.map((b) => b.kindByHand)).toEqual(told);
     }
     // Rendering the synthetic clip takes a few seconds when the test files run together.
   }, 30_000);

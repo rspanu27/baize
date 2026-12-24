@@ -1445,7 +1445,7 @@ export function createTracker(
           // How far off its guessed place it is found says how wrong its speed was, over all the
           // time since it was last seen, not over the last frame alone.
           const awayS = Math.min(FIRST_SEARCH_S, timeS - (b.goneAtS ?? timeS));
-          const sinceS = b.state === "hidden" ? timeS - lastSeenT(b) : Math.max(dt, awayS);
+          const sinceS = Math.max(dt, b.state === "hidden" ? timeS - lastSeenT(b) : awayS);
           let vx = again ? 0 : b.vx + (at.x - b.x - b.vx * dt) / sinceS;
           let vy = again ? 0 : b.vy + (at.y - b.y - b.vy * dt) / sinceS;
           // A ball that had left under a hand has come far in what looks like no time.

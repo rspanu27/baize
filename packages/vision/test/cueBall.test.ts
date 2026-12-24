@@ -43,8 +43,14 @@ interface Scene {
   /** The clip begins with this frame. */
   from?: number;
   frames?: number;
-  /** A hand over the table between these two places, until so long after the strike. */
-  hand?: { over: readonly [readonly [number, number], readonly [number, number]]; untilS: number };
+  /** The clip's own times are rounded to this, seconds: several frames share one. */
+  roundS?: number;
+  /** A hand over the table between these places, from a clip time until so long after the strike. */
+  hand?: {
+    over: readonly [readonly [number, number], readonly [number, number]];
+    untilS: number;
+    fromS?: number;
+  };
 }
 
 interface Tracked {
@@ -64,7 +70,7 @@ function track(s: Scene): Tracked {
   ];
   const { hand, aim = s.one } = s;
   const cover = (t: number): Occluder | undefined => {
-    if (!hand || t < 0.2 || t >= STRIKE_S + hand.untilS) return undefined;
+    if (!hand || t < (hand.fromS ?? 0.2) || t >= STRIKE_S + hand.untilS) return undefined;
     const [a, b] = hand.over.map(([x, y]) => projectPoint(camera, { x, y, z: D / 2 })) as [
       ImagePoint,
       ImagePoint,
@@ -96,7 +102,8 @@ function track(s: Scene): Tracked {
   const out: Tracked = { frames: [], truth: [], wrong: 0, seen: 0 };
   for (let i = from; i < Math.min(clip.frameCount, from + (s.frames ?? 45)); i++) {
     const { image, truth } = clip.frame(i);
-    const f = tracker.push(image, truth.timeS);
+    const timeS = s.roundS ? Math.floor(truth.timeS / s.roundS + 1e-6) * s.roundS : truth.timeS;
+    const f = tracker.push(image, timeS);
     out.frames.push(f);
     const t = truth.balls.find((b) => b.id === "cue");
     const got = f.balls.find((b) => b.id === "cue");
@@ -181,21 +188,24 @@ test("a cue ball that comes to rest far away while a hand hides it is found ther
   expect(cueBallOf(frames, "cue", D)).toBe("cue");
 }, 120_000);
 
+/** The cue ball comes off the far cushion under a hand. */
+const CUSHION: Scene = {
+  cue: [0.6, 1.4],
+  one: [0.2, 0.3],
+  aim: [0.7, 2.4],
+  speedMps: 5,
+  hand: {
+    over: [
+      [0.3, 2.42],
+      [1.1, 2.42],
+    ],
+    untilS: 9,
+  },
+  frames: 40,
+};
+
 test("a ball that comes off a cushion out of sight goes on at about its own speed", () => {
-  const { frames, truth } = track({
-    cue: [0.6, 1.4],
-    one: [0.2, 0.3],
-    aim: [0.7, 2.4],
-    speedMps: 5,
-    hand: {
-      over: [
-        [0.3, 2.42],
-        [1.1, 2.42],
-      ],
-      untilS: 9,
-    },
-    frames: 40,
-  });
+  const { frames, truth } = track(CUSHION);
   const lost = frames.findIndex((f) => cueOf(f)?.state === "hidden");
   const back = frames.findIndex((f, i) => i > lost && cueOf(f)?.state === "moving");
   expect(lost).toBeGreaterThan(0);
@@ -208,4 +218,25 @@ test("a ball that comes off a cushion out of sight goes on at about its own spee
   const got = cueOf(frames[back]);
   expect(Math.hypot(got?.vx ?? 0, got?.vy ?? 0)).toBeGreaterThan(real / 2);
   expect(Math.hypot(got?.vx ?? 0, got?.vy ?? 0)).toBeLessThan(1.5 * real);
+}, 120_000);
+
+test("frames that share one time do no harm", () => {
+  // Frames 21 to 23 come at 0.7 s, and in the middle one the rolling ball is covered.
+  const { frames } = track({
+    ...CUSHION,
+    hand: {
+      over: [
+        [0.6, 1.3],
+        [0.7, 2.4],
+      ],
+      fromS: 0.72,
+      untilS: 0.265,
+    },
+    roundS: 0.1,
+  });
+  expect(cueOf(frames[22])?.state).toBe("hidden");
+  expect(frames[23]?.timeS).toBe(frames[21]?.timeS);
+  for (const f of frames) {
+    for (const b of f.balls) expect(Number.isFinite(b.x + b.y + b.vx + b.vy)).toBe(true);
+  }
 }, 120_000);

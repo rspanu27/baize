@@ -154,12 +154,19 @@ describe("editing balls", () => {
 
   test("changing the kind makes the ball certain; removing and adding work on a copy", () => {
     const changed = setBallKind(start, 1, "2");
-    expect(changed[0]).toMatchObject({ kind: "2", confidence: 1 });
+    expect(changed[0]).toMatchObject({ kind: "2", confidence: 1, kindByHand: true });
     expect(start[0]).toMatchObject({ kind: "1", confidence: 0.3 });
 
     const added = addReviewBall(start, "cue", { x: 0.2, y: 0.4 });
     expect(added.balls).toHaveLength(2);
-    expect(added.balls[1]).toEqual({ id: added.id, kind: "cue", x: 0.2, y: 0.4, confidence: 1 });
+    expect(added.balls[1]).toEqual({
+      id: added.id,
+      kind: "cue",
+      x: 0.2,
+      y: 0.4,
+      confidence: 1,
+      kindByHand: true,
+    });
     expect(added.id).not.toBe(1);
     expect(removeReviewBall(added.balls, 1).map((b) => b.id)).toEqual([added.id]);
   });

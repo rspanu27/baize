@@ -223,9 +223,13 @@ export async function analyseClip(
     tuning,
     camera: trackCamera,
     toDisplay: display.widthPx / track.widthPx,
-    balls: calibrated.balls.map((b) => ({ id: trackId(b), kind: b.kind, x: b.x, y: b.y })),
-    // A kind chosen by hand is certain (`setBallKind`); one read from colours never is.
-    cueBallByHand: calibrated.balls.some((b) => b.kind === "cue" && b.confidence >= 1),
+    balls: calibrated.balls.map((b) => ({
+      id: trackId(b),
+      kind: b.kind,
+      x: b.x,
+      y: b.y,
+      ...(b.kindByHand ? { kindByHand: true } : {}),
+    })),
   };
   const backend = options.backend ?? workerBackend();
   const readPixels = options.readPixels ?? canvasPixels;
