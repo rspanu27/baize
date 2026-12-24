@@ -26,6 +26,8 @@ export interface AnalysisInit {
   readonly toDisplay: number;
   /** The balls on the first frame. */
   readonly balls: readonly TrackStart[];
+  /** The person named the cue ball: the clip does not overrule them. */
+  readonly cueBallByHand?: boolean;
 }
 
 export interface AnalysisOutput {
@@ -121,7 +123,9 @@ export function createAnalysis(init: AnalysisInit, steps: AnalysisSteps = VISION
       const marked = init.balls.find((b) => b.kind === "cue");
       if (!marked) throw new Error(MESSAGE_NO_CUE_BALL);
       // The clip knows better than its first frame which ball is struck: the two exchange names.
-      const struck = cueBallOf(frames, marked.id);
+      const struck = init.cueBallByHand
+        ? marked.id
+        : cueBallOf(frames, marked.id, init.ballSet.object.diameterM);
       const cue = init.balls.find((b) => b.id === struck) ?? marked;
       if (cue !== marked) frames = swapped(frames, marked, cue);
       const spans = steps.findShots(frames, cue.id);

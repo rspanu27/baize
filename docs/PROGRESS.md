@@ -403,8 +403,9 @@ only been tried with the balls named by hand. The site names them from the first
 took the cue ball, which lay in the shade, for the 10, and the 15 for the cue ball.
 
 What is new:
-- The ball that moves first is the cue ball, whatever it was named. The results say when that
-  changed a name.
+- The ball that moves first is taken as the cue ball when the marked one was not struck. The two
+  swap names and the results say so. A cue ball marked by hand is never changed, and placing the
+  table again starts from the names as they ended up, so that a wrong swap can be put right.
 - The tracker finds a struck ball sooner when only its white top shows, gives it the right speed when
   it was missed for a few frames, and does not look for it farther off than a shot can take it.
 
@@ -413,10 +414,26 @@ ball 4.7 m/s, 7.6 mm from what was seen. The clip is HDR, which each browser sho
 ten colour renderings were tried as well: all give the shot, starting at 4.3 to 4.4 s with 4.7 m/s
 (before, none). In the darkest the fit is rough (31 mm).
 
+Measured on drawn clips (`BAIZE_CLIP_SET`, `packages/vision/README.md`), the last 24 of which (300 to
+323) were not looked at:
+
 | Drawn clips | Before | Now |
 | --- | --- | --- |
 | Moving ball within two radii, 144 clips looked at | 92.9 % | 93.5 % |
-| The same, 24 clips (300 to 323) not looked at | 88.7 % | 89.5 % |
-| Wrongly named cue balls put right, those 24 clips | 0 of 125 | 125 of 125 |
+| The same, 24 clips not looked at | 88.7 % | 89.1 % |
+| Cue ball named rightly and kept, all 168 | 168 | 167 |
+| Another ball named as the cue ball, put right | 0 of 978 | 926 of 978 |
 
-Known gaps: the clip itself was not run in a browser here, only its frames through the site's code.
+Independent review of the first version: two high findings (a rightly named cue ball was changed when
+it lay within about a centimetre of the ball it hit, or was under a hand, or when the clip began just
+after the contact), three medium and five low. All are fixed, each with a test that fails without the
+fix.
+
+Known gaps:
+- In clip 227 the tracker never finds the struck cue ball, and the ball it hits is then taken for it.
+  Before there was no shot at all in that clip.
+- A wrong name is left as it is where the clip does not show clearly which ball went first (52 of the
+  978, in 11 clips), or where the shot begins in the first quarter of a second.
+- The drawn clips have no hands or bodies; those cases are tested one by one
+  (`packages/vision/test/cueBall.test.ts`).
+- The clip itself was not run in a browser here, only its frames through the site's code.

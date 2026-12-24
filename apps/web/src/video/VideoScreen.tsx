@@ -6,7 +6,7 @@ import { PhotoReviewDialog } from "../photo/PhotoReview";
 import type { TableCalibration } from "../photo/PhotoReview";
 import type { ReviewInitial } from "../photo/reviewModel";
 import type { Tuning } from "../sim/tuning";
-import { analyseClip, MESSAGE_CANCELLED } from "./analysis";
+import { analyseClip, ballsAsAnalysed, MESSAGE_CANCELLED } from "./analysis";
 import type { AnalyseProgress } from "./analysis";
 import { ClipResults } from "./ClipResults";
 import { clipLimitWarning, cueBallProblem, openClipSession, openingMessage } from "./clipSession";
@@ -151,7 +151,11 @@ export default function VideoScreen({ file, scene, tuning, theme, onClose }: Vid
 
   const { calibrated } = state;
   const adjust = () => {
-    setState({ phase: "calibrating", session, initial: initialFrom(calibrated) });
+    const balls =
+      state.phase === "analysed"
+        ? ballsAsAnalysed(calibrated.balls, state.analysis)
+        : calibrated.balls;
+    setState({ phase: "calibrating", session, initial: initialFrom({ ...calibrated, balls }) });
   };
   const track = () => {
     const problem = cueBallProblem(calibrated.balls);

@@ -1,6 +1,7 @@
 import { cameraFromCorners, homographyFromCorners } from "@baize/vision";
 import type { Camera, PhotoImage, TableCorners } from "@baize/vision";
 import type { Scene } from "../doc/resolve";
+import type { ReviewBall } from "../photo/reviewModel";
 import type { Tuning } from "../sim/tuning";
 import { createAnalysis } from "./analysisCore";
 import type { AnalysisInit, AnalysisOutput } from "./analysisCore";
@@ -63,6 +64,22 @@ export const MESSAGE_UNREADABLE_REPLY =
 
 function scaleCorners(corners: TableCorners, k: number): TableCorners {
   return corners.map((c) => ({ u: c.u * k, v: c.v * k })) as unknown as TableCorners;
+}
+
+/** What the analysis calls a ball of the review. */
+const trackId = (b: ReviewBall): string => `b${String(b.id)}`;
+
+/**
+ * The balls of the first frame with the names they ended up with: where the clip showed another
+ * ball to be the cue ball, the two have exchanged theirs. Placing the table again starts from
+ * these, so that a wrong exchange can be put right by hand.
+ */
+export function ballsAsAnalysed(
+  balls: readonly ReviewBall[],
+  analysis: Pick<ClipAnalysis, "frames">,
+): ReviewBall[] {
+  const kinds = new Map(analysis.frames[0]?.balls.map((b) => [b.id, b.kind]));
+  return balls.map((b) => ({ ...b, kind: kinds.get(trackId(b)) ?? b.kind }));
 }
 
 /** The camera for corners given in pixels of one size, used at another (same shape). */
@@ -206,7 +223,9 @@ export async function analyseClip(
     tuning,
     camera: trackCamera,
     toDisplay: display.widthPx / track.widthPx,
-    balls: calibrated.balls.map((b) => ({ id: `b${String(b.id)}`, kind: b.kind, x: b.x, y: b.y })),
+    balls: calibrated.balls.map((b) => ({ id: trackId(b), kind: b.kind, x: b.x, y: b.y })),
+    // A kind chosen by hand is certain (`setBallKind`); one read from colours never is.
+    cueBallByHand: calibrated.balls.some((b) => b.kind === "cue" && b.confidence >= 1),
   };
   const backend = options.backend ?? workerBackend();
   const readPixels = options.readPixels ?? canvasPixels;

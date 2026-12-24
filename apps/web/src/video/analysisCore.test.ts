@@ -170,7 +170,7 @@ describe("a cue ball taken for another ball on the first frame", () => {
     { id: "b1", kind: "10", x: 0.3, y: 0.5 },
     { id: "b2", kind: "3", x: 0.3, y: 1.2 },
   ] as const;
-  const run = (marked: readonly Ball[], moves: string) => {
+  const run = (marked: readonly Ball[], moves: string, cueBallByHand = false) => {
     const y = marked.map((b) => b.y);
     let i = 0;
     const session = createAnalysis(
@@ -182,6 +182,7 @@ describe("a cue ball taken for another ball on the first frame", () => {
         camera: {} as Camera,
         toDisplay: 1,
         balls: marked,
+        cueBallByHand,
       },
       {
         createTracker: () => ({
@@ -210,7 +211,7 @@ describe("a cue ball taken for another ball on the first frame", () => {
   };
 
   test("its shot is found, and the two balls exchange names", () => {
-    const out = run(balls, "rrmmmrr");
+    const out = run(balls, "rrrrmmmrr");
     expect(out.cueBallWas).toBe("10");
     expect(out.shots).toHaveLength(1);
     expect(out.shots[0]?.cueBallId).toBe("b1");
@@ -227,8 +228,11 @@ describe("a cue ball taken for another ball on the first frame", () => {
     }
   });
 
-  test("nothing changes when no ball was struck", () => {
-    const out = run(balls, "rrrr");
+  test.each([
+    ["no ball was struck", "rrrrrrr", false],
+    ["the person marked the cue ball by hand", "rrrrmmmrr", true],
+  ] as const)("nothing changes when %s", (_why, moves, byHand) => {
+    const out = run(balls, moves, byHand);
     expect(out.shots).toEqual([]);
     expect(out).not.toHaveProperty("cueBallWas");
     expect(out.frames[0]?.balls.map((b) => b.kind)).toEqual(["cue", "10", "3"]);

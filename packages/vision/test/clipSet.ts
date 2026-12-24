@@ -12,7 +12,7 @@ import { cameraFromCorners, homographyFromCorners, projectPoint, tableToImage } 
 import type { Camera, ImagePoint, TableCorners } from "../src/index";
 import { fitShot } from "../src/video/fit";
 import type { FitRunner } from "../src/video/fit";
-import { findShots } from "../src/video/shotTiming";
+import { cueBallOf, findShots } from "../src/video/shotTiming";
 import { createTracker } from "../src/video/track";
 import type { TrackedFrame } from "../src/video/track";
 import { renderClip } from "./clip";
@@ -217,6 +217,11 @@ export interface SetScore {
   rmsM?: number;
   /** Where the camera's movement was misjudged most, pixels. */
   viewOffPx: number;
+  /** What `cueBallOf` makes of the clip when the cue ball is named rightly ... */
+  cueKept: boolean;
+  /** ... and of each other ball named as the cue ball: how many, and how many it puts right. */
+  misnamed: number;
+  putRight: number;
 }
 
 /** Tracks a clip of the set, finds its shot and fits it. */
@@ -245,6 +250,9 @@ export function scoreClip(
     falseMoves: 0,
     wrongEnd: 0,
     viewOffPx: 0,
+    cueKept: true,
+    misnamed: 0,
+    putRight: 0,
   };
   const early = new Set<string>();
   // Balls that rolled out of the picture: nobody can say where or when they stopped.
@@ -291,6 +299,14 @@ export function scoreClip(
     if ((got?.state === "pocketed" || got?.state === "lost") !== t.pocketed) score.wrongEnd++;
   }
   const cueId = spec.shot.cueBallId;
+  for (const b of last.balls) {
+    const right = cueBallOf(frames, b.id, ballSet.object.diameterM) === cueId;
+    if (b.id === cueId) score.cueKept = right;
+    else {
+      score.misnamed++;
+      if (right) score.putRight++;
+    }
+  }
   const shots = findShots(frames, cueId);
   score.shots = shots.length;
   const shot = shots[0];

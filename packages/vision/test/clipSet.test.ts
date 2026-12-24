@@ -44,6 +44,10 @@ describe.runIf(FROM !== undefined && TO !== undefined && TO >= FROM)("drawn clip
         timed.filter((s) => Math.abs(s.endOffS ?? 9) <= 0.5).length,
       )} of ${String(timed.length)}`,
       `speed within 10 %: ${count((s) => Math.abs(s.speedOff ?? 9) <= 0.1)}`,
+      `cue ball named rightly and kept: ${count((s) => s.cueKept)}`,
+      `other balls named as the cue ball and put right: ${String(
+        scores.reduce((a, s) => a + s.putRight, 0),
+      )} of ${String(scores.reduce((a, s) => a + s.misnamed, 0))}`,
     );
     const report = lines.join("\n");
     console.log(report);

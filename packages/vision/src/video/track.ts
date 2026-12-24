@@ -1264,10 +1264,7 @@ export function createTracker(
           b.disturbedAtS ??= timeS - dt;
           // A cue, a hand or another ball in front of it also changes its place, but only a ball
           // that has left shows cloth there.
-          if (cloth < UNCOVERED_SHARE * px.length) {
-            delete b.goneAtS;
-            continue;
-          }
+          if (cloth < UNCOVERED_SHARE * px.length) continue;
           b.goneAtS ??= timeS - dt;
         }
         wanted.push(b);
@@ -1337,8 +1334,8 @@ export function createTracker(
           const at = imageToTableAtHeight(camera, place.at, b.radiusM);
           if (!at) return;
           // The search is wide, but no ball is struck harder than the fastest one: something
-          // farther off than that is not the ball that has just left.
-          const mostM = travel + GATE_RADII * b.radiusM;
+          // farther off than that takes it since its place last looked the same is not this ball.
+          const mostM = options.maxSpeedMps * awayS + GATE_RADII * b.radiusM;
           if (b.state === "rest" && Math.hypot(at.x - b.x, at.y - b.y) > mostM) return;
           const { colour } = filled(place.at, ref.radius);
           const colourDiff = ballGap(colour, b, coverOf(ref.radius, travelPx));
@@ -1445,14 +1442,16 @@ export function createTracker(
           // A ball found again was given up somewhere else, some time ago: that says nothing
           // about how it moves now.
           const again = b.state === "lost" || b.state === "pocketed";
-          // Its speed is taken since it was last seen: where a ball unseen for some frames was
-          // thought to be by now is a guess, and one that has just been found wrong.
-          const last = b.state === "hidden" ? b.recent[b.recent.length - 1] : undefined;
-          const from = last ?? b;
+          // How far off its guessed place it is found says how wrong its speed was, over all the
+          // time since it was last seen, not over the last frame alone.
           const awayS = Math.min(FIRST_SEARCH_S, timeS - (b.goneAtS ?? timeS));
-          const sinceS = Math.max(dt, last ? timeS - last.t : awayS);
-          const vx = again ? 0 : (at.x - from.x) / sinceS;
-          const vy = again ? 0 : (at.y - from.y) / sinceS;
+          const sinceS = b.state === "hidden" ? timeS - lastSeenT(b) : Math.max(dt, awayS);
+          let vx = again ? 0 : b.vx + (at.x - b.x - b.vx * dt) / sinceS;
+          let vy = again ? 0 : b.vy + (at.y - b.y - b.vy * dt) / sinceS;
+          // A ball that had left under a hand has come far in what looks like no time.
+          const tooFast = Math.max(1, Math.hypot(vx, vy) / options.maxSpeedMps);
+          vx /= tooFast;
+          vy /= tooFast;
           if (b.state === "rest") {
             b.leftFrom = { x: b.x, y: b.y };
             takeOut(b);

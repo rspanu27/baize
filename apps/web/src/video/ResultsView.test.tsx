@@ -90,7 +90,7 @@ describe("results", () => {
 
   test("says when another ball turned out to be the cue ball", () => {
     expect(view(props({ cueBallWas: "10" }))).toContain(cueBallNote("10"));
-    expect(cueBallNote("10")).toContain("On the first frame it was marked as: 10 ball.");
+    expect(cueBallNote("10")).toContain("It was marked as the 10 ball");
     expect(view(props())).not.toContain("is taken as the cue ball");
   });
 

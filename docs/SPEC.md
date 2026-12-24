@@ -344,7 +344,7 @@ Each phase ends with: all checks green in CI, a short demo note in `docs/PROGRES
 1. **Decoding:** the browser's own video decoding (WebCodecs where available, otherwise stepping a video element frame by frame).
 2. **Calibration:** table and camera from the first still frame, as in photo import. The small movements of a hand-held phone are followed from the table's edges.
 3. **Detection and tracking:** balls are found on still frames with the photo-import ball finder (or the learned detector once it exists); moving balls are followed frame to frame with a motion model, using the difference from the still table, and allowing for motion blur (a ball becomes a streak) and for the player hiding a ball.
-4. **Shot timing:** a shot starts when the cue ball leaves rest and ends when every ball is still. The cue ball is the ball that moves first, whatever it was named on the first frame.
+4. **Shot timing:** a shot starts when the cue ball leaves rest and ends when every ball is still. The cue ball is the one marked on the first frame, unless the clip shows it to be another: one that moves first while the marked one is not struck. A cue ball marked by hand is never changed.
 5. **Physics fit:** the cue ball's speed, direction and spin are found so that the simulated shot matches the tracks. This gives clean paths, fills in where a ball was hidden, and gives the speed readout.
 6. **Rendering and export:** overlays are drawn with the editor's own drawing code onto the frames, and encoded with the browser's encoder (WebCodecs, or MediaRecorder as a fallback), muxed into MP4 or WebM.
 

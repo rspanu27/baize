@@ -67,50 +67,115 @@ test("a cue ball that hardly moves was not struck, nor does another ball make a 
   expect(spans({ cue: "rrrrrrrr", one: "rrmmmmrr" })).toEqual([]);
 });
 
-test("the ball that moves first is the cue ball, whatever it was marked as", () => {
-  const shot = { white: "rrmmmmrrrr", one: "rrrrmmmmrr", two: "rrrrrmmmmr", three: "rrrrrrrrrr" };
-  for (const named of Object.keys(shot)) expect(cueBallOf(clip(shot), named)).toBe("white");
-});
+describe("which ball is the cue ball", () => {
+  const BALL_M = 0.057;
+  type Path = Record<number, readonly [number, number]>;
+  /**
+   * Balls by where they lie on the first frame and where they are from then on, frame by frame;
+   * they are at rest wherever a frame is not given. A frame lasts 0.1 s.
+   */
+  const table = (balls: Record<string, Path>, frames = 24): TrackedFrame[] => {
+    const at = new Map(Object.entries(balls).map(([id, path]) => [id, path[0] ?? [0, 0]]));
+    return Array.from({ length: frames }, (_, i) => ({
+      timeS: i / 10,
+      balls: Object.entries(balls).map(([id, path]) => {
+        const to = i > 0 ? path[i] : undefined;
+        if (to) at.set(id, to);
+        const [x, y] = at.get(id) ?? [0, 0];
+        return { id, kind: "1" as const, state: to ? "moving" : "rest", x, y, vx: 0, vy: 0 };
+      }),
+    }));
+  };
+  const cueOf = (balls: Record<string, Path>, named: string) =>
+    cueBallOf(table(balls), named, BALL_M);
 
-test("the marked ball stays the cue ball when it starts any shot, or none shows otherwise", () => {
-  // A ball put back by hand between two shots does not make it the cue ball.
-  const replaced = { cue: "rmmrrrrrrrrrmmr", one: "rrrrrmmmmrrrrrr" };
-  expect(cueBallOf(clip(replaced), "cue")).toBe("cue");
-  expect(cueBallOf(clip({ cue: "rrrrrr", one: "rrrrrr" }), "one")).toBe("one");
-  // A ball that a passing arm only seemed to move, by less than was a stroke.
-  expect(cueBallOf(clip({ cue: "rrrrrrr", one: "rrmmrrr" }, 0.01), "cue")).toBe("cue");
-  // The clip begins with the balls already rolling: who went first is not known.
-  expect(cueBallOf(clip({ cue: "rrrrrrr", one: "mmmmrrr" }), "cue")).toBe("cue");
-});
-
-test("of several balls that went first, the cue ball is the one that ran farthest", () => {
-  const frames = clip({ cue: "rrrrrrrrrrrr", glitch: "rmmrrrrrrrrr", white: "rrrrrmmmmmrr" });
-  expect(cueBallOf(frames, "cue")).toBe("white");
-});
-
-describe("two balls seen moving in the same frame", () => {
-  /** Balls in a line along x: from where to where in the one frame in which both set off. */
-  const both = (a: [number, number], b: [number, number]): TrackedFrame[] => {
-    const at = (id: string, x: number, state: TrackState) =>
-      ({ id, kind: "1", state, x, y: 0, vx: 0, vy: 0 }) as const;
-    return [
-      { timeS: 0, balls: [at("a", a[0], "rest"), at("b", b[0], "rest")] },
-      { timeS: 0.03, balls: [at("a", a[1], "moving"), at("b", b[1], "moving")] },
-      { timeS: 0.06, balls: [at("a", a[1], "rest"), at("b", b[1], "rest")] },
-    ];
+  // White goes up the table from frame 5, hits one, which sends two on.
+  const SHOT: Record<string, Path> = {
+    white: { 0: [0.6, 0.4], 5: [0.6, 0.6], 6: [0.6, 0.8], 7: [0.6, 0.94], 8: [0.58, 1.0] },
+    one: { 0: [0.6, 1], 8: [0.62, 1.2], 9: [0.64, 1.36], 10: [0.65, 1.4] },
+    two: { 0: [0.66, 1.42], 10: [0.7, 1.5], 11: [0.72, 1.55] },
+    three: { 0: [0.2, 0.5] },
   };
 
-  test("the one that ran into the other is the cue ball", () => {
-    for (const named of ["a", "b"]) {
-      expect(cueBallOf(both([0, 0.2], [0.3, 0.5]), named)).toBe("a");
-      expect(cueBallOf(both([0, -0.5], [0.3, 0.1]), named)).toBe("b");
-    }
+  test("the ball that moves first, whatever it was marked as", () => {
+    for (const named of Object.keys(SHOT)) expect(cueOf(SHOT, named)).toBe("white");
   });
 
-  test("neither, when they part or meet: the marked one stays", () => {
-    for (const named of ["a", "b"]) {
-      expect(cueBallOf(both([0, -0.2], [0.3, 0.5]), named)).toBe(named);
-      expect(cueBallOf(both([0, 0.1], [0.3, 0.2]), named)).toBe(named);
-    }
+  test("of two seen moving in the same frame, the one that ran into the other", () => {
+    const both: Record<string, Path> = {
+      white: { 0: [0.6, 0.8], 5: [0.6, 0.9], 6: [0.6, 1] },
+      one: { 0: [0.6, 1], 5: [0.61, 1.3], 6: [0.62, 1.5] },
+    };
+    for (const named of ["white", "one"]) expect(cueOf(both, named)).toBe("white");
+    // Neither went for the other: the marked one stays, and a third says nothing either.
+    const parted: Record<string, Path> = {
+      ...both,
+      white: { 0: [0.6, 0.8], 5: [0.6, 0.7], 6: [0.6, 0.6] },
+      three: { 0: [0.2, 0.5] },
+    };
+    for (const named of ["white", "one", "three"]) expect(cueOf(parted, named)).toBe(named);
+  });
+
+  test("the marked ball stays when the ball it hit close by is seen moving before it", () => {
+    const late: Record<string, Path> = {
+      white: { 0: [0.6, 0.94], 7: [0.6, 1.1], 8: [0.6, 1.2] },
+      one: { 0: [0.6, 1], 5: [0.61, 1.3], 6: [0.62, 1.5], 7: [0.62, 1.6], 8: [0.62, 1.7] },
+    };
+    expect(cueOf(late, "white")).toBe("white");
+  });
+
+  test("the marked ball stays when it stops dead against the ball it hit", () => {
+    const stop = (one: Path): Record<string, Path> => ({ white: { 0: [0.6, 0.94] }, one });
+    expect(cueOf(stop({ 0: [0.6, 1], 5: [0.61, 1.2], 6: [0.62, 1.4] }), "white")).toBe("white");
+    // One that goes off sideways was not hit by it, nor one that lay farther away.
+    expect(cueOf(stop({ 0: [0.6, 1], 5: [0.8, 1], 6: [1, 1] }), "white")).toBe("one");
+    expect(cueOf(stop({ 0: [0.6, 1.1], 5: [0.6, 1.3], 6: [0.6, 1.5] }), "white")).toBe("one");
+  });
+
+  test("the marked ball stays when it starts any shot, however far another ran in between", () => {
+    // Put back by hand at the other end of the table before the next shot.
+    const moved: Path = { 0: [0.2, 0.2], 10: [0.2, 1], 11: [0.2, 1.6], 12: [0.2, 2.2] };
+    const again: Path = { 0: [0.6, 0.4], 17: [0.6, 0.5], 18: [0.6, 0.6] };
+    expect(cueOf({ white: again, one: moved }, "white")).toBe("white");
+    expect(cueOf({ white: { 0: [0.6, 0.4] }, one: moved }, "white")).toBe("one");
+  });
+
+  test("a ball that an arm only seemed to move just before is not the first", () => {
+    const seeming: Path = { 0: [0.2, 0.2], 4: [0.2, 0.25] };
+    expect(cueOf({ ...SHOT, seeming }, "three")).toBe("white");
+  });
+
+  test("when a shot shows only the ball hit by a short stroke, the marked one stays", () => {
+    const short: Record<string, Path> = {
+      white: { 0: [0.6, 0.8], 5: [0.6, 0.94] },
+      one: { 0: [0.6, 1], 6: [0.6, 1.3], 7: [0.6, 1.6] },
+      three: { 0: [0.2, 0.5] },
+    };
+    expect(cueOf(short, "three")).toBe("three");
+    expect(cueOf(short, "white")).toBe("white");
+  });
+
+  test("if shots tell different balls, the one that ran farthest", () => {
+    const byHand: Path = { 0: [0.2, 0.2], 14: [0.2, 0.3], 15: [0.2, 0.4] };
+    expect(cueOf({ ...SHOT, byHand }, "three")).toBe("white");
+    const before: Path = { 0: [0.2, 0.2], 3: [0.2, 0.3], 4: [0.2, 0.4] };
+    const later = Object.fromEntries(
+      Object.entries(SHOT).map(([id, path]) => [
+        id,
+        Object.fromEntries(
+          Object.entries(path).map(([i, at]) => [Number(i) > 0 ? Number(i) + 3 : 0, at]),
+        ),
+      ]),
+    );
+    expect(cueOf({ ...later, before }, "three")).toBe("white");
+  });
+
+  test("the marked ball stays when nothing went far, or the clip begins with balls rolling", () => {
+    expect(cueOf({ white: { 0: [0.6, 0.4] }, one: { 0: [0.6, 1] } }, "one")).toBe("one");
+    const nudged: Path = { 0: [0.2, 0.2], 5: [0.2, 0.21], 6: [0.2, 0.22] };
+    expect(cueOf({ white: { 0: [0.6, 0.4] }, nudged }, "white")).toBe("white");
+    // The tracker takes every ball of the first frame to be at rest.
+    const rolling: Path = { 0: [0.6, 1.2], 1: [0.6, 1.4], 2: [0.6, 1.6], 3: [0.6, 1.8] };
+    expect(cueOf({ white: { 0: [0.6, 0.94] }, rolling }, "white")).toBe("white");
   });
 });

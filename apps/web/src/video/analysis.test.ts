@@ -11,7 +11,7 @@ import type { Camera, TableCorners } from "@baize/vision";
 import { newDoc, resolveDoc } from "../doc/resolve";
 import type { Scene } from "../doc/resolve";
 import { NO_TUNING } from "../sim/tuning";
-import { MESSAGE_CANCELLED, analyseClip, pageBackend } from "./analysis";
+import { MESSAGE_CANCELLED, analyseClip, ballsAsAnalysed, pageBackend } from "./analysis";
 import type { AnalysisBackend, AnalysisReply, AnalysisRequest } from "./analysis";
 import { MESSAGE_NO_CUE, messageCueBalls } from "./clipSession";
 import type { CalibratedClip } from "./clipSession";
@@ -127,7 +127,8 @@ describe("analysing a clip", () => {
       const stages = new Set<string>();
       const swap = (kind: BallKind): BallKind =>
         was === undefined ? kind : kind === "cue" ? was : kind === was ? "cue" : kind;
-      const named = calibrated.balls.map((b) => ({ ...b, kind: swap(b.kind) }));
+      // Named from their colours, so not certain.
+      const named = calibrated.balls.map((b) => ({ ...b, kind: swap(b.kind), confidence: 0.6 }));
       const analysis = await analyseClip({ ...calibrated, balls: named }, scene, NO_TUNING, {
         backend: pageBackend(),
         readPixels: (frame) => {
@@ -142,6 +143,9 @@ describe("analysing a clip", () => {
       expect(analysis.widthPx).toBe(640);
       expect(analysis.frames.length).toBe(images.size);
       expect(analysis.cueBallWas).toBe(was);
+      // Placing the table again starts from the right names.
+      const again = ballsAsAnalysed(named, analysis);
+      expect(again).toEqual(calibrated.balls.map((b) => ({ ...b, confidence: 0.6 })));
       expect(analysis.shots).toHaveLength(1);
       const shot = analysis.shots[0];
       if (!shot?.fitted) throw new Error("no fitted shot");
@@ -159,6 +163,35 @@ describe("analysing a clip", () => {
     },
     30_000,
   );
+
+  test("a cue ball marked by hand is said to be, one named from its colours is not", async () => {
+    const { scene, calibrated, images } = setup();
+    for (const [confidence, byHand] of [
+      [0.99, false],
+      [1, true],
+    ] as const) {
+      const { backend } = slowFit();
+      const send = vi.spyOn(backend, "send");
+      const controller = new AbortController();
+      const run = analyseClip(
+        { ...calibrated, balls: calibrated.balls.map((b) => ({ ...b, confidence })) },
+        scene,
+        NO_TUNING,
+        {
+          backend,
+          signal: controller.signal,
+          readPixels: (frame) => {
+            controller.abort();
+            return images.get(frame) as PhotoImage;
+          },
+        },
+      );
+      await expect(run).rejects.toThrow(MESSAGE_CANCELLED);
+      const first = send.mock.calls[0]?.[0];
+      expect(first?.type === "init" && first.init.cueBallByHand).toBe(byHand);
+    }
+    // Rendering the synthetic clip takes a few seconds when the test files run together.
+  }, 30_000);
 
   test("stopping it rejects with a plain message", async () => {
     const { scene, calibrated, images } = setup();

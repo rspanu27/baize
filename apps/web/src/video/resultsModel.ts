@@ -46,7 +46,7 @@ export const NO_SHOTS_HINT =
 
 /** Said when the clip showed another ball to be the cue ball than the one marked. */
 export function cueBallNote(was: BallKind): string {
-  return `The ball that was struck is taken as the cue ball. On the first frame it was marked as: ${ballName(was)}.`;
+  return `The ball that was struck is taken as the cue ball. It was marked as the ${ballName(was)}, so the two have swapped names. If that is wrong, choose “Adjust the corners”, tap those balls to change what they are, and track again.`;
 }
 
 export const MESSAGE_STOPPED = "Tracking stopped. Nothing was kept.";
