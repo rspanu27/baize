@@ -277,6 +277,7 @@ export async function analyseClip(
       durationS: clip.info.durationS,
       frames: done.output.frames,
       shots: done.output.shots,
+      ...(done.output.cueBallWas === undefined ? {} : { cueBallWas: done.output.cueBallWas }),
       clothColour: scene.cloth.colour,
     };
   } finally {

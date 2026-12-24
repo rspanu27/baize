@@ -1,7 +1,7 @@
 import { sanitizeLayout } from "@baize/tables";
 import type { BallKind, BallSetSpec, TableSpec } from "@baize/tables";
-import { createTracker, findShots, fitShot } from "@baize/vision";
-import type { Camera, Mat3, PhotoImage, TrackedFrame, Tracker } from "@baize/vision";
+import { createTracker, cueBallOf, findShots, fitShot } from "@baize/vision";
+import type { Camera, Mat3, PhotoImage, TrackStart, TrackedFrame, Tracker } from "@baize/vision";
 import type { Scene } from "../doc/resolve";
 import { editorRunner } from "../sim/simulator";
 import type { Tuning } from "../sim/tuning";
@@ -25,17 +25,14 @@ export interface AnalysisInit {
   /** Pushed-frame pixels times this are the clip's display pixels. */
   readonly toDisplay: number;
   /** The balls on the first frame. */
-  readonly balls: readonly {
-    readonly id: string;
-    readonly kind: BallKind;
-    readonly x: number;
-    readonly y: number;
-  }[];
+  readonly balls: readonly TrackStart[];
 }
 
 export interface AnalysisOutput {
   readonly frames: TrackedFrame[];
   readonly shots: ClipShot[];
+  /** What the cue ball had been marked as, when the clip showed another ball to be it. */
+  readonly cueBallWas?: BallKind;
 }
 
 export interface AnalysisSession {
@@ -83,6 +80,18 @@ export function scaledView(h: Mat3, k: number): Mat3 {
   return [h[0], h[1], h[2] * k, h[3], h[4], h[5] * k, h[6] / k, h[7] / k, h[8]];
 }
 
+/** The frames with the names of two balls exchanged. */
+function swapped(frames: readonly TrackedFrame[], a: TrackStart, b: TrackStart): TrackedFrame[] {
+  const now = new Map<string, BallKind>([
+    [a.id, b.kind],
+    [b.id, a.kind],
+  ]);
+  return frames.map((f) => ({
+    ...f,
+    balls: f.balls.map((x) => ({ ...x, kind: now.get(x.id) ?? x.kind })),
+  }));
+}
+
 /** The vision steps the analysis uses; stand-ins in tests. */
 export interface AnalysisSteps {
   readonly createTracker: typeof createTracker;
@@ -94,7 +103,7 @@ const VISION: AnalysisSteps = { createTracker, findShots, fitShot };
 
 export function createAnalysis(init: AnalysisInit, steps: AnalysisSteps = VISION): AnalysisSession {
   const tracker: Tracker = steps.createTracker(init.table, init.ballSet, init.camera, init.balls);
-  const frames: TrackedFrame[] = [];
+  let frames: TrackedFrame[] = [];
   const k = init.toDisplay;
   return {
     push(image, timeS) {
@@ -109,8 +118,12 @@ export function createAnalysis(init: AnalysisInit, steps: AnalysisSteps = VISION
       });
     },
     finish(onShot) {
-      const cue = init.balls.find((b) => b.kind === "cue");
-      if (!cue) throw new Error(MESSAGE_NO_CUE_BALL);
+      const marked = init.balls.find((b) => b.kind === "cue");
+      if (!marked) throw new Error(MESSAGE_NO_CUE_BALL);
+      // The clip knows better than its first frame which ball is struck: the two exchange names.
+      const struck = cueBallOf(frames, marked.id);
+      const cue = init.balls.find((b) => b.id === struck) ?? marked;
+      if (cue !== marked) frames = swapped(frames, marked, cue);
       const spans = steps.findShots(frames, cue.id);
       const run = editorRunner(init.scene, init.tuning);
       const shots: ClipShot[] = [];
@@ -161,7 +174,7 @@ export function createAnalysis(init: AnalysisInit, steps: AnalysisSteps = VISION
         );
       });
       onShot?.(spans.length, spans.length);
-      return { frames, shots };
+      return { frames, shots, ...(cue === marked ? {} : { cueBallWas: cue.kind }) };
     },
   };
 }

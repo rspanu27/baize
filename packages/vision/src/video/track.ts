@@ -226,6 +226,8 @@ interface Ball {
   stoppedAtS?: number;
   /** At rest: since when its place has looked different (something in front of it, or it left). */
   disturbedAtS?: number;
+  /** At rest: since when its place has shown cloth, so that it must have left. */
+  goneAtS?: number;
   /** Where it rested before it moved, to clean the background once it is clear of it. */
   leftFrom?: { x: number; y: number };
   /** Its colour at rest on the first frame, and as it was seen lately. */
@@ -434,7 +436,13 @@ export function createTracker(
     clothChroma = [median(rs), median(gs)];
     clothBright = median(ys);
     learnTableColours(image.data, taken);
-    for (const b of balls) b.shows = showsOnCloth(b, image.data);
+    for (const b of balls) {
+      const { share, colour } = showsOnCloth(b, image.data);
+      b.shows = share;
+      // On its way only this part of it is seen: a white ball without the underside in which the
+      // cloth is mirrored.
+      if (colour) b.lately = colour;
+    }
   }
 
   /**
@@ -717,20 +725,35 @@ export function createTracker(
 
   /**
    * How much of a ball shows on this cloth. A blue ball on blue cloth is mostly taken for the
-   * cloth, in its shade or its light: such a ball is known by the little of it that is not.
+   * cloth, in its shade or its light: such a ball is known by the little of it that is not, whose
+   * colour is given too.
    */
-  const showsOnCloth = (b: Ball, data: Uint8ClampedArray): number => {
+  const showsOnCloth = (
+    b: Ball,
+    data: Uint8ClampedArray,
+  ): { share: number; colour?: [number, number, number] } => {
     const bg = background as Uint8ClampedArray;
     const px = disc(b, REFRESH_RADII);
     const before = px.map((p) => [0, 1, 2].map((c) => bg[4 * p + c] as number));
     takeOut(b);
     let weight = 0;
     const own = disc(b, 0.95);
-    for (const p of own) weight += evidenceAt(data, p);
+    const colour: [number, number, number] = [0, 0, 0];
+    let n = 0;
+    for (const p of own) {
+      const kind = evidenceAt(data, p);
+      weight += kind;
+      if (kind === 0) continue;
+      n++;
+      for (let c = 0; c < 3; c++) colour[c] = (colour[c] as number) + (data[4 * p + c] as number);
+    }
     px.forEach((p, k) => {
       for (let c = 0; c < 3; c++) bg[4 * p + c] = before[k]?.[c] as number;
     });
-    return own.length > 0 ? weight / (SURE * own.length) : 1;
+    if (own.length === 0) return { share: 1 };
+    const share = weight / (SURE * own.length);
+    if (n < MIN_BLOB_SHARE * own.length) return { share };
+    return { share, colour: colour.map((c) => c / n) as [number, number, number] };
   };
 
   /**
@@ -1235,12 +1258,17 @@ export function createTracker(
           }
           if (px.length === 0 || n < UNCOVERED_SHARE * px.length) {
             delete b.disturbedAtS;
+            delete b.goneAtS;
             continue;
           }
           b.disturbedAtS ??= timeS - dt;
           // A cue, a hand or another ball in front of it also changes its place, but only a ball
           // that has left shows cloth there.
-          if (cloth < UNCOVERED_SHARE * px.length) continue;
+          if (cloth < UNCOVERED_SHARE * px.length) {
+            delete b.goneAtS;
+            continue;
+          }
+          b.goneAtS ??= timeS - dt;
         }
         wanted.push(b);
       }
@@ -1308,6 +1336,10 @@ export function createTracker(
           if (!place) return;
           const at = imageToTableAtHeight(camera, place.at, b.radiusM);
           if (!at) return;
+          // The search is wide, but no ball is struck harder than the fastest one: something
+          // farther off than that is not the ball that has just left.
+          const mostM = travel + GATE_RADII * b.radiusM;
+          if (b.state === "rest" && Math.hypot(at.x - b.x, at.y - b.y) > mostM) return;
           const { colour } = filled(place.at, ref.radius);
           const colourDiff = ballGap(colour, b, coverOf(ref.radius, travelPx));
           if (colourDiff > (b.state === "pocketed" ? INSIDE_COLOUR : MOST_COLOUR)) return;
@@ -1413,8 +1445,14 @@ export function createTracker(
           // A ball found again was given up somewhere else, some time ago: that says nothing
           // about how it moves now.
           const again = b.state === "lost" || b.state === "pocketed";
-          const vx = again ? 0 : (at.x - b.x) / dt;
-          const vy = again ? 0 : (at.y - b.y) / dt;
+          // Its speed is taken since it was last seen: where a ball unseen for some frames was
+          // thought to be by now is a guess, and one that has just been found wrong.
+          const last = b.state === "hidden" ? b.recent[b.recent.length - 1] : undefined;
+          const from = last ?? b;
+          const awayS = Math.min(FIRST_SEARCH_S, timeS - (b.goneAtS ?? timeS));
+          const sinceS = Math.max(dt, last ? timeS - last.t : awayS);
+          const vx = again ? 0 : (at.x - from.x) / sinceS;
+          const vy = again ? 0 : (at.y - from.y) / sinceS;
           if (b.state === "rest") {
             b.leftFrom = { x: b.x, y: b.y };
             takeOut(b);
@@ -1429,6 +1467,7 @@ export function createTracker(
           b.state = "moving";
           delete b.stoppedAtS;
           delete b.disturbedAtS;
+          delete b.goneAtS;
           b.recent.push({ t: timeS, x: at.x, y: at.y });
           seen.set(b, c);
         });

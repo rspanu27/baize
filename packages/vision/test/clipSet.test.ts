@@ -10,8 +10,8 @@ import type { SetScore } from "./clipSet";
  *   BAIZE_CLIP_SET      numbers of the clips, for example "200-247"
  *   BAIZE_EVAL_REPORT   file to write the report to (one line per clip, then the totals)
  *
- * Clips 0 to 47 and 100 to 147 were looked at while the tracker was written; 200 to 247 were
- * not, except that one rule was kept because clip 241 needs it (docs/PROGRESS.md, task 7.13).
+ * Clips 0 to 47, 100 to 147 and, since task 7.14, 200 to 247 were looked at while the tracker
+ * was written; 300 to 323 were not (docs/PROGRESS.md).
  */
 const [FROM, TO] = (process.env.BAIZE_CLIP_SET ?? "").split("-").map(Number);
 
@@ -86,6 +86,10 @@ describe("the start of a few drawn clips", () => {
     ["a ball far off in metres may be near in the picture", 241, 40, 33],
     // 16.
     ["the camera is followed by the table, not by what lies on the bed", 47, 50, 23],
+    // 96.
+    ["a ball seen some frames after it left has the speed it took to get there", 24, 80, 135],
+    // 49.
+    ["a hidden ball found again has the speed it had since it was last seen", 116, 60, 61],
   ] as const)(
     "%s",
     (_rule, n, frames, atLeast) => {

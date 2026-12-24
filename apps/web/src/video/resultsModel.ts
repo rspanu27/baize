@@ -1,9 +1,11 @@
+import type { BallKind } from "@baize/tables";
 import { loadLayout, setShot } from "../doc/ops";
 import { SPEED_MAX } from "../shot/shotModel";
 import type { DiagramDoc } from "../doc/types";
 import { useEditor } from "../store/store";
 import { formatDistance, formatSpeed } from "../units/units";
 import type { UnitSystem } from "../units/units";
+import { ballName } from "../view/ballLook";
 import type { ClipSpan } from "./overlay/timeline";
 import { buildTimeline } from "./overlay/timeline";
 import type {
@@ -41,6 +43,11 @@ export type ShotChoice = "whole" | number;
 export const NO_SHOTS = "No shot was found in this clip.";
 export const NO_SHOTS_HINT =
   "Check that the corners are on the table's corners, that the cue ball is marked in the right place on the first frame, and that the camera moved only a little. Adjusting the corners and tracking again can help.";
+
+/** Said when the clip showed another ball to be the cue ball than the one marked. */
+export function cueBallNote(was: BallKind): string {
+  return `The ball that was struck is taken as the cue ball. On the first frame it was marked as: ${ballName(was)}.`;
+}
 
 export const MESSAGE_STOPPED = "Tracking stopped. Nothing was kept.";
 export const MESSAGE_PICK_SHOT = "Pick a shot to open it in the editor.";

@@ -1,5 +1,6 @@
 import { useId } from "react";
 import type { ReactNode, Ref } from "react";
+import type { BallKind } from "@baize/tables";
 import type { DiagramTheme } from "../doc/types";
 import { sliderFill } from "../components/ui/icons";
 import type { UnitSystem } from "../units/units";
@@ -11,6 +12,7 @@ import {
   NO_SHOTS_HINT,
   clampNote,
   clipTimeText,
+  cueBallNote,
   shotDetails,
   shotLabel,
   shotsFoundText,
@@ -55,6 +57,8 @@ export interface ResultsViewProps {
   details: ReactNode;
   durationS: number;
   shots: readonly ClipShot[];
+  /** What the cue ball had been marked as, when the clip showed another ball to be it. */
+  cueBallWas?: BallKind | undefined;
   choice: ShotChoice;
   options: OverlayOptions;
   units: UnitSystem;
@@ -217,6 +221,9 @@ export function ResultsView({ canvasRef, ...props }: ResultsViewProps) {
         </div>
       ) : (
         <p role="status">{shotsFoundText(shots)}</p>
+      )}
+      {props.cueBallWas === undefined ? null : (
+        <p className="photo-help">{cueBallNote(props.cueBallWas)}</p>
       )}
       <fieldset className="photo-panel clip-fieldset" disabled={saving}>
         <legend>The video shows</legend>

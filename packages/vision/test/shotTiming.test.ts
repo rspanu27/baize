@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { findShots } from "../src/video/shotTiming";
+import { describe, expect, test } from "vitest";
+import { cueBallOf, findShots } from "../src/video/shotTiming";
 import type { TrackState, TrackedFrame } from "../src/video/track";
 
 /** One letter per frame and ball: r(est), m(oving), h(idden), p(ocketed), l(ost). */
@@ -65,4 +65,52 @@ test("a clip that ends before the balls stop still has its shot, marked as cut o
 test("a cue ball that hardly moves was not struck, nor does another ball make a shot", () => {
   expect(spans({ cue: "rrmmmrrr", one: "rrrrrrrr" }, 0.005)).toEqual([]);
   expect(spans({ cue: "rrrrrrrr", one: "rrmmmmrr" })).toEqual([]);
+});
+
+test("the ball that moves first is the cue ball, whatever it was marked as", () => {
+  const shot = { white: "rrmmmmrrrr", one: "rrrrmmmmrr", two: "rrrrrmmmmr", three: "rrrrrrrrrr" };
+  for (const named of Object.keys(shot)) expect(cueBallOf(clip(shot), named)).toBe("white");
+});
+
+test("the marked ball stays the cue ball when it starts any shot, or none shows otherwise", () => {
+  // A ball put back by hand between two shots does not make it the cue ball.
+  const replaced = { cue: "rmmrrrrrrrrrmmr", one: "rrrrrmmmmrrrrrr" };
+  expect(cueBallOf(clip(replaced), "cue")).toBe("cue");
+  expect(cueBallOf(clip({ cue: "rrrrrr", one: "rrrrrr" }), "one")).toBe("one");
+  // A ball that a passing arm only seemed to move, by less than was a stroke.
+  expect(cueBallOf(clip({ cue: "rrrrrrr", one: "rrmmrrr" }, 0.01), "cue")).toBe("cue");
+  // The clip begins with the balls already rolling: who went first is not known.
+  expect(cueBallOf(clip({ cue: "rrrrrrr", one: "mmmmrrr" }), "cue")).toBe("cue");
+});
+
+test("of several balls that went first, the cue ball is the one that ran farthest", () => {
+  const frames = clip({ cue: "rrrrrrrrrrrr", glitch: "rmmrrrrrrrrr", white: "rrrrrmmmmmrr" });
+  expect(cueBallOf(frames, "cue")).toBe("white");
+});
+
+describe("two balls seen moving in the same frame", () => {
+  /** Balls in a line along x: from where to where in the one frame in which both set off. */
+  const both = (a: [number, number], b: [number, number]): TrackedFrame[] => {
+    const at = (id: string, x: number, state: TrackState) =>
+      ({ id, kind: "1", state, x, y: 0, vx: 0, vy: 0 }) as const;
+    return [
+      { timeS: 0, balls: [at("a", a[0], "rest"), at("b", b[0], "rest")] },
+      { timeS: 0.03, balls: [at("a", a[1], "moving"), at("b", b[1], "moving")] },
+      { timeS: 0.06, balls: [at("a", a[1], "rest"), at("b", b[1], "rest")] },
+    ];
+  };
+
+  test("the one that ran into the other is the cue ball", () => {
+    for (const named of ["a", "b"]) {
+      expect(cueBallOf(both([0, 0.2], [0.3, 0.5]), named)).toBe("a");
+      expect(cueBallOf(both([0, -0.5], [0.3, 0.1]), named)).toBe("b");
+    }
+  });
+
+  test("neither, when they part or meet: the marked one stays", () => {
+    for (const named of ["a", "b"]) {
+      expect(cueBallOf(both([0, -0.2], [0.3, 0.5]), named)).toBe(named);
+      expect(cueBallOf(both([0, 0.1], [0.3, 0.2]), named)).toBe(named);
+    }
+  });
 });

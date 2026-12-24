@@ -8,6 +8,7 @@ import {
   NO_SHOTS,
   NO_SHOTS_HINT,
   clampNote,
+  cueBallNote,
 } from "./resultsModel";
 import { OVERLAY_FLAGS, PREVIEW_BEHIND, ResultsView } from "./ResultsView";
 import type { ResultsViewProps } from "./ResultsView";
@@ -85,6 +86,12 @@ describe("results", () => {
     const markup = view(props({ units: "imperial" }));
     expect(markup).toContain("cue ball 3.4 mph");
     expect(markup).toContain("Speeds in mph, as set in the editor.");
+  });
+
+  test("says when another ball turned out to be the cue ball", () => {
+    expect(view(props({ cueBallWas: "10" }))).toContain(cueBallNote("10"));
+    expect(cueBallNote("10")).toContain("On the first frame it was marked as: 10 ball.");
+    expect(view(props())).not.toContain("is taken as the cue ball");
   });
 
   test("no shot found: says so with a hint; the whole clip can still be saved", () => {

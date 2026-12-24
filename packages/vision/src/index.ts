@@ -45,7 +45,7 @@ export type {
   TrackedFrame,
   Tracker,
 } from "./video/track";
-export { findShots } from "./video/shotTiming";
+export { cueBallOf, findShots } from "./video/shotTiming";
 export type { ShotSpan } from "./video/shotTiming";
 export { fitShot } from "./video/fit";
 export type { FitInput, FitResult, FitRunner } from "./video/fit";

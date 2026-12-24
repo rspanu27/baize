@@ -1,6 +1,6 @@
 import { ballSizeOf, pocketDropCircles } from "@baize/tables";
 import type { BallKind } from "@baize/tables";
-import { tableToImage } from "@baize/vision";
+import { findShots, tableToImage } from "@baize/vision";
 import type { Camera, ShotSpan, TrackedFrame } from "@baize/vision";
 import { describe, expect, test, vi } from "vitest";
 import { newDoc, resolveDoc } from "../doc/resolve";
@@ -160,5 +160,77 @@ describe("every shot found is kept", () => {
       expect(cue).toEqual({ id: "b0", kind: "cue", x: 0.6, y: 1.0 });
       expect(dist(cue, one)).toBeGreaterThanOrEqual(2 * R - 2e-5);
     }
+  });
+});
+
+describe("a cue ball taken for another ball on the first frame", () => {
+  // b1 is the white ball, marked as the 10; the 15, marked as the cue ball, is not touched.
+  const balls = [
+    { id: "b0", kind: "cue", x: 0.6, y: 1.0 },
+    { id: "b1", kind: "10", x: 0.3, y: 0.5 },
+    { id: "b2", kind: "3", x: 0.3, y: 1.2 },
+  ] as const;
+  const run = (marked: readonly Ball[], moves: string) => {
+    const y = marked.map((b) => b.y);
+    let i = 0;
+    const session = createAnalysis(
+      {
+        table,
+        ballSet,
+        scene,
+        tuning: NO_TUNING,
+        camera: {} as Camera,
+        toDisplay: 1,
+        balls: marked,
+      },
+      {
+        createTracker: () => ({
+          push: (_image, timeS): TrackedFrame => {
+            const moving = moves[i++] === "m";
+            if (moving) y[1] = (y[1] as number) + 0.1;
+            return {
+              timeS,
+              balls: marked.map((b, k) => ({
+                ...b,
+                y: y[k] as number,
+                vx: 0,
+                vy: 0,
+                state: moving && k === 1 ? "moving" : "rest",
+              })),
+            };
+          },
+        }),
+        findShots,
+        fitShot: () => undefined,
+      },
+    );
+    for (let k = 0; k < moves.length; k++)
+      session.push({ widthPx: 1, heightPx: 1, data: new Uint8ClampedArray(4) }, k / 10);
+    return session.finish();
+  };
+
+  test("its shot is found, and the two balls exchange names", () => {
+    const out = run(balls, "rrmmmrr");
+    expect(out.cueBallWas).toBe("10");
+    expect(out.shots).toHaveLength(1);
+    expect(out.shots[0]?.cueBallId).toBe("b1");
+    const names = [
+      ["b1", "cue"],
+      ["b0", "10"],
+      ["b2", "3"],
+    ];
+    expect(out.shots[0]?.balls.map((b) => [b.id, b.kind])).toEqual(names);
+    for (const f of out.frames) {
+      expect(new Map(f.balls.map((b) => [b.id, b.kind]))).toEqual(
+        new Map(names as [string, BallKind][]),
+      );
+    }
+  });
+
+  test("nothing changes when no ball was struck", () => {
+    const out = run(balls, "rrrr");
+    expect(out.shots).toEqual([]);
+    expect(out).not.toHaveProperty("cueBallWas");
+    expect(out.frames[0]?.balls.map((b) => b.kind)).toEqual(["cue", "10", "3"]);
   });
 });

@@ -1,7 +1,7 @@
 import { getBallSet, getTablePreset, makeCloth } from "@baize/tables";
 import type { BallSetSpec, TableSpec } from "@baize/tables";
 import { describe, expect, test } from "vitest";
-import { projectPoint, tableToImage } from "../src/index";
+import { apparentRadiusPx, projectPoint, tableToImage } from "../src/index";
 import type { Camera, ImagePoint, PhotoImage } from "../src/index";
 import { findShots } from "../src/video/shotTiming";
 import type { ShotSpan } from "../src/video/shotTiming";
@@ -19,6 +19,8 @@ import { cameraOf } from "./synthetic";
  */
 
 const CLOTH = "#2f7fc4";
+/** The cloth as drawn beside the cue ball. */
+const CLOTH_SEEN = [47, 127, 196] as const;
 const table = getTablePreset("pool-9@1") as TableSpec;
 const ballSet = getBallSet(table.defaultBallSetId) as BallSetSpec;
 const { widthM: W, lengthM: L } = table.playingArea;
@@ -286,23 +288,71 @@ describe("a cue over the table", () => {
   );
 });
 
-test("a cue ball whose underside mirrors the cloth is followed whole", () => {
-  // The lower half of the disc takes the cloth's colour, a little darker, as in
-  // the owner's clip.
-  const mirror = (image: PhotoImage, centre: (id: string) => ImagePoint, r: number) => {
+/**
+ * The lower half of the cue ball mirrors the cloth: in this colour, or just as the cloth looks
+ * behind the ball. Then only the upper half shows once the ball has left its place.
+ */
+const mirrorOf =
+  (under: readonly number[] | "cloth", top?: readonly number[]) =>
+  (image: PhotoImage, centre: (id: string) => ImagePoint, r: number): void => {
     const c = centre("cue");
-    for (let j = Math.floor(c.v); j <= c.v + r; j++) {
-      for (let i = Math.floor(c.u - r); i <= c.u + r; i++) {
-        if (Math.hypot(i + 0.5 - c.u, j + 0.5 - c.v) > r || i < 0 || i >= image.widthPx) continue;
+    const from = 4 * (Math.round(c.v - 3 * r) * image.widthPx + Math.round(c.u));
+    const below = under === "cloth" ? [...image.data.slice(from, from + 3)] : under;
+    for (let j = Math.max(0, Math.floor(c.v - r)); j <= c.v + r && j < image.heightPx; j++) {
+      const colour = j + 0.5 > c.v ? below : top;
+      if (!colour) continue;
+      for (let i = Math.max(0, Math.floor(c.u - r)); i <= c.u + r && i < image.widthPx; i++) {
+        if (Math.hypot(i + 0.5 - c.u, j + 0.5 - c.v) > r) continue;
         const p = 4 * (j * image.widthPx + i);
-        image.data[p] = 30;
-        image.data[p + 1] = 84;
-        image.data[p + 2] = 132;
+        for (let k = 0; k < 3; k++) image.data[p + k] = colour[k] as number;
       }
     }
   };
-  const r = run(low(), mirror);
+
+test("a cue ball whose underside mirrors the cloth is followed whole", () => {
+  // A little darker than the cloth, as in the owner's clip.
+  const r = run(low(), mirrorOf([30, 84, 132]));
   expect(r.shots).toHaveLength(1);
   expect(r.within).toBeGreaterThanOrEqual(0.98);
   expect(median(r.moving)).toBeLessThan(R / 3);
+}, 180_000);
+
+test("a cue ball of which only the white top shows is followed from the start", () => {
+  // As in that clip where a browser shows it as HDR. The exposure is short, so that hardly any
+  // blur mixes the cloth into the white.
+  const r = run(low({ shutter: 0.1 }), mirrorOf("cloth", [255, 255, 255]));
+  expect(r.shots).toHaveLength(1);
+  expect(Math.abs((r.shots[0] as ShotSpan).startIndex - r.strikeIndex)).toBeLessThanOrEqual(2);
+  expect(r.within).toBeGreaterThanOrEqual(0.98);
+}, 180_000);
+
+/** Fills a disc of the picture. */
+function paint(image: PhotoImage, c: ImagePoint, r: number, rgb: readonly number[]): void {
+  for (let j = Math.max(0, Math.floor(c.v - r)); j <= c.v + r && j < image.heightPx; j++) {
+    for (let i = Math.max(0, Math.floor(c.u - r)); i <= c.u + r && i < image.widthPx; i++) {
+      if (Math.hypot(i + 0.5 - c.u, j + 0.5 - c.v) > r) continue;
+      for (let k = 0; k < 3; k++) image.data[4 * (j * image.widthPx + i) + k] = rgb[k] as number;
+    }
+  }
+}
+
+test("a struck ball missed for two frames is not taken for a pale spot too far away", () => {
+  // A spot the player's arm had covered on the first frame, 1.4 m from the cue ball: 21 m/s.
+  const spot = { x: 0.35, y: 1.4, z: R };
+  const at = projectPoint(LOW, spot) as ImagePoint;
+  const radius = apparentRadiusPx(LOW, spot, R) as number;
+  const strike = 15;
+  let i = -1;
+  const r = run(low(), (image, centre, cueRadius) => {
+    i++;
+    if (i > 0) paint(image, at, radius, [225, 222, 212]);
+    if (i === strike || i === strike + 1) paint(image, centre("cue"), 1.6 * cueRadius, CLOTH_SEEN);
+  });
+  expect(r.strikeIndex).toBe(strike);
+  for (const f of r.frames) {
+    const cue = f.balls.find((b) => b.id === "cue");
+    expect(Math.hypot((cue?.x ?? 0) - spot.x, (cue?.y ?? 0) - spot.y)).toBeGreaterThan(0.2);
+  }
+  expect(r.shots).toHaveLength(1);
+  expect(r.within).toBeGreaterThanOrEqual(0.95);
 }, 180_000);

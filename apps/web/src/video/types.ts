@@ -80,6 +80,11 @@ export interface ClipAnalysis {
    */
   readonly frames: readonly TrackedFrame[];
   readonly shots: readonly ClipShot[];
+  /**
+   * What the cue ball was marked as on the first frame, when the clip showed another ball to be
+   * the one struck (the two have exchanged names in `frames` and `shots`).
+   */
+  readonly cueBallWas?: BallKind;
   /** The document's cloth colour when the clip was analysed (the "table" theme's cloth). */
   readonly clothColour?: string;
 }

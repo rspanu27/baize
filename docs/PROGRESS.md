@@ -395,3 +395,28 @@ Known gaps:
 - The hop of a ball struck with a steep cue is not modelled.
 - Safeties behind the head string are sought only straight at a ball, so there may be none when
   every ball that is on lies behind it.
+
+## Phase 7 once more: which ball is the cue ball (task 7.14, 2026-12-24)
+
+The owner tried the clip on the site after task 7.13 and still got "no shot found". The tracker had
+only been tried with the balls named by hand. The site names them from the first frame, and there it
+took the cue ball, which lay in the shade, for the 10, and the 15 for the cue ball.
+
+What is new:
+- The ball that moves first is the cue ball, whatever it was named. The results say when that
+  changed a name.
+- The tracker finds a struck ball sooner when only its white top shows, gives it the right speed when
+  it was missed for a few frames, and does not look for it farther off than a shot can take it.
+
+The owner's clip, from the balls as the site names them, now gives its one shot: 4.3 to 7.4 s, cue
+ball 4.7 m/s, 7.6 mm from what was seen. The clip is HDR, which each browser shows in its own way, so
+ten colour renderings were tried as well: all give the shot, starting at 4.3 to 4.4 s with 4.7 m/s
+(before, none). In the darkest the fit is rough (31 mm).
+
+| Drawn clips | Before | Now |
+| --- | --- | --- |
+| Moving ball within two radii, 144 clips looked at | 92.9 % | 93.5 % |
+| The same, 24 clips (300 to 323) not looked at | 88.7 % | 89.5 % |
+| Wrongly named cue balls put right, those 24 clips | 0 of 125 | 125 of 125 |
+
+Known gaps: the clip itself was not run in a browser here, only its frames through the site's code.

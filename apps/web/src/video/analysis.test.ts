@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import type { BallKind } from "@baize/tables";
 import type { PhotoImage } from "@baize/vision";
 // The synthetic clip renderer lives with the vision package's tests: a shot simulated by the
 // physics and drawn through a known camera, frame by frame, with exact truth.
@@ -114,36 +115,50 @@ function setup(): {
 }
 
 describe("analysing a clip", () => {
-  test("the shot is found and fitted: speed within 5 %, direction within half a degree", async () => {
-    const { spec, scene, calibrated, images } = setup();
-    const stages = new Set<string>();
-    const analysis = await analyseClip(calibrated, scene, NO_TUNING, {
-      backend: pageBackend(),
-      readPixels: (frame) => {
-        const image = images.get(frame);
-        if (!image) throw new Error("unknown frame");
-        // The analysis hands the pixels over, so give it its own copy.
-        return { ...image, data: new Uint8ClampedArray(image.data) };
-      },
-      onProgress: (p) => stages.add(p.stage),
-    });
-    expect(stages).toEqual(new Set(["tracking", "fitting"]));
-    expect(analysis.widthPx).toBe(640);
-    expect(analysis.frames.length).toBe(images.size);
-    expect(analysis.shots).toHaveLength(1);
-    const shot = analysis.shots[0];
-    if (!shot?.fitted) throw new Error("no fitted shot");
-    expect(Math.abs(shot.shot.speedMps - spec.shot.speedMps) / spec.shot.speedMps).toBeLessThan(
-      0.05,
-    );
-    expect((Math.abs(shot.shot.aimAngleRad - spec.shot.aimAngleRad) * 180) / Math.PI).toBeLessThan(
-      0.5,
-    );
-    expect(shot.cueBallId).toBe("b0");
-    expect(shot.strikeS).toBeGreaterThan(0.3);
-    expect(shot.strikeS).toBeLessThan(0.5);
-    // Tracking 50 frames and fitting the shot (about 600 simulations) takes several seconds.
-  }, 30_000);
+  // The second time the cue ball is named as another ball, the one it hits, and that as the cue
+  // ball: then no shot was found, or one that began with the wrong ball.
+  test.each([
+    ["with the balls named rightly", undefined],
+    ["with the cue ball and the ball it hits named as each other", "1"],
+  ] as const)(
+    "the shot is found and fitted %s",
+    async (_names, was) => {
+      const { spec, scene, calibrated, images } = setup();
+      const stages = new Set<string>();
+      const swap = (kind: BallKind): BallKind =>
+        was === undefined ? kind : kind === "cue" ? was : kind === was ? "cue" : kind;
+      const named = calibrated.balls.map((b) => ({ ...b, kind: swap(b.kind) }));
+      const analysis = await analyseClip({ ...calibrated, balls: named }, scene, NO_TUNING, {
+        backend: pageBackend(),
+        readPixels: (frame) => {
+          const image = images.get(frame);
+          if (!image) throw new Error("unknown frame");
+          // The analysis hands the pixels over, so give it its own copy.
+          return { ...image, data: new Uint8ClampedArray(image.data) };
+        },
+        onProgress: (p) => stages.add(p.stage),
+      });
+      expect(stages).toEqual(new Set(["tracking", "fitting"]));
+      expect(analysis.widthPx).toBe(640);
+      expect(analysis.frames.length).toBe(images.size);
+      expect(analysis.cueBallWas).toBe(was);
+      expect(analysis.shots).toHaveLength(1);
+      const shot = analysis.shots[0];
+      if (!shot?.fitted) throw new Error("no fitted shot");
+      // Speed within 5 %, direction within half a degree.
+      expect(Math.abs(shot.shot.speedMps - spec.shot.speedMps) / spec.shot.speedMps).toBeLessThan(
+        0.05,
+      );
+      expect(
+        (Math.abs(shot.shot.aimAngleRad - spec.shot.aimAngleRad) * 180) / Math.PI,
+      ).toBeLessThan(0.5);
+      expect(shot.cueBallId).toBe("b0");
+      expect(shot.strikeS).toBeGreaterThan(0.3);
+      expect(shot.strikeS).toBeLessThan(0.5);
+      // Tracking 50 frames and fitting the shot (about 600 simulations) takes several seconds.
+    },
+    30_000,
+  );
 
   test("stopping it rejects with a plain message", async () => {
     const { scene, calibrated, images } = setup();

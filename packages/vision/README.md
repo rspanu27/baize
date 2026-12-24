@@ -114,6 +114,7 @@ several minutes a clip, so the measurement runs only when asked:
 BAIZE_CLIP_SET=200-247 BAIZE_EVAL_REPORT=clips.txt pnpm --filter @baize/vision test clipSet
 ```
 
-Clips 0 to 47 and 100 to 147 were looked at while the tracker was written. Measure on others, and
-use new numbers after a change that was tuned on these. The clips are simpler than real ones (one
-colour of light, no players, no spectators), so the figures are the best case.
+Clips 0 to 47, 100 to 147 and 200 to 247 were looked at while the tracker was written. Measure on
+others (300 to 323 were used once, for task 7.14), and use new numbers after a change that was tuned
+on these. The clips are simpler than real ones (one colour of light, no players, no spectators),
+so the figures are the best case.

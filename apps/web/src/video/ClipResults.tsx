@@ -200,6 +200,7 @@ export function ClipResults(props: ClipResultsProps) {
       details={props.details}
       durationS={analysis.durationS}
       shots={analysis.shots}
+      cueBallWas={analysis.cueBallWas}
       choice={choice}
       options={options}
       units={units}
