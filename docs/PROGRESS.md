@@ -371,8 +371,9 @@ What is new:
   and more are wrong (69 against 57), where there was no table to correct before.
 - **No ball leaves the table (9.8, known issue K2)**: through a rail beside a pocket's mouth, or at
   jaws of odd shapes (0 of 85,512 random shots; 527 before).
-- **No stuck simulation (9.9, known issue K1)**: a spinning ball held by its neighbours took
-  thousands of events; now none of 20,000 such scenes reaches the limit (483 before).
+- **Far fewer stuck simulations (9.9, known issue K1)**: a spinning ball held by its neighbours
+  took thousands of events; now none of 20,000 such scenes reaches the limit (483 before). Pressed
+  against a pocket's jaw it still can (known issue K4).
 - **Planner, more shots (10.5)**: kicks and banks off two cushions, three balls in a row, caroms.
 - **Planner, ball in hand (10.6)**: where to put the cue ball, in each game's area.
 
@@ -383,9 +384,12 @@ phase 10.
 Independent review (10.7): the physics had no fault. One high finding (sharing a shot with the cue
 at 30 degrees lost its paths), three medium (a clip opened in the editor kept the old cue angle; two
 fouls behind the head string in pool; K3 closed without a figure) and six low. All are fixed. The
-fixes were checked by tests, not by a second review.
+fix of K1 came after it and had a review of its own, with one medium finding (between spinning
+neighbours the ball never got going) and two low; fixed, but for jaws (K4). The other fixes were read
+in that second review.
 
 Known gaps:
+- Known issue K4 (docs/TASKS.md).
 - Grey or white cloth beside rails or a floor of the same grey: two or three of 33 screenshots.
 - The planner does not plan swerve, and values the position a shot leaves by direct pots alone.
 - The hop of a ball struck with a steep cue is not modelled.

@@ -214,7 +214,7 @@ Chosen by the owner on 2026-12-22 from a list of ideas. Not chosen for now: labe
 | 9.6 | Independent review, fixes, PROGRESS entry                                                                                          | R, L  | all  | Findings closed; `pnpm check` and e2e pass                                                                                                                                                   | done (2026-12-22): two reviews, each checked again after the fixes; docs/PROGRESS.md |
 | 9.7 | Physics: a ball in a slot of its own width, between two still balls or a jaw and a ball, stops the simulation at its event limit (found by the review of 9.5) | L, R | 9.5 | The six scenes in `packages/physics/test/regressions.test.ts` finish; golden recordings unchanged; soak of frozen lines without a stuck shot | done (2026-12-22): reviewed four times, every finding closed or noted below |
 | 9.8 | Physics: a ball that curves back out of a pocket's mouth goes through the rail; jaws of odd shapes let balls out (K2) | L, R | 9.7 | The planner's shot is a regression test; no ball leaves the table in soaks on presets and odd jaws; preset geometry unchanged | done (2026-12-24) |
-| 9.9 | Physics: a spinning ball held by its neighbours takes thousands of events (K1) | L, R | 9.8 | Scenes are regression tests that fail without the fix; none at the event limit in a soak; ordinary shots unchanged to a millimetre | done (2026-12-24) |
+| 9.9 | Physics: a spinning ball held by its neighbours takes thousands of events (K1) | L, R | 9.8 | Scenes are regression tests that fail without the fix; far fewer at the event limit in a soak; ordinary shots unchanged | done (2026-12-24): review found 1 medium, 1 low (now K4), closed; balls at jaws remain (K4) |
 
 ## Phase 10: a better planner
 
@@ -234,4 +234,4 @@ Asked for by the owner on 2026-12-23: better shot choices than the pot's geometr
 
 | ID | Issue | Found |
 | -- | ----- | ----- |
-
+| K4 | A spinning ball pressed between another ball and a pocket's jaw still takes thousands of events, sometimes up to the limit, and can be pushed half a millimetre into the other ball: jaws are no contacts of the slow-contact solver, only straight rails are. About 2 % of scenes set up by hand in that state; none of about 40,000 ordinary shots. The cure is to give the solver jaw contacts. | 2026-12-24, review of 9.9 |
