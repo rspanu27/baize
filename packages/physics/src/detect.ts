@@ -87,8 +87,15 @@ export function ballSegmentTime(
   const rx = ball.x - seg.a.x;
   const ry = ball.y - seg.a.y;
   const height = nx * rx + ny * ry;
-  // A centre behind the nose line is inside the cushion or beyond a pocket: not this segment's.
-  if (height < 0) return NO_CROSSING;
+  const c0 = height - contactDist;
+  const c1 = nx * ball.vx + ny * ball.vy;
+  const c2 = 0.5 * (nx * ball.ax + ny * ball.ay);
+  // A centre behind the nose line is in a pocket's mouth, or beyond it. The segment can only be
+  // met once the ball has come out in front of it: when it is on its way out, clears the nose and
+  // is then turned back by its spin.
+  if (height < 0 && !(c1 > 0 && c2 < 0 && c0 - (c1 * c1) / (4 * c2) > PENETRATION_TOL_M)) {
+    return NO_CROSSING;
+  }
   const ex = seg.b.x - seg.a.x;
   const ey = seg.b.y - seg.a.y;
   const len2 = ex * ex + ey * ey;
@@ -99,9 +106,6 @@ export function ballSegmentTime(
     const along = px * ex + py * ey; // times |e|
     return along >= -slack && along <= len2 + slack;
   };
-  const c0 = height - contactDist;
-  const c1 = nx * ball.vx + ny * ball.vy;
-  const c2 = 0.5 * (nx * ball.ax + ny * ball.ay);
   const t = firstDownCrossing(c0, c1, c2, 0, 0, T, {
     closingTol: CLOSING_SPEED_TOL,
     penetrationTol: PENETRATION_TOL_M,

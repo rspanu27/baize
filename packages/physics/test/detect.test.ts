@@ -174,6 +174,18 @@ describe("ballSegmentTime", () => {
     expect(ballSegmentTime(kin(-0.2, 0.5, 1, 0), RAIL, DC, 10)).toBe(NO_CROSSING);
   });
 
+  test("a ball that comes out from behind the nose line and is turned back is seen", () => {
+    // x = -0.001 + 0.6 t - t^2: out in front at once, at the contact distance again after 0.5 s.
+    const k = kin(-0.001, 0.2, 0.6, 1, -2, 0);
+    const t = ballSegmentTime(k, RAIL, DC, 10);
+    expect(t).toBeCloseTo(0.3 + Math.sqrt(0.09 - 0.001 - DC), 12);
+    expect(at(k, t).x).toBeCloseTo(DC, 12);
+    // Not within the window, beyond the end of the rail, or never clear of the nose.
+    expect(ballSegmentTime(k, RAIL, DC, t - 0.01)).toBe(NO_CROSSING);
+    expect(ballSegmentTime(kin(-0.001, 0.2, 0.6, 5, -2, 0), RAIL, DC, 10)).toBe(NO_CROSSING);
+    expect(ballSegmentTime(kin(-0.001, 0.2, 0.2, 1, -2, 0), RAIL, DC, 10)).toBe(NO_CROSSING);
+  });
+
   test("a ball frozen to the cushion: into it collides now, along or away does not", () => {
     expect(ballSegmentTime(kin(DC, 0.5, -1, 0.3), RAIL, DC, 10)).toBe(0);
     expect(ballSegmentTime(kin(DC, 0.5, 0, 1), RAIL, DC, 10)).toBe(NO_CROSSING);

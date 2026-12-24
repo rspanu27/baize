@@ -56,6 +56,8 @@ interface BuiltJaw {
   readonly facingStart: Vec2;
   readonly arc: CushionArc;
   readonly facing: CushionSegment | undefined;
+  /** The end of the jaw in the pocket, where a ball that touches it is not yet in the drop. */
+  readonly end: CushionArc | undefined;
 }
 
 function invalid(message: string): never {
@@ -80,7 +82,7 @@ function buildJaw(
   pocket: PocketFrame,
   jaw: JawFrame,
   suffix: string,
-): { jaw: Omit<BuiltJaw, "facing">; finish: (dropCentre: Vec2) => BuiltJaw } {
+): { jaw: Omit<BuiltJaw, "facing" | "end">; finish: (dropCentre: Vec2) => BuiltJaw } {
   const { spec, origin, axis } = pocket;
   const { d, n } = jaw;
   const rho = spec.jawRadiusM;
@@ -111,12 +113,38 @@ function buildJaw(
     to: s > 0 ? nf : n,
   };
 
+  /**
+   * The jaw stops at a point on or in the drop circle, but a ball touching it there has its centre
+   * a ball's radius to the side. On ordinary pockets that is in the circle too. Where it is not,
+   * for any ball that fits the mouth, a ball could slip between the end of the jaw and the
+   * drop: the end is then a point the ball can touch, like the point of a jaw without a radius.
+   * With it the boundary has no gap: a ball that goes in between the two ends of a pocket crosses
+   * the line between them, which is inside the circle.
+   */
+  const endAt = (p: Vec2, dropCentre: Vec2): CushionArc | undefined => {
+    const largest = spec.mouthM / 2;
+    const x = p.x + largest * nf.x - dropCentre.x;
+    const y = p.y + largest * nf.y - dropCentre.y;
+    if (x * x + y * y <= spec.dropRadiusM * spec.dropRadiusM) return undefined;
+    const back: Vec2 = { x: -nf.x, y: -nf.y };
+    return {
+      id: `facing-${pocket.id}-${suffix}-end`,
+      centre: p,
+      radiusM: 0,
+      from: s > 0 ? nf : back,
+      to: s > 0 ? back : nf,
+    };
+  };
+
   const finish = (dropCentre: Vec2): BuiltJaw => {
     // Run the facing from its start along f until it meets the drop circle.
     const ex = facingStart.x - dropCentre.x;
     const ey = facingStart.y - dropCentre.y;
     const c = ex * ex + ey * ey - spec.dropRadiusM * spec.dropRadiusM;
-    if (c <= 0) return { cutBack: k, facingStart, arc, facing: undefined };
+    if (c <= 0) {
+      const last = endAt(facingStart, dropCentre);
+      return { cutBack: k, facingStart, arc, facing: undefined, end: last };
+    }
     const b = ex * f.x + ey * f.y;
     const disc = b * b - c;
     if (disc < 0 || b >= 0) {
@@ -129,6 +157,7 @@ function buildJaw(
       facingStart,
       arc,
       facing: { id: `facing-${pocket.id}-${suffix}`, a: facingStart, b: end, normal: nf },
+      end: endAt(end, dropCentre),
     };
   };
   return { jaw: { cutBack: k, facingStart, arc }, finish };
@@ -260,6 +289,8 @@ export function buildTableGeometry(table: TableInput): TableGeometry {
     arcs.push(jawA.arc, jawB.arc);
     if (jawA.facing) segments.push(jawA.facing);
     if (jawB.facing) segments.push(jawB.facing);
+    if (jawA.end) arcs.push(jawA.end);
+    if (jawB.end) arcs.push(jawB.end);
     pockets.push({ id: frame.id, centre, radiusM: frame.spec.dropRadiusM });
     cut.set(frame.id, [jawA.cutBack, jawB.cutBack]);
   }

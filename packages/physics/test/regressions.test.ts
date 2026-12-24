@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { BALL_BALL_FRICTION, getTablePreset } from "@baize/tables";
+import { BALL_BALL_FRICTION, cueEndMassKg, getTablePreset } from "@baize/tables";
 import {
   buildTableGeometry,
   cushionContactDistance,
@@ -9,8 +9,18 @@ import {
   sampleAt,
   simulate,
 } from "../src/index";
-import type { SimInput } from "../src/index";
-import { BLACKBALL_6, POOL_9, SNOOKER_12, checkInvariants, eventsOf } from "./helpers";
+import type { SimInput, TableInput } from "../src/index";
+import {
+  BLACKBALL_6,
+  BLACKBALL_BALLS,
+  MEDIUM,
+  POOL_9,
+  POOL_BALLS,
+  SNOOKER_12,
+  SNOOKER_BALLS,
+  checkInvariants,
+  eventsOf,
+} from "./helpers";
 
 /**
  * Scenes that once broke an invariant, kept so that they cannot break again. Each was found
@@ -435,5 +445,113 @@ describe("regressions", () => {
       }
     }
     expect(deepest).toBeLessThan(3e-5);
+  });
+
+  test("a ball that rattles out of a middle pocket and curves back meets the rail", () => {
+    // Found by the planner on a 6 ft snooker table. The cue ball comes off the jaw of the middle
+    // pocket with its centre 0.9 mm behind the line of the rails and a lot of spin, runs out onto
+    // the table and is turned back. The rail beside the pocket did not look at a ball that
+    // started behind its line, and the ball left the table.
+    const table = getTablePreset("snooker-6@1");
+    if (!table) throw new Error("no table");
+    const radiusM = 0.0238125;
+    const massKg = 0.10600232725947523;
+    const input: SimInput = {
+      table,
+      cloth: MEDIUM,
+      balls: [
+        { id: "yellow", x: 0.5743592042588961, y: 0.35931073129728214, radiusM, massKg },
+        { id: "green", x: 0.28964079574110396, y: 0.35931073129728214, radiusM, massKg },
+        { id: "brown", x: 0.432, y: 0.35931073129728214, radiusM, massKg },
+        { id: "blue", x: 0.432, y: 0.87, radiusM, massKg },
+        { id: "pink", x: 0.11914684084549286, y: 1.5873306132915102, radiusM, massKg },
+        { id: "black", x: 0.432, y: 1.5820397870551974, radiusM, massKg },
+        { id: "r0", x: 0.18100000582789655, y: 1.0475965384666341, radiusM, massKg },
+        { id: "r2", x: 0.7540393098994391, y: 1.6179867807514965, radiusM, massKg },
+        { id: "r3", x: 0.6228398813562817, y: 1.164662386264361, radiusM, massKg },
+        { id: "cue", x: 0.8101732675954173, y: 0.9674969245232422, radiusM, massKg },
+      ],
+      ballRestitution: SNOOKER_BALLS.restitution,
+      shot: {
+        ballId: "cue",
+        aimAngleRad: -2.9896668477744965,
+        speedMps: 6.862531002008386,
+        tipOffset: { side: 0, vertical: 0.4 },
+        cueEndMassKg: cueEndMassKg(massKg),
+      },
+      models: { ballBall: frictionalBallBall(BALL_BALL_FRICTION), cushion: mathavanCushion },
+    };
+    const result = simulate(input);
+    expect(result.status).toBe("complete");
+    checkInvariants(result, input);
+    const cushions = eventsOf(result, "ball-cushion").filter((e) => e.ballId === "cue");
+    const jaw = cushions.findIndex((e) => e.cushionId === "jaw-middle-l-a");
+    expect(cushions[jaw + 1]?.cushionId).toBe("rail-left-upper");
+  });
+});
+
+describe("pockets of any shape are closed", () => {
+  /** A small seeded generator (mulberry32). */
+  function seeded(seed: number): () => number {
+    let a = seed | 0;
+    return () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  test("balls shot at odd jaws never get behind a cushion", () => {
+    // Facings of any angle, jaws with a point: 0.6 % of these shots used to leave the table,
+    // between the end of a facing and the drop circle.
+    const rand = seeded(20261224);
+    let shots = 0;
+    let capped = 0;
+    while (shots < 1500) {
+      const base = [POOL_9, SNOOKER_12, BLACKBALL_6][Math.floor(rand() * 3)] ?? POOL_9;
+      const set =
+        base === POOL_9 ? POOL_BALLS : base === SNOOKER_12 ? SNOOKER_BALLS : BLACKBALL_BALLS;
+      const odd = (p: (typeof base.pockets)["corner"]) => ({
+        ...p,
+        jawRadiusM: rand() < 0.5 ? 0 : p.jawRadiusM * rand(),
+        facingAngleRad: Math.PI * (0.5 + 0.49 * rand()),
+      });
+      const table: TableInput = {
+        ...base,
+        pockets: { corner: odd(base.pockets.corner), middle: odd(base.pockets.middle) },
+      };
+      let geometry;
+      try {
+        geometry = buildTableGeometry(table);
+      } catch {
+        continue; // A facing that never reaches the drop is refused.
+      }
+      if (geometry.arcs.some((a) => a.id.endsWith("-end"))) capped++;
+      const { diameterM, massKg } = set.object;
+      const radiusM = diameterM / 2;
+      const { widthM: W, lengthM: L } = table.playingArea;
+      const pocket = geometry.pockets[Math.floor(rand() * 6)];
+      if (!pocket) continue;
+      const x = W * (0.1 + 0.8 * rand());
+      const y = L * (0.1 + 0.8 * rand());
+      const across = 2.4 * pocket.radiusM * (rand() - 0.5);
+      const input: SimInput = {
+        table,
+        cloth: MEDIUM,
+        balls: [{ id: "cue", x, y, radiusM, massKg }],
+        ballRestitution: set.restitution,
+        shot: {
+          ballId: "cue",
+          aimAngleRad: Math.atan2(pocket.centre.y + across - y, pocket.centre.x - across - x),
+          speedMps: 0.5 + 7 * rand(),
+          tipOffset: { side: 0.7 * (rand() - 0.5), vertical: 0.7 * (rand() - 0.5) },
+        },
+        models: { ballBall: frictionalBallBall(BALL_BALL_FRICTION), cushion: mathavanCushion },
+      };
+      checkInvariants(simulate(input), input);
+      shots++;
+    }
+    expect(capped).toBeGreaterThan(300);
   });
 });

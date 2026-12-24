@@ -1,4 +1,4 @@
-import { resolveCustomTable, validateTable } from "@baize/tables";
+import { TABLE_PRESETS, resolveCustomTable, validateTable } from "@baize/tables";
 import type { CustomTableFields } from "@baize/tables";
 import fc from "fast-check";
 import { describe, expect, test } from "vitest";
@@ -196,6 +196,29 @@ describe("buildTableGeometry", () => {
     const prepared = prepareTable(SNOOKER_12);
     expect(prepared.kind).toBe("prepared-table");
     expect(prepared.geometry).toEqual(buildTableGeometry(SNOOKER_12));
+  });
+
+  test("a facing that ends short of the drop for a ball gets an end to touch, others do not", () => {
+    const ends = (g: TableGeometry) => g.arcs.filter((a) => a.id.endsWith("-end"));
+    for (const table of TABLE_PRESETS) expect(ends(buildTableGeometry(table))).toEqual([]);
+    const flat: TableInput = {
+      ...POOL_9,
+      pockets: { ...POOL_9.pockets, middle: { ...POOL_9.pockets.middle, facingAngleRad: 2.9 } },
+    };
+    const g = buildTableGeometry(flat);
+    expect(ends(g).map((a) => a.id)).toEqual([
+      "facing-middle-l-a-end",
+      "facing-middle-l-b-end",
+      "facing-middle-r-a-end",
+      "facing-middle-r-b-end",
+    ]);
+    for (const end of ends(g)) {
+      const facing = g.segments.find((s) => end.id === `${s.id}-end`);
+      expect(end.centre).toEqual(facing?.b);
+      expect(end.radiusM).toBe(0);
+      // From square to the facing, round the far side of its end.
+      expect([end.from, end.to]).toContainEqual(facing?.normal);
+    }
   });
 
   test("rejects impossible tables with a clear error", () => {
