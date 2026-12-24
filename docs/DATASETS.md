@@ -491,8 +491,9 @@ Still not found, or found wrong:
 
 - grey or white cloth beside rails and floors of the same grey (three of the five screenshots);
 - cloth and rail of nearly the same colour (red cloth, reddish wood): the rail's outer edge is
-  taken;
-- a side out of view, or a corner more than 35 % outside (two screenshots);
+  taken (partly fixed on 2026-12-24, see below);
+- a side out of view, or a corner more than 35 % outside (two screenshots; 60 % since 2026-12-24,
+  see below);
 - a table that covers less than about 4 % of the picture (11 of the 14 pix2pockets misses are such
   wide shots, and ten of them give no table);
 - a plain thing of a table's proportions with two dark corners, or seen so that fewer than three
@@ -500,6 +501,28 @@ Still not found, or found wrong:
 
 To repeat it: `test/realSet.test.ts` and `test/renderedSet.test.ts` in `packages/vision` (see
 its README).
+
+### Second round (2026-12-24)
+
+The first frame of a clip the owner filmed gave no table: black polished rails that mirror the blue
+cloth, and a near corner half a picture outside. Three changes: the top of a far cushion is known as
+cloth behind its dark face, a rail of nearly the cloth's colour is no longer taken for cloth, and
+corners may lie up to 60 % outside.
+
+| Set | Pictures | Before: right / wrong / none | Now |
+| --- | --- | --- | --- |
+| pix2pockets | 231 | 217 / 2 / 12 | 217 / 1 / 13 |
+| Instagram screenshots, by eye | 33 | 28 / 2 / 3 | 30 / 2 / 1 |
+| Rendered, first 300, all of them | 300 | 110 / 32 / 158 | 115 / 39 / 146 |
+| Rendered, next 300, all of them | 300 | 101 / 25 / 174 | 107 / 30 / 163 |
+| Rooms without a table | 1,296 | 12 reported | 11 reported |
+
+- The owner's frame: every corner that can be seen is within 10 px of where it was marked by hand
+  (1080 x 1920 px), the one outside the picture within 35 px.
+- More wrong tables in the rendered pictures: most of the new ones are 5 to 10 % off, a corner or
+  two to drag; before, those pictures gave nothing to drag.
+- These sets were all looked at while choosing the rules, so the figures are not a fresh test.
+- Still missed: two screenshots with grey cloth, and one with white cloth beside white rails.
 
 ## Credits and attribution for the shipped model
 

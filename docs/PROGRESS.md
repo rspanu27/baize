@@ -317,3 +317,42 @@ Known gaps:
 - Grey or white cloth beside rails or a floor of the same grey, red cloth on reddish wood, and
   tables with a whole side out of view (docs/DATASETS.md).
 - Not measured on the owner's own photos, nor timed on a phone.
+
+## Phase 7 again: clips filmed by hand (task 7.13, finished 2026-12-24)
+
+Asked for by the owner, whose own clip gave no shot at all: held in the hand, the cue and an arm over
+the balls, a cue ball that mirrors the blue cloth, and a near corner far outside the picture.
+
+What is new:
+- The camera's movement is followed from the table's edges, frame by frame.
+- Balls are matched to what is seen all together, by place and colour, through blur, shadows and
+  things that cross them. A ball that is covered for long is given up and found again.
+- A shot starts when the cue ball starts, and is kept when the clip ends before it does.
+- The fit no longer settles on a wrong shot, and where it is still off, trails, ghost ball, slow
+  motion and roles all follow the tracked balls.
+- The owner's clip gives its one shot, from the strike to the last ball, the 7 potted.
+
+Measured on drawn clips with a known truth (`packages/vision/test/clipSet.ts`). Clips 200 to 247
+were not looked at while the tracker was written:
+
+| 48 clips, 200 to 247 | Before | Now | Target |
+| --- | --- | --- | --- |
+| A moving ball within two radii | 49.9 % of frames | 95.2 % | 95 % |
+| Exactly one shot found | 25 | 47 | |
+| Start within 2 frames | | 47 | all |
+| End within 0.5 s, where it can be told | | 20 of 20 | all |
+| Speed within 10 % | 12 | 44 | all |
+
+The two sets that were looked at stand at 93 and 89 %. The clips are simpler than real ones, so
+these are best-case figures.
+
+Independent review: two high findings (a ball found again could fly off with its old speed; a potted
+ball's shot ended too late), five medium and six low. All are closed. Going through the rules without
+a test, one did nothing on 144 clips and the owner's, and was removed; every other now has a short
+clip that fails without it. The fixes were checked by tests and by measurement, not by a second
+review.
+
+Known gaps:
+- One real clip only. Labelled clips from the owner's table are still wanted (task 7.11).
+- Two balls in line with a low camera can still be swapped.
+- Clips were not tried in Safari or Firefox, nor on a phone.

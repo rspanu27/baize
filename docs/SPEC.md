@@ -313,10 +313,11 @@ Each phase ends with: all checks green in CI, a short demo note in `docs/PROGRES
 - **9-ball runout:** the lowest-numbered ball first. Value: chance of clearing the table (the 9 ends it).
 - **8-ball and blackball:** the player's group, then the 8 or the black. Value: chance of clearing.
 - **Straight pool (15 balls):** any ball. Value: balls potted.
-- Rules beyond these (other fouls, ball in hand, push-outs, free balls, nominating) are not modelled. Basic fouls: hitting a ball that is not on first, missing every ball, potting the cue ball, potting a ball that is not on (snooker), and (pool) no ball reaching a cushion or a pocket after the contact.
+- With the cue ball in hand (anywhere, behind the line, or in the D, as the game has it) the planner also says where to put it.
+- Rules beyond these (other fouls, push-outs, free balls, nominating) are not modelled. Basic fouls: hitting a ball that is not on first, missing every ball, potting the cue ball, potting a ball that is not on (snooker), and (pool) no ball reaching a cushion or a pocket after the contact.
 
 ### How it works
-1. **Shots** are generated for each ball that is on and each pocket it can reach: the ghost-ball line, refined with the simulator so throw and squirt are allowed for; then a spread of speeds and tip positions (stun, follow, draw, side). Blocked lines and impossible cuts are skipped. Later: kicks off a cushion, combinations, plants.
+1. **Shots** are generated for each ball that is on and each pocket it can reach: the ghost-ball line, refined with the simulator so throw and squirt are allowed for; then a spread of speeds and tip positions (stun, follow, draw, side). Blocked lines and impossible cuts are skipped. Where no direct pot is good: kicks and banks off one or two cushions, combinations (plants) of two or three balls, and caroms (cannons).
 2. **Pot chance** comes from the simulator: the range of aim angles that still pots the ball (found by searching the angle) against the player level's aim error, together with speed error. Player levels hold an aim, a speed and a tip-height error; their values are estimates, marked as such. The aim error grows with power, spin and a cue raised over a cushion or a ball.
 3. **Position** is scored by what the rest of the run is worth from where the cue ball stops, under the player's errors in speed, tip height and aim.
 4. **Search** goes over shot sequences, a few shots deep, scored by expected value (pot chance times value, compounded along the route), with a fast geometric estimate of the rest of the run at the end of the route. Every shot is shown with its power, spin and tip position.

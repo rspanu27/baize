@@ -122,7 +122,7 @@ interface DiagramDoc {
     aimAngleRad: number;
     tipOffset: { side: number; vertical: number };     // fraction of ball radius
     speedMps: number;                                  // cue-ball speed just after the strike
-    elevationRad?: number;                             // reserved; must be 0 or absent in v1
+    elevationRad?: number;                             // cue raised from level, 0 to 30 degrees; absent: level
   };
   annotations: Annotation[];
   source?: { kind: 'manual' | 'photo' };
@@ -176,7 +176,7 @@ interface Segment {
 }
 ```
 
-- Invalid input (overlapping balls beyond tolerance, ball outside the table, non-zero elevation, tip offset past the miscue limit, non-finite numbers) throws `SimInputError` with a code.
+- Invalid input (overlapping balls beyond tolerance, ball outside the table, a cue raised by more than 30 degrees, tip offset past the miscue limit, non-finite numbers) throws `SimInputError` with a code.
 - Hitting a cap does not throw. The result carries what was simulated plus `status`, so the editor can draw it with a warning.
 - Every path piece is a parabola, so it converts exactly to an SVG quadratic Bezier with control point `r0 + v0*T/2`.
 
@@ -191,9 +191,11 @@ Ball: radius `R`, mass `m`, inertia `2/5 m R^2`. Slip of the contact point on th
 | spinning | none | `2 R |omega_z| / (5 mu_sp g)`, then stationary |
 | stationary, pocketed | none | never |
 
-- Vertical spin decays linearly at `5 mu_sp g / (2R)` in every state and is clamped at zero. It does not affect translation in v1 (no swerve).
+- Vertical spin decays linearly at `5 mu_sp g / (2R)` in every state and is clamped at zero. It does not affect translation.
 - `mu_s`, `mu_r`, `mu_sp` come from `ClothInput`. `g` is `SimParams.gravity`. The engine holds no cloth or table constants.
 - State after any impulse is classified from `|v|`, `|u|` and `|omega_z|` against tolerances.
+
+- **Swerve** needs no motion of its own: a raised cue gives the ball spin about its direction of travel (`strike.ts`), the slip `u` then points off that direction, and the slide bends the path as in the table above.
 
 **The one structural rule: constant acceleration vector per segment.** Positions are therefore quadratic in time for every state, which is all the event maths assumes.
 
@@ -217,7 +219,7 @@ Level cue. `speedMps` is the cue-ball speed after the strike, along the aim dire
 - **Arcs:** convex circular arcs (jaw knuckles). Radius 0 is a sharp jaw point.
 - **Pocket zones:** one drop circle per pocket.
 
-Rails are cut back at each pocket by the mouth width. Each jaw is a knuckle arc (`jawRadiusM`, turning from the rail direction to the facing direction) followed by a straight facing that runs until it meets the drop circle, so the boundary is closed by construction. Pool jaws have a near-zero radius; snooker, blackball and Chinese 8-ball jaws have a large one. The custom-table jaw style only picks defaults for these numbers. Middle pockets sit on the long rails (`x = 0` and `x = W`) at `y = L/2`. Order and ids are stable (`rail:left-lower`, `jaw:corner-bl:a`, ...).
+Rails are cut back at each pocket by the mouth width. Each jaw is a knuckle arc (`jawRadiusM`, turning from the rail direction to the facing direction) followed by a straight facing that runs until it meets the drop circle, so the boundary is closed by construction. On a pocket of ordinary shape a ball touching the end of the facing is in the drop circle already; where it would not be (facings nearly in line with the rail, or nearly square to it), the end is a point the ball can touch, or it could slip through between the two. Pool jaws have a near-zero radius; snooker, blackball and Chinese 8-ball jaws have a large one. The custom-table jaw style only picks defaults for these numbers. Middle pockets sit on the long rails (`x = 0` and `x = W`) at `y = L/2`. Order and ids are stable (`rail:left-lower`, `jaw:corner-bl:a`, ...).
 
 Cushion contact uses the real nose: a ball touches a nose of height `h` when its centre is `sqrt(R^2 - (h - R)^2)` from the nose line, computed per ball.
 
@@ -275,7 +277,7 @@ Contacts closing faster than `INELASTIC_SPEED` are never touched by the solver; 
 
 A pair can be left closing: a ball sliding through a slot of its own width between two others closes on both at once, and an impulse off either pushes it onto the other. Such a pair is marked and counts as resting contact from that instant, so it only collides again once it has pressed in by the penetration bound, and time moves on. Jaws are not part of the cluster, so a ball between a jaw and a still ball would be handed to and fro between the two at one instant. When a ball comes back to a cushion or jaw in the same instant, the cushion keeps the last word and the balls touching it are marked instead: a cushion has ends that a ball pressed in by less than the bound could slip past, a ball has none. With nothing else pressing on the slot its balls can sink into each other, over a shot, by about the overlap they started with plus a micrometre or two (a third ball driven into it by hand: up to 0.26 mm; the most in a plain shot: 23 micrometres).
 
-A straight rail does not count a crossing beyond its own ends. A ball that comes from a jaw onto the end of the rail already touching is therefore looked at again from the moment it is on the rail (`ballSegmentTime`), and the same goes the other way, from a rail into the range of a jaw (`ballArcTime`).
+A straight rail does not count a crossing beyond its own ends. A ball that comes from a jaw onto the end of the rail already touching is therefore looked at again from the moment it is on the rail (`ballSegmentTime`), and the same goes the other way, from a rail into the range of a jaw (`ballArcTime`). A rail takes no notice of a ball whose centre is behind its nose line, in the mouth of a pocket, unless the ball is on its way out, clears the nose and is turned back by its spin before its state of motion changes.
 
 A ball left with no speed into a cushion but with friction pushing it in is held by the cushion in the same spirit: the inward part of its acceleration is removed.
 
@@ -343,6 +345,8 @@ The planner does not choose the physics. It is handed a **shot runner**, a funct
 | `shots.ts` | Shot candidates for one position: aim refined with the runner, the pot window by searching the aim angle, variants, pot chance; `remeasureChance` |
 | `position.ts` | The value of the position a pot leaves |
 | `search.ts` | Search over shot sequences with a simulation budget, reporting the best route so far |
+| `inhand.ts` | Where to put a cue ball in hand |
+| `indirect.ts` | Kicks, banks, combinations and caroms, where the direct pots are poor |
 | `safety.ts` | Safety candidates and their score |
 | `rate.ts` | Rating of one given shot (pot chance and the position it leaves) |
 
@@ -360,6 +364,7 @@ The game is inferred from the ball set (snooker sets, 9-ball rack, 8-ball and bl
 
 ### Shots, chance and position
 
+0. With the cue ball in hand (`inhand.ts`): places behind each open ball that is on, on its line into the pocket and up to 45 degrees off it, and a grid over a small area, are ranked by `runValue`; the first shot is searched from the best six that lie apart.
 1. For each ball on and each pocket: the aim point in the pocket mouth, the ghost ball, skipped if a line is blocked or the cut is beyond 80 degrees; pairs ranked by the geometric estimate and only the best few go on to the simulator.
 2. For each kept pair: the aim angle is refined with the runner (secant steps on where the object ball crosses the pocket line) for a stun shot at a middle speed; the pot window is the range of aim angles that still pots, found by bisection on each side.
 3. Variants: a spread of speeds and tip positions, each re-centred in one or two runner calls, sharing the window width of the pair for ranking. The shots the search keeps have their window measured again with their own speed and tip, around their own aim (`remeasureChance`).
@@ -519,3 +524,7 @@ Settled now, the rest at the start of the phase (task 7.1):
 | 2026-12-24 | Balls are matched to what is seen all together, by distance and colour, instead of each to the nearest shape. The colour is compared with the cloth mixed in as a moving ball's blur would. A ball at rest may not start off towards the ball that hit it, thin shapes are not balls, and a shape that mirrors or shades the cloth counts only next to a surer one. | On the owner's clip the cue, shadows and the reflection of the cloth in the cue ball were all taken for balls, and cue ball and object ball changed places when they met. The rules for the cloth's reflection, thin shapes, colour and the direction of a hit each have a test that fails without them. |
 | 2026-12-24 | A shot starts when the cue ball leaves rest whatever the other balls seem to do, and one cut off by the end of the clip is kept and marked. A lost ball counts as stopped when it was last seen. | One ball wrongly seen moving hid the whole shot, and a ball lost under a hand made a shot last to the end of the clip. |
 | 2026-12-24 | The physics fit starts from a coarse grid of speeds and cuts, counts frames that disagree badly only a little, and trusts the start of the shot more than its end. Where the fit is still more than 2 cm from what was seen, the overlays draw the tracked balls, not the simulated ones. | The search used to settle on a wrong shot in half of the simulated tests. A path drawn beside the ball is worse than a slightly rough one that follows it. |
+| 2026-12-24 | A straight cushion also looks at a ball that starts behind its nose line when the ball comes out and is turned back (`ballSegmentTime`), and a facing that ends where a ball is not yet in the drop gets an end to touch (`buildTableGeometry`). | The planner found a cue ball that rattled out of a middle pocket of the 6 ft snooker table with topspin, curved back and left the table through the rail. The second closes K2: 527 of 85,512 shots at jaws of odd shapes left the table before, none after. No preset and no custom table of the editor gets such an end, so their geometry is the same to the bit. |
+| 2026-12-24 | The planner also tries two cushions, three balls in a row and the cue ball off one ball onto another. Each kind's straight-line estimate is scaled by what the simulator made of it, so that the few that are simulated are the most promising of all kinds. With the cue ball in hand it searches from the best few places. | Over 120 nine-ball layouts the new kinds add 0.06 ± 0.03 balls to a visit, and nothing measurable in eight-ball and snooker: they matter where nothing else is on. In hand, a visit is worth two to three times what it is from where the ball lies. |
+| 2026-12-24 | The cue can be raised by 0 to 30 degrees (task 3.10, skipped in phase 3). The strike is the impulse of the level cue turned downwards; the cloth takes the downward part. The error code `elevation-not-supported` is now `elevation-out-of-range`. The document format is unchanged: it had the field from the start. The editor reads the ghost ball and the cut of a bent path from the simulation. The planner still plans level cues only. | A raised cue with side is how a ball is bent round another. 30 degrees is where the hop off the table, which is not modelled, stops being small for a firm hit (a design limit, not a measured one). The direction the ball ends up in agrees with Coriolis's rule to rounding error. |
+| 2026-12-24 | Table finder (task 5.17): cloth seen again behind the dark face of a cushion is the cushion's top, and the rail begins where that ends, however weak that edge is; a rail of nearly the cloth's colour is told by the strip before its far edge not being cloth for certain; corners may lie up to 60 % of the photo's size outside it (35 % before). | The owner's clip showed all three at once: black polished rails that mirror a blue cloth, and a near corner half a picture outside. Of the five screenshots still missed, two are now right. Figures in docs/DATASETS.md. |

@@ -31,7 +31,7 @@ videos you import are never uploaded or stored.
   load).
 - **Position-play planner:** given a layout, it searches with the simulator for a route through
   the balls (which ball, which pocket, how to hit it and where the cue ball should stop) for
-  snooker break-building and pool runouts, with kicks, banks and combinations where no
+  snooker break-building and pool runouts, with kicks, banks, combinations and caroms where no
   direct pot is good, and suggests safeties when nothing is on. It can also
   rate a shot you set up yourself.
 - **Video overlays:** load a clip of a shot from a still camera, and the balls are tracked and
