@@ -405,7 +405,8 @@ took the cue ball, which lay in the shade, for the 10, and the 15 for the cue ba
 What is new:
 - The ball that moves first is taken as the cue ball when the marked one was not struck. The two
   swap names and the results say so. A cue ball marked by hand is never changed, and placing the
-  table again starts from the names as they ended up, so that a wrong swap can be put right.
+  table again starts from the names as they ended up (until a corner is moved, which names the balls
+  afresh), so that a wrong swap can be put right.
 - The tracker finds a struck ball sooner when only its white top shows, gives it the right speed when
   it was missed for a few frames, and does not look for it farther off than a shot can take it.
 
@@ -438,7 +439,7 @@ Known gaps:
 - Elsewhere a wrong name mostly stays as it is where the clip does not show clearly which ball went
   first, or where the shot begins in its first quarter of a second.
 - A rightly named cue ball is changed when a hand hides it until the ball it hit has come back past
-  its place off a cushion (30 of 1,138 simulated shots with a covered cue ball). A rule against it was
+  its place off a cushion (20 to 30 of 1,138 simulated shots with a covered cue ball). A rule against it was
   tried and taken out: it left 26 more of the 978 wrong names as they were. Marking the cue ball by
   hand settles it.
 - The drawn clips have no hands or bodies; those cases are tested one by one
