@@ -44,7 +44,10 @@ export interface FitResult {
   /** Clip time of the strike, seconds (positions seen in a frame are compared at frame time minus this). */
   readonly strikeS: number;
   readonly result: SimResult;
-  /** Root-mean-square distance between the simulated and the seen positions, metres. */
+  /**
+   * Root-mean-square distance between where moving balls were seen and the simulation, metres,
+   * the farthest tenth left out (positions the tracker got wrong).
+   */
   readonly rmsM: number;
   readonly evaluations: number;
 }
@@ -53,7 +56,21 @@ export interface FitResult {
 const MAX_TIP = MAX_TIP_OFFSET;
 /** Earliest strike considered before the one the first moves point back to, seconds. */
 const STRIKE_MARGIN_S = 0.03;
-/** A seen position further than this many radii from the simulation counts only this far. */
+/**
+ * A seen position this many radii from the simulation counts half of what any wrong one can.
+ * The tracker is now and then wrong by a lot, mostly for the frame or two of a collision, just
+ * where the fit begins: such a position must not pull the shot towards it.
+ */
+const DOUBT_RADII = 1;
+/**
+ * Positions this long after the first contact count half as much as those before it. A few
+ * millimetres in where the balls stood put them elsewhere after a few collisions, whatever the
+ * strike: the strike shows in the beginning.
+ */
+const FADE_S = 0.5;
+/** For the reported distance: this share of the positions, the farthest, is left out ... */
+const LEFT_OUT = 0.1;
+/** ... and the others count at most this far, radii. */
 const CAP_RADII = 4;
 /** How steeply a strike time outside its frames is pushed back, metres of error per second. */
 const STRIKE_WALL = 10;
@@ -63,25 +80,45 @@ const SQUIRT_PROBE = 0.2;
 /**
  * The search. A shot is chaotic: after a collision or two, a hair's difference in the strike
  * puts every ball elsewhere, so fitting the whole shot from a rough guess ends in one of many
- * wrong answers. The shot is therefore fitted from its beginning: first the cue ball's own run
- * up to the first contact, from several tip heights; then a little past the contact, from each
- * of those with left, no and right side; then further and further, keeping the best few each
- * time.
+ * wrong answers. The shot is therefore fitted from its beginning. The first guesses are a grid:
+ * the directions the cue ball was seen to take, and those that hit the first ball to move, each
+ * at speeds from below to well above what was seen (a ball seen only after a contact has lost
+ * some). The best of them, by how they explain the moment round the first contact, are refined
+ * with follow and draw; then a little past the contact with left, no and right side; then
+ * further and further, keeping the best few each time.
  */
-const FIRST_HEIGHTS = [-0.35, 0, 0.35];
+const CUTS = [-0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9];
+const SPEEDS = [0.6, 0.8, 1, 1.2, 1.45, 1.75, 2.2];
+/** The grid is judged up to this long after the first contact, seconds; this many are refined. */
+const GRID_PAST_S = 0.12;
+const GRID_KEEP = 4;
+const FIRST_HEIGHTS = [-0.3, 0, 0.3];
 const FIRST_SIDES = [-0.2, 0, 0.2];
-const FIRST_RUNS = 70;
+const FIRST_RUNS = 50;
 /** How far past the first contact each round looks, seconds; how many it keeps; its runs each. */
 const ROUNDS: readonly { readonly pastS: number; readonly keep: number; readonly runs: number }[] =
   [
-    { pastS: 0.2, keep: 5, runs: 60 },
+    { pastS: 0.25, keep: 5, runs: 60 },
     { pastS: 0.6, keep: 4, runs: 70 },
     { pastS: 1.5, keep: 3, runs: 80 },
     { pastS: Number.POSITIVE_INFINITY, keep: 2, runs: 120 },
   ];
+/** Speeds are looked at for this long after the cue ball was first seen moving, seconds. */
+const FASTEST_WITHIN_S = 0.15;
 /** Final polish of the best ones: a fresh, smaller simplex each time. */
 const POLISH = [0.5, 0.2, 0.1];
 const POLISH_RUNS = 120;
+
+/** Where a ball was seen in a frame. */
+interface Seen {
+  readonly t: number;
+  /** Index of the ball. */
+  readonly index: number;
+  readonly x: number;
+  readonly y: number;
+  readonly moving: boolean;
+  readonly weight: number;
+}
 
 interface Params {
   /** The direction the cue ball sets off in. */
@@ -163,6 +200,25 @@ function minimise(
   return { best: best.v, value: best.y, evals };
 }
 
+/** The fastest any ball was seen to go from one frame to the next before `untilS`, m/s. */
+function fastestSeen(frames: readonly TrackedFrame[], untilS: number): number {
+  const speeds: number[] = [];
+  for (let i = 1; i < frames.length; i++) {
+    const now = frames[i] as TrackedFrame;
+    const before = frames[i - 1] as TrackedFrame;
+    if (now.timeS > untilS) break;
+    for (const b of now.balls) {
+      const was = before.balls.find((o) => o.id === b.id);
+      if (!b.seen || !was || (!was.seen && was.state !== "rest")) continue;
+      const dt = Math.max(1e-6, now.timeS - before.timeS);
+      speeds.push(Math.hypot(b.x - was.x, b.y - was.y) / dt);
+    }
+  }
+  speeds.sort((p, q) => q - p);
+  // The second fastest: one wrong position gives two wrong speeds at worst, and one is common.
+  return speeds[1] ?? speeds[0] ?? 0;
+}
+
 export function fitShot(input: FitInput): FitResult | undefined {
   const { frames, cueBallId } = input;
   const cueStart = input.balls.find((b) => b.id === cueBallId);
@@ -173,11 +229,12 @@ export function fitShot(input: FitInput): FitResult | undefined {
   });
   const R = input.ballSet.object.diameterM / 2;
   const cap = CAP_RADII * R;
+  const doubt2 = (DOUBT_RADII * R) ** 2;
 
   // Where each ball was seen, frame by frame. A ball at rest counts too (the simulation must
   // leave it alone), but the error is reckoned per position of a moving ball: otherwise a
   // table full of balls that nothing touches would make any fit look good.
-  const seen: { t: number; index: number; x: number; y: number; moving: boolean }[] = [];
+  const seen: Seen[] = [];
   const cueIndex = balls.findIndex((b) => b.id === cueBallId);
   // The first moment another ball moves: before it, only the cue ball's own run matters.
   const firstOther = frames.find((f) =>
@@ -190,7 +247,9 @@ export function fitShot(input: FitInput): FitResult | undefined {
       if (b.state === "pocketed" || b.state === "lost" || b.state === "hidden") return;
       const index = balls.findIndex((x) => x.id === b.id);
       if (index < 0) return;
-      seen.push({ t: f.timeS, index, x: b.x, y: b.y, moving: b.state === "moving" });
+      const past = Number.isFinite(contactS) ? Math.max(0, f.timeS - contactS) : 0;
+      const weight = 1 / (1 + past / FADE_S);
+      seen.push({ t: f.timeS, index, x: b.x, y: b.y, moving: b.state === "moving", weight });
     });
   }
 
@@ -251,7 +310,10 @@ export function fitShot(input: FitInput): FitResult | undefined {
     squirt = Math.atan2(Math.sin(off), Math.cos(off)) / (SQUIRT_PROBE * 0.999);
   }
 
-  /** Mean squared distance between the simulated and the seen positions before `untilS`. */
+  /**
+   * How far the simulated positions are from the seen ones before `untilS`: the mean squared
+   * distance while they are near, levelling off for those that are not (`DOUBT_RADII`).
+   */
   const distance = (
     p: Params,
     untilS: number,
@@ -267,7 +329,7 @@ export function fitShot(input: FitInput): FitResult | undefined {
     for (const s of seen) {
       if (s.t >= untilS) break;
       if (onlyCue && s.index !== cueIndex) continue;
-      if (s.moving) used++;
+      if (s.moving) used += s.weight;
       const t = s.t - p.strike;
       if (t !== cachedT) {
         samples = sampleAt(result, t);
@@ -275,10 +337,22 @@ export function fitShot(input: FitInput): FitResult | undefined {
       }
       const at = samples[s.index];
       if (!at) continue;
-      const d = Math.min(cap, Math.hypot(at.position.x - s.x, at.position.y - s.y));
-      sum += d * d;
+      const d2 = (at.position.x - s.x) ** 2 + (at.position.y - s.y) ** 2;
+      sum += (s.weight * (d2 * doubt2)) / (d2 + doubt2);
     }
     return { value: sum / Math.max(1, used), result };
+  };
+  /** How far the simulation is from where moving balls were seen: see `LEFT_OUT`. */
+  const typical = (p: Params, result: SimResult): number => {
+    const off = seen
+      .filter((s) => s.moving)
+      .map((s) => {
+        const at = sampleAt(result, s.t - p.strike)[s.index];
+        return at ? Math.hypot(at.position.x - s.x, at.position.y - s.y) : cap;
+      })
+      .sort((a, b) => a - b);
+    const kept = off.slice(0, Math.max(1, Math.ceil((1 - LEFT_OUT) * off.length)));
+    return Math.sqrt(kept.reduce((a, d) => a + Math.min(cap, d) ** 2, 0) / kept.length);
   };
   /** The cost of a guess: the distance, and steep walls round what a strike can be. */
   const walls = (p: Params): number => {
@@ -307,19 +381,46 @@ export function fitShot(input: FitInput): FitResult | undefined {
     (0.3 / fps) * k,
   ];
 
-  // The cue ball's own run, from several tip heights (no side: it hardly shows before a cushion).
-  let found: Found[] = FIRST_HEIGHTS.map((height) => {
-    const from = [direction0, speed0, Math.min(strikeTo, Math.max(strikeFrom, strike0)), height];
-    const toParams = (x: readonly number[]) =>
-      fromVec([x[0] as number, x[1] as number, x[3] as number, 0, x[2] as number]);
-    const m = minimise(
-      (x) => distance(toParams(x), contactS, true).value + walls(toParams(x)),
-      from,
-      [0.01, speed0 * 0.1, 0.5 / fps, 0.12],
-      FIRST_RUNS,
-    );
-    return { v: toVec(toParams(m.best)), y: m.value };
-  });
+  // The grid of first guesses.
+  const directions = cueTrack
+    .slice(0, 3)
+    .map((p) => Math.atan2((p.b?.y ?? 0) - cueStart.y, (p.b?.x ?? 0) - cueStart.x));
+  const hit = firstOther?.balls.find((b) => b.id !== cueBallId && b.state === "moving");
+  const target = hit && input.balls.find((b) => b.id === hit.id);
+  if (target) {
+    const far = Math.hypot(target.x - cueStart.x, target.y - cueStart.y);
+    const straight = Math.atan2(target.y - cueStart.y, target.x - cueStart.x);
+    for (const cut of CUTS) directions.push(straight + Math.asin(Math.min(1, (2 * R * cut) / far)));
+  }
+  const fastest = fastestSeen(frames, a.t + FASTEST_WITHIN_S);
+  const base = Math.max(0.1, fastest, speed0);
+  const early = Number.isFinite(contactS) ? contactS + GRID_PAST_S : a.t + 3 * GRID_PAST_S;
+  const guesses = directions
+    .flatMap((direction) =>
+      SPEEDS.map((k) => {
+        const speed = k * base;
+        // Back from the first place it was seen moving, at that speed.
+        const back = a.b ? Math.hypot(a.b.x - cueStart.x, a.b.y - cueStart.y) / speed : 0;
+        const strike = Math.min(strikeTo, Math.max(strikeFrom, a.t - back));
+        const p = { direction, speed, vertical: 0, side: 0, strike };
+        return { p, y: distance(p, early, false).value };
+      }),
+    )
+    .sort((p, q) => p.y - q.y)
+    .slice(0, GRID_KEEP);
+  let found: Found[] = guesses
+    .flatMap(({ p }) =>
+      FIRST_HEIGHTS.map((vertical) => {
+        const cost = (x: number[]) => {
+          const q = fromVec(x);
+          return distance(q, early, false).value + walls(q);
+        };
+        const m = minimise(cost, toVec({ ...p, vertical }), steps(p.speed, 2), FIRST_RUNS);
+        return { v: m.best, y: m.value };
+      }),
+    )
+    .sort(better)
+    .slice(0, GRID_KEEP);
 
   // Then past the first contact, further each round. Without a contact the first round already
   // covers everything.
@@ -367,7 +468,7 @@ export function fitShot(input: FitInput): FitResult | undefined {
     shot: { aimAngleRad, speedMps, tipOffset },
     strikeS: best.strike,
     result: final.result,
-    rmsM: Math.sqrt(final.value),
+    rmsM: typical(best, final.result),
     evaluations,
   };
 }

@@ -1,5 +1,3 @@
-import { sampleAt } from "@baize/physics";
-import type { BallSample } from "@baize/physics";
 import type { BallKind } from "@baize/tables";
 import { tableToImage } from "@baize/vision";
 import { ballLook } from "../../view/ballLook";
@@ -13,8 +11,8 @@ import { haloFor, overlayUnit, tracePolyline, traceRoundRect } from "./canvas";
 import type { Ctx2D, PxPoint } from "./canvas";
 import { drawBall, drawMinimapBackground } from "./minimap";
 import { EDGE_MARGIN } from "./minimapLayout";
-import { pathUpTo, prepare, radiusOf, toPicture } from "./prepare";
-import type { BallTrail, Prepared, PreparedShot } from "./prepare";
+import { ballsAt, pathUpTo, prepare, radiusOf, toPicture } from "./prepare";
+import type { BallAt, BallTrail, Prepared, PreparedShot } from "./prepare";
 import { SLOW_RATE } from "./timeline";
 
 /**
@@ -109,7 +107,7 @@ function trailColour(trail: BallTrail, colours: ThemeColours): string {
 function trailLines(
   trails: readonly BallTrail[],
   simT: number,
-  samples: readonly BallSample[],
+  samples: readonly BallAt[],
   colours: ThemeColours,
   place: (trail: BallTrail, x: number, y: number) => PxPoint | undefined,
   /** The path's points: already in the first frame's picture (moved by this), or on the table. */
@@ -119,8 +117,7 @@ function trailLines(
 ): Line[] {
   return trails.map((trail) => {
     const s = samples[trail.track];
-    const current =
-      s && s.state !== "pocketed" ? place(trail, s.position.x, s.position.y) : undefined;
+    const current = s && !s.gone ? place(trail, s.x, s.y) : undefined;
     const points =
       space !== "table"
         ? pathUpTo(trail.picture, simT, current, (x, y) => space({ x, y }))
@@ -232,17 +229,17 @@ export function followCamera(analysis: ClipAnalysis, t: number): (p: PxPoint) =>
   };
 }
 
-/** The balls on the minimap: from the fit during a shot, else from the nearest tracked frame. */
+/** The balls on the minimap: as the paths have them during a shot, else from the nearest frame. */
 export function minimapBalls(
   analysis: ClipAnalysis,
   ps: PreparedShot | undefined,
   clipTimeS: number,
-  samples: readonly BallSample[] | undefined,
+  samples: readonly BallAt[] | undefined,
 ): { kind: BallKind; x: number; y: number }[] {
   if (ps && samples && clipTimeS <= ps.shot.endS) {
     return samples
-      .filter((s) => s.state !== "pocketed")
-      .map((s) => ({ kind: ps.kindOf.get(s.id) ?? "cue", x: s.position.x, y: s.position.y }));
+      .filter((s) => !s.gone)
+      .map((s) => ({ kind: ps.kindOf.get(s.id) ?? "cue", x: s.x, y: s.y }));
   }
   const frame = nearestFrame(analysis, clipTimeS);
   if (!frame) return [];
@@ -259,7 +256,7 @@ function drawMinimap(
   ps: PreparedShot | undefined,
   clipTimeS: number,
   simT: number,
-  samples: readonly BallSample[] | undefined,
+  samples: readonly BallAt[] | undefined,
   u: number,
 ): void {
   const layout = prepared.minimap;
@@ -337,7 +334,7 @@ export function drawOverlay(
   const index = currentShotIndex(analysis, clipTimeS);
   const ps = index >= 0 ? prepared.shots[index] : undefined;
   const simT = ps ? clipTimeS - ps.shot.strikeS : 0;
-  const samples = ps ? sampleAt(ps.shot.result, simT) : undefined;
+  const samples = ps ? ballsAt(analysis, ps.shot, simT) : undefined;
 
   ctx.save();
   ctx.beginPath();

@@ -52,6 +52,8 @@ const BALLS: ClipBall[] = [
   { id: "eight", kind: "8", x: 0.25, y: 0.95 },
 ];
 
+const DISCS = BALLS.map((b) => ({ x: b.x, y: b.y, radiusM: R }));
+
 function spec(extra: Partial<ClipSpec> = {}): ClipSpec {
   const [cue, one] = BALLS as [ClipBall, ClipBall];
   return {
@@ -165,7 +167,7 @@ describe("a phone held in the hand", () => {
   test("a frame in which the table cannot be recognised says nothing about the balls", () => {
     const clip = renderClip(spec());
     const { image } = clip.frame(0);
-    const steady = createSteady(image, table, handheld(0));
+    const steady = createSteady(image, table, handheld(0), DISCS);
     const other = { ...image, data: new Uint8ClampedArray(image.data.length).fill(90) };
     for (let p = 0; p < other.data.length; p += 4) other.data[p] = ((p / 4) * 37) % 200;
     expect(steady.follow(other).sure).toBe(false);
@@ -179,7 +181,7 @@ describe("a phone held in the hand", () => {
   test("brighter and darker frames do not upset it", () => {
     const clip = renderClip(spec({ look: { cloth: CLOTH } }));
     const { image } = clip.frame(0);
-    const steady = createSteady(image, table, handheld(0));
+    const steady = createSteady(image, table, handheld(0), DISCS);
     for (const gain of [0.8, 1.15]) {
       const lit = { ...image, data: image.data.map((v, i) => (i % 4 === 3 ? v : v * gain + 4)) };
       const { sure, toFrame } = steady.follow(lit);

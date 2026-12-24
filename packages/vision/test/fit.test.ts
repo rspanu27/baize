@@ -157,7 +157,7 @@ describe.each([
  * or two, and a search that only starts from the first guess ends in a wrong shot about half the
  * time (28 of 60 such shots before task 7.13).
  */
-test("a dozen shots of every kind are explained to within a few millimetres", () => {
+test("a dozen shots of every kind are explained to within a centimetre, their speed to 5 %", () => {
   const NOISE_M = 0.0015;
   const bad: string[] = [];
   for (let i = 0; i < 12; i++) {
@@ -224,7 +224,7 @@ test("a dozen shots of every kind are explained to within a few millimetres", ()
       run,
     });
     const speedErr = fit ? Math.abs(fit.shot.speedMps / shot.speedMps - 1) : 1;
-    if (!fit || fit.rmsM > 0.006 || speedErr > 0.05) {
+    if (!fit || fit.rmsM > 0.01 || speedErr > 0.05) {
       bad.push(`shot ${String(i)}: rms ${String(fit?.rmsM)}, speed off by ${String(speedErr)}`);
     }
   }

@@ -2,15 +2,13 @@ import { describe, expect, test } from "vitest";
 import { NO_PLACE_COST, assign } from "../src/video/assign";
 import type { Match } from "../src/video/assign";
 
-const match = (ball: number, blob: number, cost: number, u: number, o = {}): Match => ({
+const match = (ball: number, blob: number, cost: number, u: number): Match => ({
   ball,
   blob,
   cost,
   at: { u, v: 0 },
   radiusPx: 10,
   expectedPx: 300,
-  shares: true,
-  ...o,
 });
 const chosen = (matches: Match[], px: number[]) =>
   Object.fromEntries([...assign(matches, px)].map(([ball, m]) => [ball, m.blob]));
@@ -30,13 +28,12 @@ describe("assign", () => {
     expect(Object.keys(chosen(matches, [200, 100]))).toEqual(["0"]);
   });
 
-  test("a blob holds as many balls as it is large enough for, and only balls that may share", () => {
+  test("a blob holds as many balls as it is large enough for, or as are told apart in it", () => {
     const pair = [match(0, 0, 0.2, 100), match(1, 0, 0.3, 104)];
     expect(chosen(pair, [600])).toEqual({ 0: 0, 1: 0 });
     expect(chosen(pair, [310])).toEqual({ 0: 0 });
-    expect(chosen([pair[0] as Match, match(1, 0, 0.3, 104, { shares: false })], [600])).toEqual({
-      0: 0,
-    });
+    // Two balls overlapping in the picture, each found by its colour.
+    expect(chosen([pair[0] as Match, match(1, 0, 0.3, 114)], [310])).toEqual({ 0: 0, 1: 0 });
   });
 
   test("a place that costs too much is not taken", () => {

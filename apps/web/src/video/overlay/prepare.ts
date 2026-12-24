@@ -1,5 +1,4 @@
 import { sampleAt } from "@baize/physics";
-import type { BallSample } from "@baize/physics";
 import { ballSizeOf } from "@baize/tables";
 import type { BallKind } from "@baize/tables";
 import { apparentRadiusPx, projectPoint } from "@baize/vision";
@@ -24,6 +23,9 @@ const MIN_STEP_PX = 0.75;
 /** Table points closer than this to the previous one are dropped (minimap), metres. */
 const MIN_STEP_M = 0.001;
 
+/** A tracked ball that got no farther than this did not move, metres. */
+const LEAST_TRACKED_MOVE_M = 0.01;
+
 /** Samples of one ball's path, in shot time order, up to the moment it drops (if it does). */
 export interface PathSamples {
   readonly t: Float64Array;
@@ -45,6 +47,59 @@ export interface BallTrail {
   readonly picture: PathSamples;
   /** In table metres, for the minimap. */
   readonly table: PathSamples;
+}
+
+/** Where a ball of a shot is at some moment, in table metres; `gone` once potted or lost. */
+export interface BallAt {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly gone: boolean;
+}
+
+/**
+ * Above this distance between the fit and what was seen, metres, a ball drawn where the fit has
+ * it is beside the ball in the picture: the paths then follow the tracked balls instead.
+ */
+export const TRACKED_ABOVE_M = 0.02;
+
+/** Whether the overlays of a shot follow the tracked balls rather than the simulated ones. */
+export const followsTracks = (shot: FittedClipShot): boolean => shot.rmsM > TRACKED_ABOVE_M;
+
+/**
+ * Where every ball of a shot is `simT` after the strike, in the order of `result.tracks`: from
+ * the simulation, or, when that is too far from what was seen, from the tracked frames.
+ */
+export function ballsAt(analysis: ClipAnalysis, shot: FittedClipShot, simT: number): BallAt[] {
+  if (!followsTracks(shot)) {
+    return sampleAt(shot.result, simT).map((s) => ({
+      id: s.id,
+      x: s.position.x,
+      y: s.position.y,
+      gone: s.state === "pocketed",
+    }));
+  }
+  const { frames } = analysis;
+  const t = shot.strikeS + Math.max(0, simT);
+  let lo = 0;
+  let hi = frames.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if ((frames[mid]?.timeS ?? 0) <= t) lo = mid;
+    else hi = mid - 1;
+  }
+  const before = frames[lo];
+  const after = frames[lo + 1] ?? before;
+  const span = before && after ? after.timeS - before.timeS : 0;
+  const share = before && span > 0 ? Math.max(0, Math.min(1, (t - before.timeS) / span)) : 0;
+  return shot.result.tracks.map(({ id }) => {
+    const a = before?.balls.find((b) => b.id === id);
+    const b = after?.balls.find((o) => o.id === id);
+    const off = (o: typeof a) => !o || o.state === "pocketed" || o.state === "lost";
+    if (!a || off(a)) return { id, x: a?.x ?? 0, y: a?.y ?? 0, gone: true };
+    if (!b || off(b)) return { id, x: a.x, y: a.y, gone: false };
+    return { id, x: a.x + share * (b.x - a.x), y: a.y + share * (b.y - a.y), gone: false };
+  });
 }
 
 /** Where the cue ball's centre was when it first met another ball. */
@@ -132,7 +187,7 @@ class Builder {
 }
 
 function sampleTimes(shot: FittedClipShot): number[] {
-  const end = shot.result.durationS;
+  const end = followsTracks(shot) ? Math.max(0, shot.endS - shot.strikeS) : shot.result.durationS;
   const times: number[] = [];
   const steps = Math.ceil(end / SAMPLE_STEP_S);
   for (let k = 0; k <= steps; k++) times.push(Math.min(end, k * SAMPLE_STEP_S));
@@ -158,24 +213,27 @@ function prepareShot(analysis: ClipAnalysis, shot: FittedClipShot): PreparedShot
   const pictures = result.tracks.map(() => new Builder(MIN_STEP_PX));
   const tables = result.tracks.map(() => new Builder(MIN_STEP_M));
   const dropped = new Array<boolean>(n).fill(false);
-  const first: (BallSample | undefined)[] = new Array<BallSample | undefined>(n).fill(undefined);
+  // A tracked ball at rest is not measured again and stays exactly where it is, but one that a
+  // passing cue disturbed can be a few millimetres off: that is no path to draw.
+  const leastMove = followsTracks(shot) ? LEAST_TRACKED_MOVE_M : 0;
+  const first: (BallAt | undefined)[] = new Array<BallAt | undefined>(n).fill(undefined);
   const moved = new Array<boolean>(n).fill(false);
   for (const t of sampleTimes(shot)) {
-    const samples = sampleAt(result, t);
+    const samples = ballsAt(analysis, shot, t);
     for (let i = 0; i < n; i++) {
       const s = samples[i];
       if (!s || dropped[i]) continue;
-      if (s.state === "pocketed") {
+      if (s.gone) {
         dropped[i] = true;
         continue;
       }
       const f = first[i];
       if (!f) first[i] = s;
-      else if (s.position.x !== f.position.x || s.position.y !== f.position.y) moved[i] = true;
+      else if (Math.hypot(s.x - f.x, s.y - f.y) > leastMove) moved[i] = true;
       const r = result.tracks[i]?.radiusM ?? 0;
-      const q = toPicture(analysis, s.position.x, s.position.y, r);
+      const q = toPicture(analysis, s.x, s.y, r);
       pictures[i]?.add(t, q ? q.x : NaN, q ? q.y : NaN);
-      tables[i]?.add(t, s.position.x, s.position.y);
+      tables[i]?.add(t, s.x, s.y);
     }
   }
 

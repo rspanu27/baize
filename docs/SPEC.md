@@ -69,7 +69,7 @@ All three are part of Baize. Each builds on the earlier phases without rewriting
 - Multi-shot sequences.
 
 ### Explicitly out of scope for now
-- Analysis of whole matches (many shots, scoring, players), live streams, and footage whose camera pans or zooms during the shot (Phase 7 starts with a camera that stays still).
+- Analysis of whole matches (many shots, scoring, players), live streams, and footage whose camera pans or zooms during the shot (a phone held in the hand is fine).
 - Accounts, cloud storage, any backend.
 - Native mobile apps. The site must work well on mobile browsers (including camera capture for Phase 5) and be installable as a PWA later.
 - Game rules enforcement in the editor (fouls, scoring). The planner knows only what it needs: which ball is on, what a pot is worth, and the basic fouls (section 10).
@@ -332,7 +332,7 @@ Each phase ends with: all checks green in CI, a short demo note in `docs/PROGRES
 ## 11. Video overlays (Phase 7)
 
 ### User flow
-1. The creator picks a table (preset or custom) and loads a clip from the phone or computer. Guidance: camera still (a tripod or propped phone), the whole table in frame, high frame rate if the phone has it.
+1. The creator picks a table (preset or custom) and loads a clip from the phone or computer. Guidance: camera as still as possible (a tripod or propped phone is best, a steady hand works), the whole table in frame, high frame rate if the phone has it.
 2. The clip is processed **entirely in the browser**. It is never uploaded or stored.
 3. The table is calibrated on the first frame with the photo-import tools (automatic, or four corners dragged by hand).
 4. The balls are tracked through the clip; each shot is found (from the cue ball starting to move until every ball is still).
@@ -341,7 +341,7 @@ Each phase ends with: all checks green in CI, a short demo note in `docs/PROGRES
 
 ### Pipeline
 1. **Decoding:** the browser's own video decoding (WebCodecs where available, otherwise stepping a video element frame by frame).
-2. **Calibration:** table and camera from the first still frame, as in photo import, held fixed for the clip.
+2. **Calibration:** table and camera from the first still frame, as in photo import. The small movements of a hand-held phone are followed from the table's edges.
 3. **Detection and tracking:** balls are found on still frames with the photo-import ball finder (or the learned detector once it exists); moving balls are followed frame to frame with a motion model, using the difference from the still table, and allowing for motion blur (a ball becomes a streak) and for the player hiding a ball.
 4. **Shot timing:** a shot starts when the cue ball leaves rest and ends when every ball is still.
 5. **Physics fit:** the cue ball's speed, direction and spin are found so that the simulated shot matches the tracks. This gives clean paths, fills in where a ball was hidden, and gives the speed readout.

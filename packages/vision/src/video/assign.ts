@@ -20,34 +20,40 @@ export interface Match {
   readonly radiusPx: number;
   /** The area the ball is expected to cover (disc and streak), pixels. */
   readonly expectedPx: number;
-  /** Whether the ball may share a blob with others. */
-  readonly shares: boolean;
 }
 
 /** Leaving a ball without a place costs this much; a place that costs more is not taken. */
-export const NO_PLACE_COST = 1.3;
+export const NO_PLACE_COST = 1.9;
 /** A blob may hold balls whose expected areas add up to this many times its own. */
 export const SHARE_SLACK = 1.4;
 const MAX_ROUNDS = 20;
 
+/** Two balls that touch in the picture are told apart from this many radii on. */
+const SEPARATE_RADII = 1.2;
+
+/** Whether two places are far enough apart for two balls to be seen there. */
+export const separate = (p: Match, q: Match): boolean =>
+  Math.hypot(p.at.u - q.at.u, p.at.v - q.at.v) >= SEPARATE_RADII * Math.min(p.radiusPx, q.radiusPx);
+
+/** The balls that would have to give way for `m`; undefined when that is more than one of a blob. */
 const conflict = (
   m: Match,
   others: readonly Match[],
   blobPx: readonly number[],
 ): Match[] | undefined => {
+  // One ball often shows as several blobs (a stripe, a reflection): a place that a ball has
+  // through one of them is not free for another ball.
   const near = others.filter(
     (o) =>
       o.blob !== m.blob &&
-      // One ball often shows as several blobs (a stripe, a reflection): a place that a ball has
-      // through one of them is not free for another ball.
       Math.hypot(o.at.u - m.at.u, o.at.v - m.at.v) < Math.min(o.radiusPx, m.radiusPx),
   );
-  const same = others.filter((o) => o.blob === m.blob);
+  // Balls in one blob: told apart, or balls of one colour in a blob large enough for them.
+  const inBlob = others.filter((o) => o.blob === m.blob);
+  const same = inBlob.filter((o) => !separate(o, m));
   if (same.length === 0) return near;
-  const area = same.reduce((a, o) => a + o.expectedPx, m.expectedPx);
-  const holds =
-    m.shares && same.every((o) => o.shares) && area <= SHARE_SLACK * (blobPx[m.blob] as number);
-  if (holds) return near;
+  const area = inBlob.reduce((a, o) => a + o.expectedPx, m.expectedPx);
+  if (area <= SHARE_SLACK * (blobPx[m.blob] as number)) return near;
   // One ball less may be enough; more is not tried.
   return same.length === 1 ? [...near, same[0] as Match] : undefined;
 };

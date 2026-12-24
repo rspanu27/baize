@@ -94,6 +94,36 @@ describe("trails", () => {
     expect(points(moved, movedS - 0.2)).toEqual(points(analysis, movedS - 0.2));
   });
 
+  test("a shot the fit explains badly is drawn from the tracked balls, not from the fit", () => {
+    // The tracked cue ball runs 10 cm beside the simulated one.
+    const beside = 0.1;
+    const poor: ClipAnalysis = {
+      ...analysis,
+      frames: analysis.frames.map((f) => ({
+        ...f,
+        balls: f.balls.map((b) =>
+          b.id === shot.cueBallId && f.timeS > shot.strikeS ? { ...b, x: b.x + beside } : b,
+        ),
+      })),
+      shots: [{ ...shot, rmsM: 0.06 }],
+    };
+    const frame = poor.frames.find((f) => f.timeS > shot.strikeS + 0.5);
+    const cue = frame?.balls.find((b) => b.id === shot.cueBallId);
+    if (!frame || !cue) throw new Error("no frame");
+    const r = shot.result.tracks.find((t) => t.id === shot.cueBallId)?.radiusM ?? 0;
+    const want = projectPoint(poor.camera, { x: cue.x, y: cue.y, z: r });
+    const line = draw({ cueTrail: true }, frame.timeS, false, poor).strokes.find(
+      (s) => s.style === THEMES.table.cuePath && s.width === 4,
+    );
+    const end = lastPoint(line as RecordedStroke);
+    expect(end?.x).toBeCloseTo(want?.u ?? NaN, 6);
+    expect(end?.y).toBeCloseTo(want?.v ?? NaN, 6);
+    // Balls that did not move get no path.
+    const all = draw({ allTrails: true }, frame.timeS, false, poor).strokes.length;
+    const good = draw({ allTrails: true }, frame.timeS).strokes.length;
+    expect(all).toBe(good);
+  });
+
   test("each trail has a halo under it, drawn first", () => {
     const fake = draw({ cueTrail: true }, shot.strikeS + 1);
     const halo = fake.strokes.findIndex((s) => s.kind === "stroke" && s.width === 4 + 3);

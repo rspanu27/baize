@@ -1,6 +1,6 @@
-import { projectPoint } from "../geometry/camera";
+import { apparentRadiusPx, projectPoint } from "../geometry/camera";
 import { tableToImage } from "../geometry/homography";
-import { invert3, multiply3 } from "../geometry/linear";
+import { multiply3 } from "../geometry/linear";
 import type { TableSpec } from "@baize/tables";
 import type { Camera, ImagePoint, Mat3, PhotoImage } from "../types";
 
@@ -9,13 +9,18 @@ import type { Camera, ImagePoint, Mat3, PhotoImage } from "../types";
  * few pixels from frame to frame and drifts by more over a clip, which is enough to make every
  * ball look as if it had moved when a frame is compared with the first one.
  *
- * For every frame this finds the homography that carries the first frame's picture of the
- * table onto this frame's, by comparing brightness directly at a few thousand pixels where the
- * picture has an edge (rails, sights, pockets, cushion lines, balls at rest), coarse to fine.
- * Only the table and its rails are used: they lie close to one plane, so one homography fits
- * them whatever the hand did, while the room behind the table moves differently. Balls that
- * roll, a cue or an arm do not follow the table and are given next to no weight. A change in
- * exposure is part of the fit (one gain and one offset for the frame).
+ * For every frame this finds how the camera has turned and shifted since the first frame, by
+ * comparing brightness directly at a few thousand pixels where the first picture has an edge
+ * (rails, sights, pockets, cushion lines, balls at rest), coarse to fine. Only the table and its
+ * rails are used: they lie close to one plane, whose place in front of the camera is known from
+ * the corners, so a turn and a shift say where every pixel of it goes, while the room behind the
+ * table moves differently. Balls that roll, a cue or an arm do not follow the table and are given
+ * next to no weight. A change in exposure is part of the fit (one gain and one offset).
+ *
+ * A turn and a shift are six numbers. The homography they make has eight, and fitting those
+ * freely goes wrong where only a few long edges are in view: along an edge nothing holds it. For
+ * the same reason the camera is taken to move little from one frame to the next, which decides
+ * only what the picture leaves open.
  *
  * Deterministic: no random sampling.
  */
@@ -34,6 +39,8 @@ export interface Steady {
 
 /** How far beyond the noses the rails reach, metres: the part of the picture that is used. */
 const RAIL_M = 0.16;
+/** The bed starts this far inside the noses, metres: the noses themselves are held to. */
+const BED_INSET_M = 0.03;
 /** Pyramid levels: each has half the size of the one before (level 0 is the frame itself). */
 const LEVELS = 4;
 /** A level smaller than this on its shorter side is left out. */
@@ -51,8 +58,22 @@ const OUTLIER_SCALE = 2.5;
 const LEAST_SCALE = 2;
 /** The table is recognised when this share of the edge pixels agrees with the fit. */
 const LEAST_AGREEING = 0.4;
+/** ... at a contrast between these times that of the first frame. */
+const LEAST_GAIN = 0.4;
+const MOST_GAIN = 2.5;
 /** "Agrees": the difference is less than this share of what a one-pixel error would make. */
 const AGREE_PX = 0.6;
+
+/**
+ * How far a hand moves a phone between frames, and from where it started: shifts in metres,
+ * turns in radians. Generous: only directions the picture says nothing about are held by them.
+ */
+const FRAME_SHIFT_M = 0.004;
+const FRAME_TURN = 0.004;
+const TOTAL_SHIFT_M = 0.08;
+const TOTAL_TURN = 0.08;
+/** Neighbouring edge pixels err together: this many of them say as much as one. */
+const ALIKE = 40;
 
 interface Level {
   readonly width: number;
@@ -60,22 +81,77 @@ interface Level {
   readonly grey: Float32Array;
 }
 
-/** The edge pixels of one level of the first frame, and how each reacts to the eight parameters. */
+/** The edge pixels of one level of the first frame, and how each reacts to the camera's movement. */
 interface Template {
   readonly n: number;
   readonly u: Float64Array;
   readonly v: Float64Array;
   readonly value: Float64Array;
   readonly gradient: Float64Array;
-  /** 8 numbers per pixel: the change of brightness with each parameter of the warp. */
+  /** 6 numbers per pixel: the change of brightness with each number of the `Motion`. */
   readonly jacobian: Float64Array;
-  /** Coordinates are centred and scaled by these before the parameters apply. */
-  readonly cu: number;
-  readonly cv: number;
-  readonly scale: number;
+  /** The box round the pixels, for judging how much a step moves the picture. */
+  readonly box: { u0: number; v0: number; u1: number; v1: number };
 }
 
-const IDENTITY: Mat3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+/** A shift of the camera, metres, and a turn, radians, in the first frame's camera axes. */
+type Motion = readonly [number, number, number, number, number, number];
+const STILL: Motion = [0, 0, 0, 0, 0, 0];
+
+/** The first frame's camera and the plane of the noses in its axes: `normal . p = distance`. */
+interface Plane {
+  readonly focalPx: number;
+  readonly centre: ImagePoint;
+  readonly normal: readonly [number, number, number];
+  readonly distance: number;
+}
+
+function planeOf(camera: Camera, heightM: number): Plane {
+  const r = camera.rotation;
+  return {
+    focalPx: camera.focalPx,
+    centre: camera.centre,
+    normal: [r[2], r[5], r[8]],
+    distance: heightM - camera.position.z,
+  };
+}
+
+/** Where the plane's pixels go when the camera moves: K (R + t n' / d) K^-1. */
+function homographyOf(m: Motion, plane: Plane): Mat3 {
+  const [tx, ty, tz, wx, wy, wz] = m;
+  const angle = Math.hypot(wx, wy, wz);
+  const a = angle > 1e-9 ? Math.sin(angle) / angle : 1;
+  const b = angle > 1e-9 ? (1 - Math.cos(angle)) / (angle * angle) : 0.5;
+  const c = Math.cos(angle);
+  const turn: Mat3 = [
+    c + b * wx * wx,
+    b * wx * wy - a * wz,
+    b * wx * wz + a * wy,
+    b * wx * wy + a * wz,
+    c + b * wy * wy,
+    b * wy * wz - a * wx,
+    b * wx * wz - a * wy,
+    b * wy * wz + a * wx,
+    c + b * wz * wz,
+  ];
+  const [nx, ny, nz] = plane.normal.map((n) => n / plane.distance) as [number, number, number];
+  const moved: Mat3 = [
+    turn[0] + tx * nx,
+    turn[1] + tx * ny,
+    turn[2] + tx * nz,
+    turn[3] + ty * nx,
+    turn[4] + ty * ny,
+    turn[5] + ty * nz,
+    turn[6] + tz * nx,
+    turn[7] + tz * ny,
+    turn[8] + tz * nz,
+  ];
+  const { focalPx: f, centre } = plane;
+  const k: Mat3 = [f, 0, centre.u, 0, f, centre.v, 0, 0, 1];
+  const back: Mat3 = [1 / f, 0, -centre.u / f, 0, 1 / f, -centre.v / f, 0, 0, 1];
+  const h = multiply3(k, multiply3(moved, back));
+  return h.map((x) => x / h[8]) as unknown as Mat3;
+}
 
 function pyramid(image: PhotoImage): Level[] {
   const { widthPx: w, heightPx: h, data } = image;
@@ -127,7 +203,27 @@ function inside(polygon: readonly ImagePoint[], u: number, v: number): boolean {
   return within;
 }
 
-function template(level: Level, polygon: readonly ImagePoint[]): Template | undefined {
+/** The part of the picture that is the table, in the pixels of a level. */
+interface Region {
+  /** The table with its rails. */
+  readonly polygon: readonly ImagePoint[];
+  /** The bed, a little inside the noses: only balls are seen there, or things that will move. */
+  readonly bed: readonly ImagePoint[];
+  readonly balls: readonly { readonly u: number; readonly v: number; readonly r: number }[];
+}
+
+const isTable = (use: Region, u: number, v: number): boolean =>
+  inside(use.polygon, u, v) &&
+  (!inside(use.bed, u, v) || use.balls.some((b) => Math.hypot(b.u - u, b.v - v) <= b.r));
+
+function template(
+  level: Level,
+  /** The level's pixels are this many of the frame's. */
+  size: number,
+  use: Region,
+  plane: Plane,
+): Template | undefined {
+  const { polygon } = use;
   const { width, height, grey } = level;
   let u0 = width;
   let u1 = 0;
@@ -152,7 +248,7 @@ function template(level: Level, polygon: readonly ImagePoint[]): Template | unde
       const gu = ((grey[p + 1] as number) - (grey[p - 1] as number)) / 2;
       const gv = ((grey[p + width] as number) - (grey[p - width] as number)) / 2;
       const g = Math.hypot(gu, gv);
-      if (g < LEAST_GRADIENT || !inside(polygon, i + 0.5, j + 0.5)) continue;
+      if (g < LEAST_GRADIENT || !isTable(use, i + 0.5, j + 0.5)) continue;
       const cu = Math.min(GRID - 1, Math.floor((GRID * (i - u0)) / (u1 - u0 + 1)));
       const cv = Math.min(GRID - 1, Math.floor((GRID * (j - v0)) / (v1 - v0 + 1)));
       (cells[cv * GRID + cu] as { p: number; g: number }[]).push({ p, g });
@@ -167,20 +263,16 @@ function template(level: Level, polygon: readonly ImagePoint[]): Template | unde
     for (const { p } of c.slice(0, each)) chosen.push(p);
   }
   const n = chosen.length;
-  const cu = (u0 + u1) / 2;
-  const cv = (v0 + v1) / 2;
-  const scale = Math.max(u1 - u0, v1 - v0) / 2;
   const t: Template = {
     n,
     u: new Float64Array(n),
     v: new Float64Array(n),
     value: new Float64Array(n),
     gradient: new Float64Array(n),
-    jacobian: new Float64Array(8 * n),
-    cu,
-    cv,
-    scale,
+    jacobian: new Float64Array(6 * n),
+    box: { u0, v0, u1, v1 },
   };
+  const f = plane.focalPx / size;
   chosen.forEach((p, k) => {
     const i = p % width;
     const j = (p - i) / width;
@@ -190,13 +282,21 @@ function template(level: Level, polygon: readonly ImagePoint[]): Template | unde
     t.v[k] = j + 0.5;
     t.value[k] = grey[p] as number;
     t.gradient[k] = Math.hypot(gu, gv);
-    const x = (i + 0.5 - cu) / scale;
-    const y = (j + 0.5 - cv) / scale;
-    const a = gu * scale;
-    const b = gv * scale;
-    const s = x * a + y * b;
-    const J = [a * x, a * y, a, b * x, b * y, b, -x * s, -y * s];
-    for (let c = 0; c < 8; c++) t.jacobian[8 * k + c] = J[c] as number;
+    // Where the pixel goes when the camera's axes shift by t and turn by w: the usual motion
+    // field of a point at this depth.
+    const x = (i + 0.5 - plane.centre.u / size) / f;
+    const y = (j + 0.5 - plane.centre.v / size) / f;
+    const { normal } = plane;
+    const inverseDepth = (normal[0] * x + normal[1] * y + normal[2]) / plane.distance;
+    const J = [
+      f * inverseDepth * gu,
+      f * inverseDepth * gv,
+      -f * inverseDepth * (x * gu + y * gv),
+      -f * (x * y * gu + (1 + y * y) * gv),
+      f * ((1 + x * x) * gu + x * y * gv),
+      f * (x * gv - y * gu),
+    ];
+    for (let c = 0; c < 6; c++) t.jacobian[6 * k + c] = J[c] as number;
   });
   return t;
 }
@@ -230,41 +330,49 @@ function solveSymmetric(a: Float64Array, b: Float64Array, n: number): Float64Arr
 }
 
 interface Fit {
-  h: Mat3;
+  motion: Motion;
   agreeing: number;
 }
 
 /** Moves `start` so that the template lands on the same brightness in the frame's level. */
-function align(t: Template, level: Level, start: Mat3): Fit | undefined {
+function align(
+  t: Template,
+  level: Level,
+  k: number,
+  start: Motion,
+  last: Motion,
+  plane: Plane,
+): Fit | undefined {
   const { width, height, grey } = level;
-  const { n, u, v, value, gradient, jacobian } = t;
-  let h = start;
+  const { n, u, v, value, gradient, jacobian, box } = t;
+  let motion = start;
+  let h = atLevel(homographyOf(motion, plane), k);
   const residual = new Float64Array(n);
   const used = new Uint8Array(n);
   let gain = 1;
   let offset = 0;
   const measure = (): number => {
     let count = 0;
-    for (let k = 0; k < n; k++) {
-      const x = u[k] as number;
-      const y = v[k] as number;
+    for (let i = 0; i < n; i++) {
+      const x = u[i] as number;
+      const y = v[i] as number;
       const w = h[6] * x + h[7] * y + h[8];
       const fu = (h[0] * x + h[1] * y + h[2]) / w - 0.5;
       const fv = (h[3] * x + h[4] * y + h[5]) / w - 0.5;
-      const i = Math.floor(fu);
-      const j = Math.floor(fv);
-      if (!(w > 0) || i < 0 || j < 0 || i >= width - 1 || j >= height - 1) {
-        used[k] = 0;
+      const c = Math.floor(fu);
+      const r = Math.floor(fv);
+      if (!(w > 0) || c < 0 || r < 0 || c >= width - 1 || r >= height - 1) {
+        used[i] = 0;
         continue;
       }
-      const a = fu - i;
-      const b = fv - j;
-      const p = j * width + i;
+      const a = fu - c;
+      const b = fv - r;
+      const p = r * width + c;
       const s =
         (1 - b) * ((1 - a) * (grey[p] as number) + a * (grey[p + 1] as number)) +
         b * ((1 - a) * (grey[p + width] as number) + a * (grey[p + width + 1] as number));
-      residual[k] = s - gain * (value[k] as number) - offset;
-      used[k] = 1;
+      residual[i] = s - gain * (value[i] as number) - offset;
+      used[i] = 1;
       count++;
     }
     return count;
@@ -272,140 +380,149 @@ function align(t: Template, level: Level, start: Mat3): Fit | undefined {
   const usual = (count: number): number => {
     const a = new Float64Array(count);
     let m = 0;
-    for (let k = 0; k < n; k++) if (used[k] === 1) a[m++] = Math.abs(residual[k] as number);
+    for (let i = 0; i < n; i++) if (used[i] === 1) a[m++] = Math.abs(residual[i] as number);
     a.sort();
     return Math.max(LEAST_SCALE, 1.4826 * (a[count >> 1] as number));
   };
-  // Eight parameters of the warp, the gain and the offset.
-  const M = 10;
+  // Six numbers of the motion, the gain and the offset.
+  const M = 8;
   for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
     const count = measure();
     if (count < 4 * M) return undefined;
-    const c = OUTLIER_SCALE * usual(count);
+    const scale = usual(count);
+    const c = OUTLIER_SCALE * scale;
     const A = new Float64Array(M * M);
     const g = new Float64Array(M);
     const row = new Float64Array(M);
-    for (let k = 0; k < n; k++) {
-      if (used[k] === 0) continue;
-      const r = residual[k] as number;
+    for (let i = 0; i < n; i++) {
+      if (used[i] === 0) continue;
+      const r = residual[i] as number;
       const q = 1 + (r / c) * (r / c);
       const w = 1 / (q * q);
-      for (let a = 0; a < 8; a++) row[a] = gain * (jacobian[8 * k + a] as number);
-      row[8] = value[k] as number;
-      row[9] = 100;
+      for (let a = 0; a < 6; a++) row[a] = gain * (jacobian[6 * i + a] as number);
+      row[6] = -(value[i] as number);
+      row[7] = -100;
       for (let a = 0; a < M; a++) {
         const wa = w * (row[a] as number);
-        g[a] = (g[a] as number) + wa * r;
+        g[a] = (g[a] as number) - wa * r;
         for (let b = 0; b <= a; b++) {
           A[a * M + b] = (A[a * M + b] as number) + wa * (row[b] as number);
         }
       }
     }
-    for (let a = 0; a < M; a++) A[a * M + a] = (A[a * M + a] as number) * (1 + 1e-6) + 1e-6;
+    // What a hand does, in the units of the brightness error.
+    for (let a = 0; a < 6; a++) {
+      const perFrame = ((a < 3 ? FRAME_SHIFT_M : FRAME_TURN) / scale) ** 2;
+      const total = ((a < 3 ? TOTAL_SHIFT_M : TOTAL_TURN) / scale) ** 2;
+      const m = motion[a] as number;
+      A[a * M + a] = (A[a * M + a] as number) + ALIKE / perFrame + ALIKE / total;
+      g[a] =
+        (g[a] as number) - (ALIKE * (m - (last[a] as number))) / perFrame - (ALIKE * m) / total;
+    }
+    for (let a = 6; a < M; a++) A[a * M + a] = (A[a * M + a] as number) * (1 + 1e-6) + 1e-6;
     const d = solveSymmetric(A, g, M);
     if (!d) return undefined;
-    gain += d[8] as number;
-    offset += 100 * (d[9] as number);
-    // The step W is a small warp of the first frame that makes it match: first(W x) = frame(h x)
-    // for every x, so first(y) = frame(h W^-1 y), and h W^-1 is the better answer.
-    const { cu, cv, scale } = t;
-    const step: Mat3 = [
-      1 + (d[0] as number),
-      d[1] as number,
-      d[2] as number,
-      d[3] as number,
-      1 + (d[4] as number),
-      d[5] as number,
-      d[6] as number,
-      d[7] as number,
-      1,
-    ];
-    const norm: Mat3 = [1 / scale, 0, -cu / scale, 0, 1 / scale, -cv / scale, 0, 0, 1];
-    const back: Mat3 = [scale, 0, cu, 0, scale, cv, 0, 0, 1];
-    const w = multiply3(back, multiply3(step, norm));
-    const undo = invert3(w);
-    if (!undo) return undefined;
-    const next = multiply3(h, undo);
-    if (!Number.isFinite(next[8]) || Math.abs(next[8]) < 1e-9) return undefined;
-    h = next.map((x) => x / next[8]) as unknown as Mat3;
+    motion = motion.map((x, a) => x + (d[a] as number)) as unknown as Motion;
+    gain += d[6] as number;
+    offset += 100 * (d[7] as number);
+    const next = atLevel(homographyOf(motion, plane), k);
+    if (!next.every(Number.isFinite)) return undefined;
     let moved = 0;
-    for (const [x, y] of [
-      [cu - scale, cv - scale],
-      [cu + scale, cv - scale],
-      [cu + scale, cv + scale],
-      [cu - scale, cv + scale],
-    ] as const) {
-      const q = tableToImage(w, { x, y });
-      moved = Math.max(moved, Math.hypot(q.u - x, q.v - y));
+    for (const x of [box.u0, box.u1]) {
+      for (const y of [box.v0, box.v1]) {
+        const p = tableToImage(h, { x, y });
+        const q = tableToImage(next, { x, y });
+        moved = Math.max(moved, Math.hypot(q.u - p.u, q.v - p.v));
+      }
     }
+    h = next;
     if (moved < SETTLED_PX) break;
   }
   const count = measure();
-  if (count < 4 * M) return undefined;
+  // A frame that has nothing of the first one in it is "explained" best by no contrast at all.
+  if (count < 4 * M || gain < LEAST_GAIN || gain > MOST_GAIN) return undefined;
   let agreeing = 0;
-  for (let k = 0; k < n; k++) {
-    if (used[k] === 0) continue;
-    const limit = Math.max(LEAST_SCALE * 2, AGREE_PX * (gradient[k] as number));
-    if (Math.abs(residual[k] as number) <= limit) agreeing++;
+  for (let i = 0; i < n; i++) {
+    if (used[i] === 0) continue;
+    const limit = Math.max(LEAST_SCALE * 2, AGREE_PX * (gradient[i] as number));
+    if (Math.abs(residual[i] as number) <= limit) agreeing++;
   }
-  return { h, agreeing: agreeing / count };
+  return { motion, agreeing: agreeing / count };
 }
 
-/** Follows the table from the first frame (`first`), whose camera is given. */
-export function createSteady(first: PhotoImage, table: TableSpec, camera: Camera): Steady {
+/**
+ * Follows the table from the first frame (`first`), whose camera is given. `balls` are the balls
+ * on it: inside the cushions only they are held to, because a cue or a hand over the cloth on
+ * that frame will be elsewhere on the next.
+ */
+export function createSteady(
+  first: PhotoImage,
+  table: TableSpec,
+  camera: Camera,
+  balls: readonly { readonly x: number; readonly y: number; readonly radiusM: number }[],
+): Steady {
   const { widthM: W, lengthM: L } = table.playingArea;
   const z = table.cushion.noseHeightM;
-  const polygon: ImagePoint[] = [];
-  // The table and its rails, side by side in short steps: with the camera low over a rail the
-  // outer corners can lie behind it.
-  const g = RAIL_M;
-  const ring = [
-    { x: -g, y: -g },
-    { x: W + g, y: -g },
-    { x: W + g, y: L + g },
-    { x: -g, y: L + g },
-  ];
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % 4] as { x: number; y: number };
-    for (let s = 0; s < 8; s++) {
-      const p = projectPoint(camera, {
-        x: a.x + ((b.x - a.x) * s) / 8,
-        y: a.y + ((b.y - a.y) * s) / 8,
-        z,
-      });
-      if (p) polygon.push(p);
-    }
+  // An outline in short steps: with the camera low over a rail its corners can lie behind it.
+  const outline = (grow: number): ImagePoint[] => {
+    const ring = [
+      { x: -grow, y: -grow },
+      { x: W + grow, y: -grow },
+      { x: W + grow, y: L + grow },
+      { x: -grow, y: L + grow },
+    ];
+    return ring.flatMap((a, i) => {
+      const b = ring[(i + 1) % 4] as { x: number; y: number };
+      return Array.from({ length: 8 }, (_, s) =>
+        projectPoint(camera, {
+          x: a.x + ((b.x - a.x) * s) / 8,
+          y: a.y + ((b.y - a.y) * s) / 8,
+          z,
+        }),
+      ).filter((p) => p !== undefined);
+    });
+  };
+  const polygon = outline(RAIL_M);
+  const bed = outline(-BED_INSET_M);
+  const discs = balls.flatMap((b) => {
+    const at = { x: b.x, y: b.y, z: b.radiusM };
+    const c = projectPoint(camera, at);
+    const r = apparentRadiusPx(camera, at, b.radiusM);
+    return c && r ? [{ u: c.u, v: c.v, r: 1.2 * r }] : [];
   });
+  const plane = planeOf(camera, z);
   const templates = pyramid(first).map((level, k) =>
     template(
       level,
-      polygon.map((p) => ({ u: p.u / (1 << k), v: p.v / (1 << k) })),
+      1 << k,
+      {
+        polygon: polygon.map((p) => ({ u: p.u / (1 << k), v: p.v / (1 << k) })),
+        bed: bed.map((p) => ({ u: p.u / (1 << k), v: p.v / (1 << k) })),
+        balls: discs.map((d) => ({ u: d.u / (1 << k), v: d.v / (1 << k), r: d.r / (1 << k) })),
+      },
+      plane,
     ),
   );
-  let last: Mat3 = IDENTITY;
+  let last = STILL;
   return {
     follow(image) {
       const levels = pyramid(image);
-      let h = last;
+      let motion = last;
       let agreeing = 0;
       for (let k = templates.length - 1; k >= 0; k--) {
         const t = templates[k];
         const level = levels[k];
         if (!t || !level) continue;
-        const fit = align(t, level, atLevel(h, k));
+        const fit = align(t, level, k, motion, last, plane);
         if (!fit) {
           agreeing = 0;
           continue;
         }
-        // Back to level 0.
-        const s = 1 << k;
-        const f = fit.h;
-        h = [f[0], f[1], f[2] * s, f[3], f[4], f[5] * s, f[6] / s, f[7] / s, f[8]];
-        agreeing = fit.agreeing;
+        ({ motion, agreeing } = fit);
       }
-      if (agreeing < LEAST_AGREEING) return { toFrame: last, sure: false };
-      last = h;
-      return { toFrame: h, sure: true };
+      const sure = agreeing >= LEAST_AGREEING;
+      if (sure) last = motion;
+      return { toFrame: homographyOf(last, plane), sure };
     },
   };
 }

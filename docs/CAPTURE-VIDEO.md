@@ -11,10 +11,12 @@ below.
 
 ## How to film
 
-The first version of the overlays needs a camera that does not move during the clip.
+The overlays work best with a camera that does not move. A phone held steadily in the hand works
+too, as long as you do not walk, turn away from the table or zoom. The clips used for measuring
+need the camera still, because their table is labelled on one frame only.
 
 - **Hold the phone still:** on a small tripod, a clamp, or propped on a shelf or a stack of
-  books. Not in your hand, even for a short clip.
+  books.
 - **The whole table in the picture:** all six pockets and, on a pool table, the diamonds on all
   four rails. Landscape.
 - **From above if you can:** from a shelf, a high stool or a step ladder at the end or a corner

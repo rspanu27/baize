@@ -1,12 +1,13 @@
 # @baize/vision
 
-Turns one photo of a table into a `Layout` of balls, entirely in the browser.
+Turns one photo of a table into a `Layout` of balls, and a clip of a shot into the balls' tracks
+and the shot the physics fits best, entirely in the browser.
 
 Rules of this package (enforced by lint, see `test/lint-guard.test.ts`):
 
 - A photo is pixels in memory, passed in by the caller. Nothing here reads files, talks to the
   network, or stores anything: no `fetch`, no `XMLHttpRequest`, no `WebSocket`, no storage.
-- The only package it may import is `@baize/tables`.
+- The only packages it may import are `@baize/tables` and, for the shot in a clip, `@baize/physics`.
 
 Units: image points are pixels, `u` to the right and `v` down from the top-left corner of the
 photo. Table points are metres in the table's own coordinates (see `@baize/tables`): origin at
@@ -102,3 +103,17 @@ to 299 were used to set the finder's thresholds; judge a change on others.
 (`outlineLines.ts`), the four of them that look most like a table (`chooseQuad.ts`), and each
 side moved to where the cloth ends at the rail (`railEdges.ts`). Results and known limits are in
 `docs/DATASETS.md` (2026-12-23).
+
+### Clips
+
+`test/clipSet.ts` draws clips with a known truth: clip `n` is always the same one, with its own
+table, cloth, light, camera, hand movement, cue and shot. Drawing takes from ten seconds to
+several minutes a clip, so the measurement runs only when asked:
+
+```
+BAIZE_CLIP_SET=200-247 BAIZE_EVAL_REPORT=clips.txt pnpm --filter @baize/vision test clipSet
+```
+
+Clips 0 to 47 and 100 to 147 were looked at while the tracker was written. Measure on others, and
+use new numbers after a change that was tuned on these. The clips are simpler than real ones (one
+colour of light, no players, no spectators), so the figures are the best case.
