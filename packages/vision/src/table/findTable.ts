@@ -64,7 +64,7 @@ const WORK_SIDE = 480;
  * height) beyond its edge. The review screen makes as much room around the photo as the
  * corners need.
  */
-export const CORNER_OUTSIDE_SHARE = 0.35;
+export const CORNER_OUTSIDE_SHARE = 0.6;
 /** Two readings of the corners whose fits differ by less than this fit equally well. */
 const FIT_TIE = 1e-3;
 /** A difference in log focal length smaller than this does not decide between readings. */

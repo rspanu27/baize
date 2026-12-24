@@ -115,6 +115,12 @@ const CLOTH_LIKE = 0.5;
 const LEAST_CHANGE = 0.25;
 /** An end of the cloth farther out counts if it is this clear beside the clearest. */
 const OUTER_ENOUGH = 0.5;
+/** Below this a strip is cloth for certain. */
+const CLOTH_AGAIN = 0.2;
+/** From this on, what lies before an end of the cloth may as well be a rail of nearly its colour. */
+const CLOTH_DOUBTFUL = 0.3;
+/** How wide such a rail may be, metres: more than a cushion's top, so that this is not its nose. */
+const RAIL_WIDTH_M = [0.085, 0.2] as const;
 /** Where the bed's own colour near a side is read, metres inside it. */
 const BESIDE_M = [0.13, 0.16, 0.19, 0.22, 0.25];
 
@@ -221,7 +227,8 @@ function sidesOf(
  *
  * `faceM` is how far outside the foot of the cushion the rail would be seen. The rail is the
  * clearest place where cloth ends, unless it ends again about `faceM` farther out: the clearest
- * place is then the foot of the cushion.
+ * place is then the foot of the cushion. It is also not the clearest place when that is the far
+ * edge of a rail of nearly the cloth's colour.
  */
 function railBeyond(
   side: Side,
@@ -246,11 +253,11 @@ function railBeyond(
     }
     return count >= 2 ? sum / count : Number.NaN;
   };
-  const ends: { k: number; clear: number }[] = [];
+  const ends: { k: number; clear: number; before: number }[] = [];
   for (let k = pad; k < n - pad; k++) {
     const before = strip(k - STRIP, k - 1);
     const change = strip(k + 1, k + STRIP) - before;
-    if (!Number.isNaN(change)) ends.push({ k, clear: before < CLOTH_LIKE ? change : 0 });
+    if (!Number.isNaN(change)) ends.push({ k, clear: before < CLOTH_LIKE ? change : 0, before });
   }
   // Only the tops of the changes, not their slopes.
   const tops = ends.filter(
@@ -260,17 +267,25 @@ function railBeyond(
         (o) => Math.abs(o.k - k) >= STRIP || o.clear < clear || (o.clear === clear && o.k <= k),
       ),
   );
-  let clearest = { k: nIn + pad, clear: 0 };
+  let clearest = { k: nIn + pad, clear: 0, before: 1 };
   for (const t of tops) if (t.clear > clearest.clear) clearest = t;
   let rail = clearest;
   for (const t of tops) {
     const beyond = (t.k - clearest.k) * STEP_M;
-    if (
-      beyond > 0.6 * faceM &&
-      beyond < 1.5 * faceM + 0.02 &&
-      t.clear >= OUTER_ENOUGH * rail.clear
-    ) {
-      rail = t;
+    if (!(beyond > 0.6 * faceM && beyond < 1.5 * faceM + 0.02)) continue;
+    // Cloth again behind something else is the top of a cushion behind its face, and where it
+    // ends is the rail, however little that differs (black wood mirrors the cloth).
+    if (t.before < CLOTH_AGAIN) rail = { ...t, clear: Math.max(t.clear, clearest.clear) };
+    else if (t.clear >= OUTER_ENOUGH * rail.clear) rail = t;
+  }
+  if (rail.before >= CLOTH_DOUBTFUL) {
+    // A rail of nearly the cloth's colour (red cloth, reddish wood) ends more clearly than it
+    // begins. The cloth ends where what lies before is cloth for certain.
+    for (const t of tops) {
+      const insideM = (rail.k - t.k) * STEP_M;
+      if (t.before < CLOTH_AGAIN && insideM > RAIL_WIDTH_M[0] && insideM < RAIL_WIDTH_M[1]) {
+        rail = t;
+      }
     }
   }
   return { atM: offset(rail.k), clear: rail.clear };

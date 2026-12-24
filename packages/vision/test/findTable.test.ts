@@ -1,4 +1,11 @@
-import { CLOTH_COLOURS, TABLE_PRESETS, getBallSet, rackLayout, racksFor } from "@baize/tables";
+import {
+  CLOTH_COLOURS,
+  CUSHION_TOP_DEPTH_M,
+  TABLE_PRESETS,
+  getBallSet,
+  rackLayout,
+  racksFor,
+} from "@baize/tables";
 import type { BallSetSpec, Layout, TableSpec } from "@baize/tables";
 import { describe, expect, test } from "vitest";
 import { CORNER_OUTSIDE_SHARE, findTable, imageToTableAtHeight } from "../src/index";
@@ -232,17 +239,73 @@ describe("findTable on synthetic photos", () => {
     expect(eitherEnd(found.corners, photo.corners)).toBeLessThan(4);
   });
 
-  test("a corner farther outside the photo than the review screen has room for is not guessed at", () => {
-    const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1") as TableSpec;
-    const cam = camera(table, { x: -0.12, y: -0.12, z: 0.42, tx: 0.95, ty: 0.55, focal: 560 });
-    const photo = renderPhoto(cam, table, setOf(table), EMPTY, { cloth: "#1f6b3a" });
-    const farthest = Math.max(
-      ...photo.corners.map((p) =>
+  /** How far the farthest corner lies outside the photo, as a share of its width or height. */
+  const farthestOutside = (corners: TableCorners): number =>
+    Math.max(
+      ...corners.map((p) =>
         Math.max(-p.u / WIDTH, p.u / WIDTH - 1, -p.v / HEIGHT, p.v / HEIGHT - 1),
       ),
     );
-    expect(farthest).toBeGreaterThan(CORNER_OUTSIDE_SHARE);
+
+  test("a corner well outside the photo is found from the two sides that meet there", () => {
+    const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1") as TableSpec;
+    const cam = camera(table, { x: -0.12, y: -0.12, z: 0.42, tx: 0.95, ty: 0.55, focal: 560 });
+    const photo = renderPhoto(cam, table, setOf(table), EMPTY, { cloth: "#1f6b3a" });
+    // Farther out than the finder went before 2026-12-24, when it gave nothing here.
+    expect(farthestOutside(photo.corners)).toBeGreaterThan(0.35);
+    const found = findTable(photo.image, table, 0);
+    if (!found) throw new Error("table not found");
+    expect(eitherEnd(found.corners, photo.corners)).toBeLessThan(3);
+  });
+
+  test("a corner farther outside the photo than the review screen has room for is not guessed at", () => {
+    const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1") as TableSpec;
+    const cam = camera(table, { x: 0.49, y: -0.01, z: 0.27, tx: 0.34, ty: 0.34, focal: 412 });
+    const photo = renderPhoto(cam, table, setOf(table), EMPTY, { cloth: "#1f6b3a" });
+    expect(farthestOutside(photo.corners)).toBeGreaterThan(CORNER_OUTSIDE_SHARE);
     expect(findTable(photo.image, table, 0)).toBeUndefined();
+  });
+
+  // Polished black rails mirror a blue cloth, so what lies behind the cloth is of its hue, only
+  // weaker, and the far edge of the rail is the clearer one.
+  test.each(TABLE_PRESETS.map((t) => [t.id, t] as const))(
+    "%s: a far rail that mirrors the cloth is not taken for cloth",
+    (_id, table) => {
+      const cam = camera(table, { x: 0.1, y: -0.42, z: 0.5, ty: 0.45 });
+      const { widthM, lengthM } = table.playingArea;
+      const nose = table.cushion.noseHeightM;
+      const look = { cloth: "#1f8fd6", rail: "#16181c" };
+      const photo = renderPhoto(cam, table, setOf(table), EMPTY, look);
+      const foot = (cam.position.y - lengthM) * (nose / cam.position.z);
+      const rail = lengthM + CUSHION_TOP_DEPTH_M;
+      const image = repaint(photo.image, cam, (x, y, rgb) => {
+        if (y > lengthM + foot && y < lengthM && x > 0 && x < widthM) return [10, 14, 20];
+        return y > rail && y < rail + 0.12 && x > -0.18 && x < widthM + 0.18 ? [43, 57, 65] : rgb;
+      });
+      const found = findTable(image, table, nose);
+      if (!found) throw new Error("table not found");
+      expect(eitherEnd(found.corners, photo.corners)).toBeLessThan(2.5);
+    },
+  );
+
+  // The clip frame that showed it (2026-12-24): black face, cloth again on the cushion's top,
+  // then a rail so shiny that the cloth's end at it is weak beside the end at the foot.
+  test("the top of a far cushion counts as cloth even when the rail behind it is hard to tell", () => {
+    const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1") as TableSpec;
+    const { widthM, lengthM } = table.playingArea;
+    const nose = table.cushion.noseHeightM;
+    const cam = camera(table, { x: 0.1, y: -0.42, z: 0.5, ty: 0.45 });
+    const look = { cloth: "#1f8fd6", rail: "#16181c" };
+    const photo = renderPhoto(cam, table, setOf(table), EMPTY, look);
+    const foot = (cam.position.y - lengthM) * (nose / cam.position.z);
+    const rail = lengthM + CUSHION_TOP_DEPTH_M;
+    const image = repaint(photo.image, cam, (x, y, rgb) => {
+      if (y > lengthM + foot && y < lengthM && x > 0 && x < widthM) return [30, 12, 8];
+      return y > rail && y < rail + 0.6 && x > -0.18 && x < widthM + 0.18 ? [43, 58, 67] : rgb;
+    });
+    const found = findTable(image, table, nose);
+    if (!found) throw new Error("table not found");
+    expect(eitherEnd(found.corners, photo.corners)).toBeLessThan(2.5);
   });
 
   test.each(TABLE_PRESETS.map((t) => [t.id, t] as const))(

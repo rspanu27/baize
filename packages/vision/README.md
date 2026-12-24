@@ -102,7 +102,7 @@ to 299 were used to set the finder's thresholds; judge a change on others.
 (`clothModel.ts`), the area of each around the middle of the photo, its straight edges
 (`outlineLines.ts`), the four of them that look most like a table (`chooseQuad.ts`), and each
 side moved to where the cloth ends at the rail (`railEdges.ts`). Results and known limits are in
-`docs/DATASETS.md` (2026-12-23).
+`docs/DATASETS.md` (2026-12-23 and 2026-12-24).
 
 ### Clips
 
