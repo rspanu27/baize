@@ -78,6 +78,12 @@ const CLUSTER_GAP_M = 1e-6;
 const CLUSTER_SPEED_TOL = 2.5e-7;
 /** ... or presses harder than this (m/s^2). */
 const CLUSTER_ACCEL_TOL = 1e-7;
+/**
+ * A sliding ball in a cluster that is slower than this (m/s) starts again from rest, keeping its
+ * spin. Design tolerance: cloth friction gives a sliding ball this speed within a millisecond, in
+ * half a micrometre, so nothing visible is lost. It only removes energy.
+ */
+const CREEP_SPEED = 1e-3;
 /** Longest a set of pressing balls keeps one shared set of accelerations before re-solving. */
 const FORCED_MAX_S = 0.05;
 /** Upper bound on relaxation sweeps; a line of 22 balls converges well inside it. */
@@ -713,6 +719,12 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
    * Contacts closing faster than `INELASTIC_SPEED` are left alone; they come back from the
    * event loop as ordinary collisions.
    *
+   * A ball with a lot of spin and next to no speed, held by the balls around it, is driven into
+   * them by the cloth. The speeds of a few micrometres per second left over from step 1 used to
+   * count as the ball leaving a neighbour, so that contact was not pressed, and it was closed
+   * again microseconds later: thousands of events. Such a ball is stopped once
+   * (`CREEP_SPEED`), and all the contacts it is driven into press together.
+   *
    * One case has no answer here: a ball sliding through a slot of its own width between two
    * others closes on both at once, and an impulse off either pushes it onto the other. The
    * same event would come back at the same instant for ever. Pairs still closing at the end
@@ -793,6 +805,7 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
     // spin follows its velocity. A sliding ball takes the impulse on its velocity alone.
     const fixed: boolean[] = new Array<boolean>(n).fill(false);
     const rolls: boolean[] = new Array<boolean>(n).fill(false);
+    const crept: boolean[] = new Array<boolean>(n).fill(false);
     const restLimit = REST_SPEED * REST_SPEED;
     const slipSq = (i: number): number => {
       const u = slipVelocity(vel[i] as Vec2, spin[i] as Vec3, (bodies[i] as Body).radiusM);
@@ -813,6 +826,14 @@ export function simulate(input: SimInput, params?: Partial<SimParams>): SimResul
       }
       if (snaps) {
         rolls[i] = true;
+        return true;
+      }
+      const v = vel[i] as Vec2;
+      const speedSq = v.x * v.x + v.y * v.y;
+      // Once only: moving neighbours may give it a small speed again.
+      if (!crept[i] && speedSq > 0 && speedSq < CREEP_SPEED * CREEP_SPEED) {
+        vel[i] = { x: 0, y: 0 };
+        crept[i] = true;
         return true;
       }
       return false;
