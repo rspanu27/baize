@@ -88,7 +88,7 @@ Independent review (3.11): no blockers and no hard-rule violations. Besides the 
 
 Known gaps carried forward:
 - Three numbers are estimates with no measured source, marked UNVERIFIED in `packages/tables`: the cue end-mass ratio (squirt size), the nap push, and the slow/fast sliding friction offsets. The ball-ball friction fit was read from pooltool, not from the original proof.
-- Not modelled: swerve, and the effect of side spin on a napped cloth.
+- Not modelled: swerve (added on 2026-12-24), and the effect of side spin on a napped cloth.
 - The playground page (`?playground`) still uses the version 1 models.
 - Results near pocket jaws remain approximate, as before.
 - CI still has not run; the local checks are the gate.
@@ -283,11 +283,11 @@ What is new:
 - **Power and spin**: every planned shot and safety shows its power, its spin in words and where to strike the cue ball. A rating of the user's own shot says when the cue cannot get that low.
 - **A yardstick**: a simulated player who follows the advice (`packages/planner/test/playout.ts`). Better in eight-ball and snooker for a player with the errors we assume, the same in nine-ball, and no change for a player to whom every stroke is as easy; figures in `packages/planner/README.md`.
 
-Independent review (10.4): one high finding (a ball just behind the cue ball ruled out every pot in that direction), five medium (safeties without the new errors, tuning that made shots worse, a claim that was too strong, weaker advice in some 6 ft snooker layouts, long steps) and seven low. All closed except the 6 ft snooker layouts, which are known issue K3. The fixes were checked by tests and by the measurement above, not by a second review.
+Independent review (10.4): one high finding (a ball just behind the cue ball ruled out every pot in that direction), five medium (safeties without the new errors, tuning that made shots worse, a claim that was too strong, weaker advice in some 6 ft snooker layouts, long steps) and seven low. All closed except the 6 ft snooker layouts, which were known issue K3 (closed since, see "Phase 10 again"). The fixes were checked by tests and by the measurement above, not by a second review.
 
 Known gaps:
 - The sizes of the stroke penalties and of the player levels are estimates; no real player has been measured.
-- The physics knows only a level cue, so a raised cue costs accuracy but does not bend the shot.
+- Planned shots are played with a level cue: a raised one costs accuracy, and its swerve is not planned with (the physics has it since 2026-12-24).
 
 ## Phase 5 again: finding the table (tasks 5.15 and 5.16, finished 2026-12-23)
 
@@ -356,3 +356,38 @@ Known gaps:
 - One real clip only. Labelled clips from the owner's table are still wanted (task 7.11).
 - Two balls in line with a low camera can still be swapped.
 - Clips were not tried in Safari or Firefox, nor on a phone.
+
+## Phases 3, 5, 9 and 10 again: swerve, tables, stuck balls, more shots (2026-12-24)
+
+Tasks 3.10, 5.17, 9.8, 9.9 and 10.5 to 10.7, chosen by the owner from a list of what could be
+improved without them.
+
+What is new:
+- **Swerve (3.10)**: the Shot tab has a cue angle of 0 to 30 degrees. With side it bends the cue
+  ball's path; the direction it ends up in agrees with Coriolis's rule.
+- **Finding the table (5.17)**: black rails that mirror the cloth, rails of nearly the cloth's
+  colour, and corners up to 60 % outside the photo. The owner's clip gives its table, and 30 of 33
+  screenshots instead of 28. On rendered pictures more tables are right (222 of 600 against 211),
+  and more are wrong (69 against 57), where there was no table to correct before.
+- **No ball leaves the table (9.8, known issue K2)**: through a rail beside a pocket's mouth, or at
+  jaws of odd shapes (0 of 85,512 random shots; 527 before).
+- **No stuck simulation (9.9, known issue K1)**: a spinning ball held by its neighbours took
+  thousands of events; now none of 20,000 such scenes reaches the limit (483 before).
+- **Planner, more shots (10.5)**: kicks and banks off two cushions, three balls in a row, caroms.
+- **Planner, ball in hand (10.6)**: where to put the cue ball, in each game's area.
+
+Measured: figures and timings in `packages/planner/README.md`. Known issue K3 is closed: over 72
+six-foot snooker layouts the planner is worth 8.38 points a visit against 6.45 for the one before
+phase 10.
+
+Independent review (10.7): the physics had no fault. One high finding (sharing a shot with the cue
+at 30 degrees lost its paths), three medium (a clip opened in the editor kept the old cue angle; two
+fouls behind the head string in pool; K3 closed without a figure) and six low. All are fixed. The
+fixes were checked by tests, not by a second review.
+
+Known gaps:
+- Grey or white cloth beside rails or a floor of the same grey: two or three of 33 screenshots.
+- The planner does not plan swerve, and values the position a shot leaves by direct pots alone.
+- The hop of a ball struck with a steep cue is not modelled.
+- Safeties behind the head string are sought only straight at a ball, so there may be none when
+  every ball that is on lies behind it.
