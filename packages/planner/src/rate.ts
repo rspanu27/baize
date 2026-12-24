@@ -41,6 +41,7 @@ export function rateShot(input: PlanInput, shot: ShotParams): ShotRating {
       aimAngleRad: aimRad,
       speedMps,
       tipOffset: shot.tipOffset,
+      ...(shot.elevationRad === undefined ? {} : { elevationRad: shot.elevationRad }),
     });
   const result = run(shot.aimAngleRad, shot.speedMps);
   const judgement = judgeShot(result, input.balls, input.cueBallId, input.state);

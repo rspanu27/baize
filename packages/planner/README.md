@@ -41,9 +41,10 @@ const rating = rateShot(input, { aimAngleRad, speedMps, tipOffset });
 | `rules.ts`     | Balls on, values, the basic fouls judged from a `SimResult`, the next state, snooker respotting.                                                                                                                                                                                                                                                                                                           |
 | `geometry.ts`  | Pocket targets, ghost ball, blocked lines, cut, and the straight-line aim window.                                                                                                                                                                                                                                                                                                                          |
 | `shots.ts`     | Pot candidates: aim refined with the simulator until the object ball leaves along the pocket line, the window of aims that pot found by bisection, then variants of speed and tip, each played at three speeds for the player's speed error.                                                                                                                                                               |
-| `indirect.ts`  | Kicks and banks off one cushion and two-ball combinations, where the direct pots are poor: mirrored lines give a first aim, the simulator corrects it, and each way of playing the shot has its own window measured.                                                                                                                                                                                       |
+| `indirect.ts`  | Kicks and banks off one or two cushions, combinations of two or three balls and caroms, where the direct pots are poor: mirrored lines give a first aim, the simulator corrects it, and each way of playing the shot has its own window measured.                                                                                                                                                          |
 | `position.ts`  | What a position is worth. `runValue`, for routes: the best next pot and the whole run after it, each later ball with the chance it has once the cue ball is reasonably placed, so open balls count for a position and stuck ones against it. `positionValue`, for safeties and ratings: the best next direct pot alone. Both use the geometric estimate, widened by the measured `GEOMETRIC_WINDOW_SCALE`. |
 | `search.ts`    | The search: carries on the most promising route, and corrects the estimate of the rest of the run by what is found there. The best shots are improved by small steps in speed and tip, and judged over the player's errors in speed, tip height and aim together.                                                                                                                                          |
+| `inhand.ts`    | Where to put a cue ball in hand: places behind the balls that are on, within the area the game allows, ranked by `runValue`; the search plays from the best six that lie apart.                                                                                                                                                                                                                            |
 | `safety.ts`    | Safeties scored by what the opponent is left, over speed errors and the same aim errors as for pots.                                                                                                                                                                                                                                                                                                       |
 | `rate.ts`      | Rating of a hand-set shot, with the window searched around the user's own aim.                                                                                                                                                                                                                                                                                                                             |
 | `levels.ts`    | Player levels: aim, speed and tip-height error spreads (UNVERIFIED estimates).                                                                                                                                                                                                                                                                                                                             |
@@ -72,7 +73,7 @@ an awkward bridge about as much as `humanErrors` assumes, and no different for o
 stroke is as easy. Nobody has measured real players for this project. First shots promised 84 % and
 made 82 % with `humanErrors`; the old planner promised 87 % and made 80 %.
 
-### Kicks, banks and combinations
+### Kicks, banks, combinations and caroms
 
 They are looked for only where no direct pot is at least 0.4 likely (measured in its own window), or
 for a ball worth more than any direct pot (in nine-ball, the 9 off the ball on) whose estimated
@@ -94,6 +95,6 @@ replays with the player's errors: mean gap 0.02 to 0.04, per bin and per shot.
 
 ## Not modelled
 
-Shots off two or more cushions, combinations of three or more balls and kicks into combinations;
-caroms (the cue ball off one ball onto another); rules beyond the basic fouls (ball in hand,
-push-outs, free balls); the opponent's reply beyond their next pot (safeties).
+Shots off three or more cushions, combinations of four or more balls, kicks into combinations and
+caroms off a cushion; rules beyond the basic fouls (push-outs, free balls); that a foul gives the
+opponent the cue ball in hand; the opponent's reply beyond their next pot (safeties).

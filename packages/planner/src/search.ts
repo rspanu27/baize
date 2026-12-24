@@ -1,10 +1,13 @@
 import { DEFAULT_INDIRECT_OPTIONS, indirectCandidateSteps } from "./indirect";
 import type { IndirectOptions } from "./indirect";
+import { DEFAULT_IN_HAND_OPTIONS, cuePlaceSteps } from "./inhand";
+import type { InHandOptions } from "./inhand";
 import { leaveValue, positionAfter, runValue } from "./position";
 import { DEFAULT_SAFETY_OPTIONS, safetyShotSteps } from "./safety";
 import type { SafetyOptions } from "./safety";
 import {
   DEFAULT_SHOT_OPTIONS,
+  cueOf,
   improveShotSteps,
   makeContext,
   potCandidateSteps,
@@ -45,6 +48,8 @@ export interface SearchOptions {
   readonly shot: ShotOptions;
   /** Kicks, banks and combinations, looked for where the direct pots are poor. */
   readonly indirect: IndirectOptions;
+  /** Where to put a cue ball in hand (`PlanInput.inHand`). */
+  readonly inHand: InHandOptions;
   /** Safeties are looked for when the best route's first pot is less likely than this. */
   readonly safetyBelow: number;
   readonly safety: SafetyOptions;
@@ -59,6 +64,7 @@ export const DEFAULT_SEARCH_OPTIONS: SearchOptions = {
   budget: 20_000,
   shot: DEFAULT_SHOT_OPTIONS,
   indirect: DEFAULT_INDIRECT_OPTIONS,
+  inHand: DEFAULT_IN_HAND_OPTIONS,
   safetyBelow: 0.4,
   safety: DEFAULT_SAFETY_OPTIONS,
 };
@@ -267,16 +273,29 @@ export function* planRoutes(
     return { depth, runnerCalls: ctx.calls, ...(best ? { best } : {}), done };
   };
 
-  const search = function* (node: Node | typeof root): Generator<PlanProgress, Node[]> {
-    const it = expand(ctx, node, options);
+  /** Runs a piece of work, reporting the search so far at each of its pauses. */
+  const reporting = function* <T>(it: Generator<undefined, T>): Generator<PlanProgress, T> {
     for (let r = it.next(); ; r = it.next()) {
       if (r.done) return r.value;
       yield progress(false);
     }
   };
+  const search = (node: Node | typeof root) => reporting(expand(ctx, node, options));
+  /** The positions the first shot may be played from: one, or the best few for a ball in hand. */
+  const starts = input.inHand
+    ? yield* reporting(cuePlaceSteps(ctx, root.pos, input.inHand, options.inHand))
+    : [root.pos];
+  const placed = (pos: Position, step: PlannedShot): PlannedShot => {
+    if (!input.inHand) return step;
+    const { x, y } = cueOf(pos);
+    return { ...step, cueStart: { x, y } };
+  };
   if (options.maxDepth > 0) {
-    firsts = yield* search(root);
-    yield progress(false);
+    for (const pos of starts) {
+      const found = yield* search({ pos, depth: 0 });
+      firsts = [...firsts, ...found.map((n) => ({ ...n, step: placed(pos, n.step) }))];
+      yield progress(false);
+    }
     depth = 1;
   }
   const most = options.beamWidth * (options.maxDepth - 1);
@@ -301,13 +320,11 @@ export function* planRoutes(
   const best = shown();
   const first = best?.steps[0];
   if (!first || first.chance < options.safetyBelow) {
-    const it = safetyShotSteps(ctx, root.pos, options.safety);
-    let r = it.next();
-    while (!r.done) {
-      yield progress(false);
-      r = it.next();
+    const [from] = starts;
+    const found = from ? yield* reporting(safetyShotSteps(ctx, from, options.safety)) : [];
+    if (from && found.length > 0) {
+      return { ...progress(true), safeties: found.map((step) => placed(from, step)) };
     }
-    if (r.value.length > 0) return { ...progress(true), safeties: r.value };
   }
   return progress(true);
 }

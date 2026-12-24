@@ -46,7 +46,7 @@ function positionOf(input: PlanInput): Position {
 
 const REDS: GameState = { game: "eight-ball", group: "reds" };
 
-/** Eight-ball layouts, reds to pot, where straight lines leave one kind of shot only. */
+/** Eight-ball layouts, reds to pot, where straight lines leave one kind of shot, or two cushions. */
 const ONLY: readonly { readonly kind: PotVia["kind"]; readonly layout: Layout }[] = [
   {
     kind: "kick",
@@ -102,7 +102,8 @@ function replay(
     });
     expect(j.foul).toBe(false);
     expect(j.intendedPotted).toBe(true);
-    if (step.via?.kind === "combination") expect(j.firstHitId).toBe(step.via.firstBallId);
+    const { via } = step;
+    if (via && "firstBallId" in via) expect(j.firstHitId).toBe(via.firstBallId);
     else expect(j.firstHitId).toBe(step.targetId);
     const next = afterShot(sim, balls, "cue", state, input.table, j);
     balls = next.balls;
@@ -117,6 +118,7 @@ describe.each(ONLY.map((o) => [o.kind, o] as const))("only a %s is on", (kind, o
     expect(potPairs(ctx, positionOf(input))).toEqual([]);
     const kinds = indirectPairs(ctx, positionOf(input))
       .filter((p) => p.geometricChance >= DEFAULT_INDIRECT_OPTIONS.minChance)
+      .filter(({ via }) => !("cushions" in via) || via.cushions === 1)
       .map((p) => p.via.kind);
     expect(new Set(kinds)).toEqual(new Set([kind]));
 
@@ -167,6 +169,113 @@ describe.each(ONLY.map((o) => [o.kind, o] as const))("only a %s is on", (kind, o
   });
 });
 
+/** The kind of a shot with its length: "kick", "kick 2", "combination 3", ... */
+function kindOf(via: PotVia): string {
+  const longer = "cushions" in via ? via.cushions === 2 : "secondBallId" in via;
+  return longer ? `${via.kind} ${via.kind === "combination" ? "3" : "2"}` : via.kind;
+}
+
+/** Eight-ball layouts, reds to pot, in which each of the longer ways is on. */
+const LONGER: readonly { readonly kind: string; readonly layout: Layout }[] = [
+  {
+    kind: "kick 2",
+    layout: [
+      ["cue", "cue", 0.46, 0.82],
+      ["r1", "red", 0.71, 0.11],
+      ["y0", "yellow", 0.51, 0.9],
+      ["y1", "yellow", 0.27, 0.06],
+      ["y2", "yellow", 0.91, 0.22],
+      ["y3", "yellow", 0.62, 0.41],
+    ],
+  },
+  {
+    kind: "bank 2",
+    layout: [
+      ["cue", "cue", 0.44, 0.73],
+      ["r1", "red", 0.11, 0.71],
+      ["y0", "yellow", 0.1, 0.25],
+      ["y1", "yellow", 0.28, 0.25],
+      ["y2", "yellow", 0.66, 0.28],
+      ["y3", "yellow", 0.23, 0.32],
+    ],
+  },
+  {
+    kind: "combination 3",
+    layout: [
+      ["cue", "cue", 0.3, 0.71],
+      ["r1", "red", 0.29, 0.75],
+      ["y0", "yellow", 0.22, 0.84],
+      ["r2", "red", 0.15, 0.9],
+    ],
+  },
+  {
+    kind: "carom",
+    layout: [
+      ["cue", "cue", 0.27, 0.6],
+      ["r1", "red", 0.32, 0.67],
+      ["r2", "red", 0.07, 0.96],
+    ],
+  },
+];
+
+describe.each(LONGER.map((o) => [o.kind, o.layout] as const))("a %s", (kind, layout) => {
+  test.each(NAMED)("on %s is found and goes the way it says", (_name, table) => {
+    const input = inputOf(table, layout, REDS);
+    const ctx = makeContext(input);
+    const pos = positionOf(input);
+    const pair = must(
+      indirectPairs(ctx, pos).find(
+        (p) => kindOf(p.via) === kind && p.geometricChance >= DEFAULT_INDIRECT_OPTIONS.minChance,
+      ),
+      kind,
+    );
+    const ways = candidatesFor(ctx, pos, pair);
+    const c = must([...ways].sort((a, b) => b.chance - a.chance)[0], "a way to play it");
+    expect(c.chance).toBeGreaterThan(0.1);
+
+    const result = input.run(input.balls, { ballId: "cue", ...c.shot });
+    const j = judgeShot(result, input.balls, "cue", REDS, c);
+    expect(j.foul).toBe(false);
+    expect(j.intendedPotted).toBe(true);
+
+    // What happens until the ball to pot is hit, and to it from then on until it drops.
+    const { events } = result;
+    const { via } = pair;
+    const hit = events.findIndex(
+      (e) => e.type === "ball-ball" && [e.ballId, e.otherBallId].includes(c.targetId),
+    );
+    const drop = events.findIndex((e) => e.type === "pocket" && e.ballId === c.targetId);
+    const contacts = events
+      .slice(0, hit + 1)
+      .flatMap((e) => (e.type === "ball-ball" ? [[e.ballId, e.otherBallId].sort()] : []));
+    const rails = (from: number, to: number, id: string) =>
+      events
+        .slice(from, to)
+        .flatMap((e) => (e.type === "ball-cushion" && e.ballId === id ? [e.cushionId] : []));
+    if (via.kind === "kick") {
+      expect(contacts).toEqual([["cue", c.targetId]]);
+      expect(rails(0, hit, "cue")).toEqual(pair.railIds);
+      expect(pair.railIds).toHaveLength(2);
+    } else if (via.kind === "bank") {
+      expect(contacts).toEqual([["cue", c.targetId]]);
+      expect(rails(hit, drop, c.targetId).filter((id) => id.startsWith("rail-"))).toEqual(
+        pair.railIds,
+      );
+      expect(pair.railIds).toHaveLength(2);
+    } else if (via.kind === "carom") {
+      expect(contacts).toEqual([
+        ["cue", via.firstBallId],
+        ["cue", c.targetId],
+      ]);
+    } else {
+      const chain = ["cue", via.firstBallId, must(via.secondBallId, "second"), c.targetId];
+      for (let i = 1; i < chain.length; i++) {
+        expect(contacts).toContainEqual([chain[i - 1], chain[i]].sort());
+      }
+    }
+  });
+});
+
 describe("combinations", () => {
   /** A ball close to the pocket, and another in line behind it. */
   const lined = (first: BallKind, last: BallKind, more: Layout = []): Layout => [
@@ -177,7 +286,7 @@ describe("combinations", () => {
   ];
   const combinations = (input: PlanInput) =>
     indirectPairs(makeContext(input), positionOf(input)).filter(
-      (p) => p.via.kind === "combination",
+      (p) => p.via.kind === "combination" || p.via.kind === "carom",
     );
 
   const direct = (input: PlanInput) =>
@@ -315,7 +424,7 @@ describe("combinations", () => {
     const input = inputOf(table, layout, state);
     expect(combinations(input)).toEqual([]);
     const route = planRoute(input).best;
-    expect(route?.steps[0]?.via?.kind).not.toBe("combination");
+    expect(["combination", "carom"]).not.toContain(route?.steps[0]?.via?.kind);
     // Later steps may have a legal one (the 5 onto the 9 once the 3 is gone); none is a foul.
     if (route) replay(input, route.steps);
   });
@@ -517,7 +626,7 @@ describe("chances are honest", () => {
     const aimZ = Array.from({ length: N }, (_, i) => normalQuantile((i + 0.5) / N));
     // Speed errors paired with aim errors in a fixed scrambled order.
     const speedZ = aimZ.map((_, i) => must(aimZ[(i * 29 + 7) % N], "z"));
-    const seen = { kick: 0, bank: 0, combination: 0 };
+    const seen = { kick: 0, "kick 2": 0, bank: 0, "bank 2": 0, combination: 0, carom: 0 };
     const gaps: number[] = [];
     const bins = new Map<number, { p: number; o: number; n: number }>();
     for (let k = 0; k < 60; k++) {
@@ -535,10 +644,10 @@ describe("chances are honest", () => {
       );
       const ctx = makeContext(input);
       const pos = positionOf(input);
-      for (const kind of ["kick", "bank", "combination"] as const) {
+      for (const kind of Object.keys(seen) as (keyof typeof seen)[]) {
         if (seen[kind] >= 7) continue;
         const pair = indirectPairs(ctx, pos).find(
-          (p) => p.via.kind === kind && p.geometricChance >= DEFAULT_INDIRECT_OPTIONS.minChance,
+          (p) => kindOf(p.via) === kind && p.geometricChance >= DEFAULT_INDIRECT_OPTIONS.minChance,
         );
         // The way the planner would suggest.
         const c = pair && [...candidatesFor(ctx, pos, pair)].sort((a, b) => b.chance - a.chance)[0];

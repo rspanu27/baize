@@ -48,6 +48,8 @@ export {
   safetyShots,
 } from "./safety";
 export type { SafetyOptions, SafetyShot } from "./safety";
+export { DEFAULT_IN_HAND_OPTIONS, cuePlaceSteps, withCueAt } from "./inhand";
+export type { InHandOptions } from "./inhand";
 export { DEFAULT_SEARCH_OPTIONS, planRoute, planRoutes } from "./search";
 export type { SearchOptions } from "./search";
 export { rateShot } from "./rate";

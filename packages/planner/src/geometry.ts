@@ -72,6 +72,37 @@ export function bouncePoint(
   };
 }
 
+/** A point as seen in a rail, taken as a mirror `contactM` in from its nose line. */
+function mirrored(p: Vec2, rail: CushionSegment, contactM: number): Vec2 {
+  const height = dot(sub(p, rail.a), rail.normal) - contactM;
+  return { x: p.x - 2 * height * rail.normal.x, y: p.y - 2 * height * rail.normal.y };
+}
+
+/** `bouncePoint` for a ball that goes off several rails in turn: where it touches each. */
+export function bouncePoints(
+  from: Vec2,
+  to: Vec2,
+  rails: readonly CushionSegment[],
+  contactM: number,
+): Vec2[] | undefined {
+  // Where the end seems to be from before each rail: mirrored in all those after it.
+  const seen: Vec2[] = [];
+  let end = to;
+  for (let i = rails.length - 1; i >= 0; i--) {
+    seen[i] = end;
+    end = mirrored(end, rails[i] as CushionSegment, contactM);
+  }
+  const out: Vec2[] = [];
+  let at = from;
+  for (const [i, rail] of rails.entries()) {
+    const p = bouncePoint(at, seen[i] as Vec2, rail, contactM);
+    if (!p) return undefined;
+    out.push(p);
+    at = p;
+  }
+  return out;
+}
+
 function sub(a: Vec2, b: Vec2): Vec2 {
   return { x: a.x - b.x, y: a.y - b.y };
 }
