@@ -1,3 +1,4 @@
+import { getTablePreset } from "@baize/tables";
 import { describe, expect, test } from "vitest";
 import { getPlayerLevel } from "../src/levels";
 import { rateShot } from "../src/rate";
@@ -86,4 +87,34 @@ describe("rating a shot set up by hand", () => {
     expect(r.potted).toBeUndefined();
     expect(r.leaves).toBe(0);
   });
+});
+
+test("in hand behind the head string, a shot straight at a ball behind it rates as a foul", () => {
+  const pool = must(getTablePreset("pool-9@1"), "9 ft");
+  const start = (x: number, y: number): PlanInput => ({
+    ...input,
+    table: pool,
+    // The 1 in front of a corner pocket at the player's own end.
+    balls: [ball(pool, "cue", "cue", x, y), ball(pool, "1", "1", 0.15, 0.15)],
+    run: runnerFor(pool),
+  });
+  const shot = {
+    aimAngleRad: Math.atan2(-1, -1),
+    speedMps: 2,
+    // With draw, so that the cue ball does not follow the 1 in.
+    tipOffset: { side: 0, vertical: -0.4 },
+  };
+  const behind = start(0.45, 0.45);
+  expect(rateShot(behind, shot).chance).toBeGreaterThan(0.5);
+  for (const inHand of ["anywhere", "d"] as const) {
+    expect(rateShot({ ...behind, inHand }, shot).chance).toBeGreaterThan(0.5);
+  }
+  const rated = rateShot({ ...behind, inHand: "behind-line" }, shot);
+  expect(rated.chance).toBe(0);
+  expect(rated.judgement.reason).toBe("ball-behind-line-first");
+  // A cue ball that was not put behind the line is played as it lies.
+  const beyond = start(0.95, 0.95);
+  const free = rateShot({ ...beyond, inHand: "behind-line" }, shot).judgement;
+  expect(free.firstHitId).toBe("1");
+  expect(free).toEqual(rateShot(beyond, shot).judgement);
 });

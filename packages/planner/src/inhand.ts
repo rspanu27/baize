@@ -96,6 +96,16 @@ function areaOf(table: TableSpec, area: CueArea, radiusM: number): Area | undefi
   return undefined;
 }
 
+/**
+ * The head string the cue ball was put behind (`Position.behindY`), for a shot set up by hand with
+ * the cue ball in hand; undefined where there is no such rule, or the ball does not lie behind it.
+ */
+export function behindYOf(table: TableSpec, area: CueArea | undefined, cue: PlanBall) {
+  if (area !== "behind-line") return undefined;
+  const y = areaOf(table, area, cue.radiusM)?.behindY;
+  return y !== undefined && cue.y < y ? y : undefined;
+}
+
 /** The position with the cue ball put somewhere else. */
 export function withCueAt(pos: Position, x: number, y: number): Position {
   return {

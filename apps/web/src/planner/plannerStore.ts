@@ -200,7 +200,8 @@ export const usePlanner = create<PlannerState>((set, get) => {
     setInHand: (area) => {
       if (area === get().inHand) return;
       dropPlan();
-      set({ inHand: area });
+      // A rating goes by the rules of the area too.
+      set({ inHand: area, rating: undefined });
     },
     setLevel: (levelId) => {
       if (levelId === get().levelId) return;
@@ -382,7 +383,14 @@ export const usePlanner = create<PlannerState>((set, get) => {
         return;
       }
       try {
-        const input = planInputOf({ scene, tuning, state, levelId });
+        const inHand = cueAreaFor(scene.table, get().inHand);
+        const input = planInputOf({
+          scene,
+          tuning,
+          state,
+          levelId,
+          ...(inHand ? { inHand } : {}),
+        });
         const rating = rateShot(input, {
           aimAngleRad: shot.aimAngleRad,
           speedMps: shot.speedMps,

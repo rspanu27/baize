@@ -79,7 +79,8 @@ export interface PlanInput {
   readonly run: ShotRunner;
   /**
    * Set when the cue ball is in hand before the first shot: the route then starts from the best
-   * place found in this area (`PlannedShot.cueStart`), not from where the cue ball lies.
+   * place found in this area (`PlannedShot.cueStart`), not from where the cue ball lies. A shot
+   * that is rated (`rateShot`) is played from where it lies, by the rules of this area.
    */
   readonly inHand?: CueArea;
 }

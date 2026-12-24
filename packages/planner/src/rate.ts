@@ -1,9 +1,10 @@
 import type { PocketId, SimResult } from "@baize/physics";
 import { chanceInWindow } from "./geometry";
+import { behindYOf } from "./inhand";
 import { positionAfter, positionValue } from "./position";
 import { ballsLeftFor, judgeShot, potValue } from "./rules";
 import type { ShotJudgement } from "./rules";
-import { SPEED_NODES, aimErrorOf, cueingFor, makeContext, windowAround } from "./shots";
+import { SPEED_NODES, aimErrorOf, cueOf, cueingFor, makeContext, windowAround } from "./shots";
 import type { Position } from "./shots";
 import type { PlanInput, ShotParams } from "./types";
 
@@ -35,6 +36,7 @@ export interface ShotRating {
 export function rateShot(input: PlanInput, shot: ShotParams): ShotRating {
   const ctx = makeContext(input);
   const pos: Position = { balls: input.balls, cueBallId: input.cueBallId, state: input.state };
+  const behindY = behindYOf(input.table, input.inHand, cueOf(pos));
   const run = (aimRad: number, speedMps: number) =>
     ctx.run(input.balls, {
       ballId: input.cueBallId,
@@ -44,7 +46,9 @@ export function rateShot(input: PlanInput, shot: ShotParams): ShotRating {
       ...(shot.elevationRad === undefined ? {} : { elevationRad: shot.elevationRad }),
     });
   const result = run(shot.aimAngleRad, shot.speedMps);
-  const judgement = judgeShot(result, input.balls, input.cueBallId, input.state);
+  const judge = (r: SimResult, meant?: { targetId: string; pocketId: PocketId }) =>
+    judgeShot(r, input.balls, input.cueBallId, input.state, meant, behindY);
+  const judgement = judge(result);
   const inReach = shot.tipOffset.vertical >= cueingFor(ctx, pos, shot.aimAngleRad).lowest - 0.005;
   const left = ballsLeftFor(input.balls, input.cueBallId, input.state);
   const scores = (id: string): boolean => {
@@ -59,7 +63,7 @@ export function rateShot(input: PlanInput, shot: ShotParams): ShotRating {
   const intended = { targetId: firstPot.ballId, pocketId: firstPot.pocketId };
   const pots = (aimRad: number, speedMps: number): boolean => {
     const r = run(aimRad, speedMps);
-    const j = judgeShot(r, input.balls, input.cueBallId, input.state, intended);
+    const j = judge(r, intended);
     return r.status === "complete" && j.intendedPotted && !j.foul;
   };
   const window = windowAround((a) => pots(a, shot.speedMps), shot.aimAngleRad, 2e-4);
@@ -68,8 +72,7 @@ export function rateShot(input: PlanInput, shot: ShotParams): ShotRating {
   for (const node of SPEED_NODES) {
     const speedMps = shot.speedMps * (1 + node.z * ctx.level.speedError);
     const r = node.z === 0 ? result : run(shot.aimAngleRad, speedMps);
-    const j =
-      node.z === 0 ? judgement : judgeShot(r, input.balls, input.cueBallId, input.state, intended);
+    const j = node.z === 0 ? judgement : judge(r, intended);
     const ok = node.z === 0 || (r.status === "complete" && j.intendedPotted && !j.foul);
     if (!ok) continue;
     speedShare += node.weight;

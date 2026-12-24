@@ -887,6 +887,34 @@ describe("rating the user's shot", () => {
     expect(markup).not.toContain("strike higher");
   });
 
+  test("goes by the rules of a cue ball in hand, and is dropped when that changes", () => {
+    useEditor.getState().openDoc(docWith("pool-9@1", [["9", "9", 0.12, 0.06]]));
+    const doc = present();
+    const nine = doc.balls.find((b) => b.kind === "9");
+    if (!nine) throw new Error("no 9");
+    const cue = { id: "cue", kind: "cue" as const, x: nine.x + 0.3, y: nine.y + 0.3 };
+    useEditor.getState().openDoc({
+      ...doc,
+      balls: [cue, nine],
+      shot: {
+        cueBallId: "cue",
+        aimAngleRad: (-3 * Math.PI) / 4,
+        speedMps: 2,
+        // With draw, so that the cue ball does not follow the 9 in.
+        tipOffset: { side: 0, vertical: -0.4 },
+      },
+    });
+    const rated = () => {
+      usePlanner.getState().rateCurrentShot();
+      return ratingFor(usePlanner.getState().rating, present())?.rating;
+    };
+    expect(rated()?.judgement.reason).toBeUndefined();
+    usePlanner.getState().setInHand("behind-line");
+    expect(usePlanner.getState().rating).toBeUndefined();
+    expect(rated()?.judgement.reason).toBe("ball-behind-line-first");
+    expect(panelMarkup()).toContain("the first ball hit lies behind the head string");
+  });
+
   test("a raised cue is part of the shot rated: it is harder", () => {
     const doc = straightPot();
     const chance = (elevationRad?: number) => {
