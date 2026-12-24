@@ -97,10 +97,14 @@ describe("the strike with a raised cue", () => {
     }
   });
 
-  test("the spin is that of an impulse along the cue at the point it strikes", () => {
+  test.each([
+    ["without squirt, below centre", [0.3, -0.25], undefined],
+    ["with squirt, below centre", [0.3, -0.25], cueEndMassKg(M_POOL)],
+    ["with squirt, above centre on the left", [-0.35, 0.2], cueEndMassKg(M_POOL)],
+  ] as const)("the spin is that of the impulse at the point struck, %s", (_name, tip, endMass) => {
     // Worked out here with plain vectors, aim along +x: r x F, with I = 2/5 m R^2.
     const e = 20 * DEG;
-    const [s, b] = [0.3, -0.25];
+    const [s, b] = tip;
     const c = Math.sqrt(1 - s * s - b * b);
     const along = [Math.cos(e), 0, -Math.sin(e)];
     const up = [Math.sin(e), 0, Math.cos(e)];
@@ -108,7 +112,11 @@ describe("the strike with a raised cue", () => {
       (i) => R_POOL * (-c * (along[i] ?? 0) + (i === 1 ? -s : 0) + b * (up[i] ?? 0)),
     ) as [number, number, number];
     const speed = 3;
-    const f = along.map((a) => (a * speed) / Math.cos(e)) as [number, number, number];
+    // Squirt: a push to the side away from the tip, in this share of the push along the cue.
+    const squirt = endMass ? (2.5 * s * c) / (1 + M_POOL / endMass + 2.5 * c * c) : 0;
+    const push = [along[0] ?? 0, squirt, along[2] ?? 0];
+    const across = Math.hypot(push[0] ?? 0, push[1] ?? 0);
+    const f = push.map((a) => (a * speed) / across) as [number, number, number];
     const inertia = 0.4 * R_POOL * R_POOL;
     const want = {
       x: (at[1] * f[2] - at[2] * f[1]) / inertia,
@@ -122,10 +130,12 @@ describe("the strike with a raised cue", () => {
         speedMps: speed,
         elevationRad: e,
         tipOffset: { side: s, vertical: b },
+        ...(endMass ? { cueEndMassKg: endMass } : {}),
       }),
+      M_POOL,
     );
-    expect(got.velocity.x).toBeCloseTo(speed, 12);
-    expect(got.velocity.y).toBeCloseTo(0, 12);
+    expect(got.velocity.x).toBeCloseTo(f[0], 12);
+    expect(got.velocity.y).toBeCloseTo(f[1], 12);
     expect(got.spin.x).toBeCloseTo(want.x, 9);
     expect(got.spin.y).toBeCloseTo(want.y, 9);
     expect(got.spin.z).toBeCloseTo(want.z, 9);
