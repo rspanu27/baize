@@ -1,6 +1,6 @@
 import { PLAYER_LEVELS } from "@baize/planner";
 import { defaultBallStyle } from "@baize/tables";
-import type { FoulReason, GameState, PlannedShot } from "@baize/planner";
+import type { CueArea, FoulReason, GameState, PlannedShot } from "@baize/planner";
 import { Search, Square } from "lucide-react";
 import { useCallback, useEffect, useId, useRef } from "react";
 import type { Scene } from "../doc/resolve";
@@ -9,6 +9,8 @@ import { createPlanner } from "../planner/plannerClient";
 import type { PlannerClient } from "../planner/plannerClient";
 import {
   DEPTHS,
+  cueAreaFor,
+  cueAreasFor,
   gameStateFor,
   levelPhrase,
   percent,
@@ -31,6 +33,7 @@ import "./PlannerPanel.css";
 
 export interface PlannerPanelActions {
   setState: (state: GameState) => void;
+  setInHand: (area: CueArea | undefined) => void;
   setLevel: (levelId: string) => void;
   setDepth: (depth: number) => void;
   find: () => void;
@@ -46,6 +49,8 @@ export interface PlannerPanelViewProps {
   scene: Scene | undefined;
   /** The game the planner plays (chosen or inferred). */
   state: GameState | undefined;
+  /** Where the cue ball may be put, while it is in hand. */
+  inHand?: CueArea | undefined;
   levelId: string;
   maxDepth: number;
   /** The plan, only if it belongs to `doc`. */
@@ -181,8 +186,8 @@ function GameFields({
 
 /**
  * One step in words: "9 ball, top-left corner, 72%", with points for snooker. A pot that is not
- * direct says how: "9 ball, banked, ...", "9 ball, off a cushion first, ..." or "2 ball onto
- * 9 ball, ...".
+ * direct says how: "9 ball, banked, ...", "9 ball, off two cushions first, ...", "2 ball onto
+ * 9 ball, ..." or "9 ball, off the 2 ball, ...".
  */
 export function stepWords(
   step: PlannedShot,
@@ -192,10 +197,24 @@ export function stepWords(
 ): string {
   const name = (id: string): string => ballName(kindOf.get(id) ?? id);
   const { via } = step;
-  const ball =
-    via?.kind === "combination"
-      ? `${name(via.firstBallId)} onto ${name(step.targetId)}`
-      : `${name(step.targetId)}${via?.kind === "bank" ? ", banked" : via?.kind === "kick" ? ", off a cushion first" : ""}`;
+  const target = name(step.targetId);
+  const howOf = (): string => {
+    switch (via?.kind) {
+      case undefined:
+        return target;
+      case "bank":
+        return `${target}, banked${via.cushions === 2 ? " off two cushions" : ""}`;
+      case "kick":
+        return `${target}, off ${via.cushions === 2 ? "two cushions" : "a cushion"} first`;
+      case "combination": {
+        const second = via.secondBallId === undefined ? "" : `${name(via.secondBallId)} onto `;
+        return `${name(via.firstBallId)} onto ${second}${target}`;
+      }
+      case "carom":
+        return `${target}, off the ${name(via.firstBallId)}`;
+    }
+  };
+  const ball = howOf();
   const pocket = step.pocketId ? `, ${pocketWords(step.pocketId, orientation)}` : "";
   const points =
     state.game === "snooker"
@@ -259,6 +278,7 @@ export function PlannerPanelView({
   doc,
   scene,
   state,
+  inHand,
   levelId,
   maxDepth,
   plan,
@@ -278,6 +298,7 @@ export function PlannerPanelView({
     );
   }
 
+  const cueAreas = cueAreasFor(scene.table);
   const kindOf = new Map<string, string>((plan?.planDoc ?? doc).balls.map((b) => [b.id, b.kind]));
   const ratedKinds = new Map<string, string>(doc.balls.map((b) => [b.id, b.kind]));
   const route = plan?.route;
@@ -306,6 +327,23 @@ export function PlannerPanelView({
             {PLAYER_LEVELS.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="planner-field planner-wide">
+          <label htmlFor={`${id}-cue`}>Cue ball</label>
+          <select
+            id={`${id}-cue`}
+            value={inHand ?? ""}
+            onChange={(e) => {
+              actions.setInHand(cueAreas.find((a) => a.value === e.target.value)?.value);
+            }}
+          >
+            <option value="">Where it lies</option>
+            {cueAreas.map((a) => (
+              <option key={a.value} value={a.value}>
+                {a.label}
               </option>
             ))}
           </select>
@@ -358,6 +396,9 @@ export function PlannerPanelView({
           <p className="shot-hint">
             Expected: {expectedWords(route.expectedValue, planState)}. Choose a step to see it on
             the table.
+            {steps[0]?.cueStart
+              ? ' Put the cue ball where the ring is on the table; "Use this shot" does it for you.'
+              : ""}
           </p>
           <ol className="planner-route" aria-label="Route">
             {steps.map((step, i) => (
@@ -483,6 +524,7 @@ export function PlannerPanel({ createClient = createPlanner }: PlannerPanelProps
       doc={doc}
       scene={scene}
       state={scene ? gameStateFor(scene, planner.chosenState) : undefined}
+      inHand={scene ? cueAreaFor(scene.table, planner.inHand) : undefined}
       levelId={planner.levelId}
       maxDepth={planner.maxDepth}
       plan={planFor(planner.plan, doc)}
@@ -491,6 +533,7 @@ export function PlannerPanel({ createClient = createPlanner }: PlannerPanelProps
       units={units}
       actions={{
         setState: planner.setChosenState,
+        setInHand: planner.setInHand,
         setLevel: planner.setLevel,
         setDepth: planner.setDepth,
         find: () => {

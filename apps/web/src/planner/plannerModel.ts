@@ -1,8 +1,9 @@
 import { defaultGameState, getPlayerLevel } from "@baize/planner";
-import type { GameState, PlannedShot } from "@baize/planner";
+import type { CueArea, GameState, PlannedShot } from "@baize/planner";
 import type { PocketId } from "@baize/physics";
 import { defaultBallStyle } from "@baize/tables";
-import type { BallSetSpec } from "@baize/tables";
+import type { BallSetSpec, TableSpec } from "@baize/tables";
+import { setShot } from "../doc/ops";
 import type { Scene } from "../doc/resolve";
 import { sameExceptStyle } from "../doc/types";
 import type { DiagramDoc, DocShot } from "../doc/types";
@@ -44,6 +45,26 @@ export function fitsBallSet(state: GameState, ballSet: BallSetSpec): boolean {
 export function gameStateFor(scene: Scene, chosen: GameState | undefined): GameState {
   if (chosen && fitsBallSet(chosen, scene.ballSet)) return chosen;
   return defaultGameState(scene.ballSet, scene.balls);
+}
+
+/** Where the cue ball may be put when it is in hand on this kind of table, the usual rule first. */
+export function cueAreasFor(table: TableSpec): readonly { value: CueArea; label: string }[] {
+  switch (table.game) {
+    case "snooker":
+      return [{ value: "d", label: "In hand, in the D" }];
+    case "blackball":
+      return [{ value: "behind-line", label: "In hand, behind the baulk line" }];
+    case "pool":
+      return [
+        { value: "anywhere", label: "In hand, anywhere" },
+        { value: "behind-line", label: "In hand, behind the head string" },
+      ];
+  }
+}
+
+/** The area chosen, if the table has it. */
+export function cueAreaFor(table: TableSpec, chosen: CueArea | undefined): CueArea | undefined {
+  return cueAreasFor(table).find((a) => a.value === chosen)?.value;
 }
 
 /** Where a pocket is, as the table is drawn: "top-left corner", "bottom middle". */
@@ -91,14 +112,24 @@ export function levelPhrase(levelId: string): string {
   return /^[aeiou]/i.test(lower) ? `an ${lower}` : `a ${lower}`;
 }
 
-/** The document shot a planned shot stands for. */
+/** The document shot a planned shot stands for: always with a level cue. */
 export function shotPatch(cueBallId: string, step: PlannedShot): DocShot {
   return {
     cueBallId,
     aimAngleRad: step.shot.aimAngleRad,
     speedMps: step.shot.speedMps,
     tipOffset: { side: step.shot.tipOffset.side, vertical: step.shot.tipOffset.vertical },
+    elevationRad: 0,
   };
+}
+
+/** The document with a planned shot in it, and the cue ball put down first if it was in hand. */
+export function withPlannedShot(doc: DiagramDoc, cueBallId: string, step: PlannedShot): DiagramDoc {
+  const at = step.cueStart;
+  const placed = at
+    ? { ...doc, balls: doc.balls.map((b) => (b.id === cueBallId ? { ...b, x: at.x, y: at.y } : b)) }
+    : doc;
+  return setShot(placed, shotPatch(cueBallId, step));
 }
 
 /** Same table, balls and cloth: the shot may differ. */

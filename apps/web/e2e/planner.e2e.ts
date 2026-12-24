@@ -72,3 +72,39 @@ test("find a route, use its first shot, play it: the intended ball drops", async
 
   expect(errors).toEqual([]);
 });
+
+test("with the cue ball in hand, the planner says where to put it and puts it there", async ({
+  page,
+}) => {
+  await page.goto(`/${await docToHash(nineBallEnding())}`);
+  const cue = page.locator('[data-ball-id="cue"]');
+  const before = await cue.boundingBox();
+  await page.getByRole("tab", { name: "Plan" }).click();
+  const panel = page.locator("section.planner-panel");
+  await panel.getByLabel("Cue ball").selectOption({ label: "In hand, anywhere" });
+  await panel.getByRole("button", { name: "Find a route" }).click();
+  await expect(panel.getByText("Put the cue ball where the ring is")).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(panel.getByRole("button", { name: "Find a route" })).toBeVisible({
+    timeout: 60_000,
+  });
+  const ring = await page.locator("[data-route-start]").boundingBox();
+  if (process.env.BAIZE_SHOT_DIR) {
+    await page.screenshot({ path: `${process.env.BAIZE_SHOT_DIR}/inhand.png` });
+  }
+
+  await panel.getByRole("button", { name: "Use this shot" }).first().click();
+  await expect(panel.getByLabel("Cue ball")).toHaveValue("");
+  const after = await cue.boundingBox();
+  const middle = (b: typeof ring) => ({
+    x: (b?.x ?? 0) + (b?.width ?? 0) / 2,
+    y: (b?.y ?? 0) + (b?.height ?? 0) / 2,
+  });
+  expect(
+    Math.hypot(middle(after).x - middle(before).x, middle(after).y - middle(before).y),
+  ).toBeGreaterThan(5);
+  expect(
+    Math.hypot(middle(after).x - middle(ring).x, middle(after).y - middle(ring).y),
+  ).toBeLessThan(3);
+});

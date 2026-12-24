@@ -1,9 +1,11 @@
+import { MAX_ELEVATION_RAD, sampleAt } from "@baize/physics";
 import { getBallSet, getTablePreset, rackLayout } from "@baize/tables";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 import { ShotPanelView } from "../components/ShotPanel";
 import type { ShotPanelActions } from "../components/ShotPanel";
 import { withoutIcons } from "../components/ui/testMarkup";
+import { docFromHash, docToHash } from "../doc/codec";
 import { loadLayout, setShot, setStyle } from "../doc/ops";
 import { newDoc } from "../doc/resolve";
 import type { DiagramDoc } from "../doc/types";
@@ -18,6 +20,7 @@ import {
   angleToDegrees,
   clampTip,
   departureAngle,
+  describeSwerve,
   describeTip,
   nudgeAngle,
   rollInTableLengths,
@@ -304,6 +307,73 @@ describe("squirt in the aim guide", () => {
     const miscue = { ...scene, shot: { ...shot, tipOffset: { side: 0.9, vertical: 0 } } };
     expect(departureAngle(miscue)).toBe(Math.PI / 2);
     expect(aimGuide(miscue)?.departureAngleRad).toBe(Math.PI / 2);
+  });
+
+  describe("with the cue raised", () => {
+    const raised = (side: number, deg: number) =>
+      setShot(straightIn(side, 1.2), { elevationRad: deg * DEG });
+
+    test("the ghost ball and the cut follow the bent path of the simulation", () => {
+      const simulation = simulateDoc(raised(0.4, 8));
+      const scene = must(simulation.scene, "scene");
+      const result = must(simulation.outcome.result, "result");
+      const guide = must(aimGuide(scene, undefined, result), "guide");
+      const level = must(aimGuide(sceneOf(straightIn(0.4, 1.2))), "level");
+      // It leaves to the left of the aim like a level cue's, and arrives heading to the right.
+      expect(guide.departureAngleRad).toBeGreaterThan(Math.PI / 2 + DEG);
+      expect(guide.arrivalAngleRad).toBeLessThan(Math.PI / 2);
+      const hit = must(
+        result.events.find((e) => e.type === "ball-ball"),
+        "contact",
+      );
+      const ghost = must(guide.ghost, "ghost");
+      const cue = must(
+        sampleAt(result, hit.t).find((b) => b.id === scene.shot?.cueBallId),
+        "cue",
+      );
+      expect(ghost).toEqual({ x: cue.position.x, y: cue.position.y });
+      expect(ghost.x).toBeGreaterThan(must(level.ghost, "level ghost").x + 0.01);
+      expect(aimReadout(scene, undefined, result)?.cutAngleRad).not.toBeCloseTo(
+        must(aimReadout(sceneOf(straightIn(0.4, 1.2))), "level cut").cutAngleRad,
+        2,
+      );
+      // Without the simulation nothing is claimed about where it meets a ball.
+      expect(aimGuide(scene)?.ghost).toBeUndefined();
+    });
+
+    test("without side nothing changes, and the panel says which way it bends", () => {
+      const straight = sceneOf(raised(0, 20));
+      expect(aimGuide(straight)?.ghost).toEqual(aimGuide(sceneOf(straightIn(0, 1.2)))?.ghost);
+      const hint = (side: number, deg: number) =>
+        describeSwerve(must(raised(side, deg).shot, "shot"));
+      expect(hint(0.3, 10)).toContain("bends to the right");
+      expect(hint(-0.3, 10)).toContain("bends to the left");
+      expect(hint(0, 10)).toContain("stays straight");
+      expect(hint(0.3, 0)).toContain("Raise the cue");
+      const doc = raised(0.3, 12);
+      const simulation = simulateDoc(doc);
+      const markup = renderToStaticMarkup(
+        <ShotPanelView
+          doc={doc}
+          scene={simulation.scene}
+          paths={simulation.paths}
+          selectedBallId={undefined}
+          units="metric"
+          result={simulation.outcome.result}
+          actions={noop}
+        />,
+      );
+      expect(markup).toContain("raised 12°");
+    });
+
+    test("the angle stays within what the physics covers, and survives a link", async () => {
+      expect(raised(0.3, 90).shot?.elevationRad).toBe(MAX_ELEVATION_RAD);
+      expect(raised(0.3, -5).shot?.elevationRad).toBe(0);
+      const doc = raised(0.3, 12);
+      const back = await docFromHash(await docToHash(doc));
+      if (!back?.ok) throw new Error("the link does not open");
+      expect(back.doc.shot?.elevationRad).toBeCloseTo(12 * DEG, 4);
+    });
   });
 
   test("the shot panel's cut angle uses the cue end mass it is given", () => {

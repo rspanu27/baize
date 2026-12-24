@@ -11,7 +11,13 @@ import type { DiagramDoc, DocBall } from "../doc/types";
 import { cueBallIdOf, planInputOf } from "../planner/planInput";
 import { mainThreadPlanner } from "../planner/plannerClient";
 import type { PlannerClient } from "../planner/plannerClient";
-import { gameStateFor, pocketWords, shotPatch, valueWords } from "../planner/plannerModel";
+import {
+  cueAreaFor,
+  gameStateFor,
+  pocketWords,
+  shotPatch,
+  valueWords,
+} from "../planner/plannerModel";
 import { nextStepOf, planFor, ratingFor, usePlanner } from "../planner/plannerStore";
 import { editorRunner } from "../sim/simulator";
 import { NO_TUNING, useTuningStore } from "../sim/tuning";
@@ -118,6 +124,7 @@ function panelMarkup(): string {
       doc={doc}
       scene={sc}
       state={sc ? gameStateFor(sc, s.chosenState) : undefined}
+      inHand={sc ? cueAreaFor(sc.table, s.inHand) : undefined}
       levelId={s.levelId}
       maxDepth={s.maxDepth}
       plan={planFor(s.plan, doc)}
@@ -126,6 +133,7 @@ function panelMarkup(): string {
       units="metric"
       actions={{
         setState: () => undefined,
+        setInHand: () => undefined,
         setLevel: () => undefined,
         setDepth: () => undefined,
         find: () => undefined,
@@ -210,6 +218,13 @@ describe("the game the planner plays", () => {
     expect(pool).toContain(">Player level</label>");
     expect(pool).toMatch(/<option value="club" selected="">Club player<\/option>/);
     expect(pressed(segmentedFor(pool, "Shots ahead"))).toBe("3");
+    expect(pool).toMatch(/<option value="" selected="">Where it lies<\/option>/);
+    expect(pool).toContain("In hand, anywhere");
+    expect(pool).toContain("In hand, behind the head string");
+    // What another kind of table does not have is not carried over to it.
+    usePlanner.getState().setInHand("d");
+    expect(panelMarkup()).toMatch(/<option value="" selected="">Where it lies<\/option>/);
+    usePlanner.getState().setInHand(undefined);
 
     usePlanner.getState().setChosenState({ game: "eight-ball", group: "solids" });
     const eight = panelMarkup();
@@ -224,6 +239,8 @@ describe("the game the planner plays", () => {
     );
     const snooker = panelMarkup();
     expect(snooker).toContain(">Ball on</label>");
+    expect(snooker).toContain("In hand, in the D");
+    expect(snooker).not.toContain("In hand, anywhere");
     expect(snooker).toMatch(/<option value="red" selected="">A red<\/option>/);
     expect(snooker).not.toContain(">Game</label>");
   });
@@ -380,13 +397,20 @@ describe("finding a route", () => {
       stepWords({ ...step, ...(via ? { via } : {}) }, kindOf, { game: "nine-ball" }, "landscape");
     expect(words()).toMatch(/^8 ball, \S+/);
     expect(words()).not.toMatch(/banked|cushion|onto/);
-    expect(words({ kind: "bank" })).toMatch(/^8 ball, banked, /);
-    expect(words({ kind: "kick" })).toMatch(/^8 ball, off a cushion first, /);
-    expect(words({ kind: "combination", firstBallId: plan.cueBallId })).toMatch(/ onto 8 ball, /);
+    expect(words({ kind: "bank", cushions: 1 })).toMatch(/^8 ball, banked, /);
+    expect(words({ kind: "bank", cushions: 2 })).toMatch(/^8 ball, banked off two cushions, /);
+    expect(words({ kind: "kick", cushions: 1 })).toMatch(/^8 ball, off a cushion first, /);
+    expect(words({ kind: "kick", cushions: 2 })).toMatch(/^8 ball, off two cushions first, /);
+    const other = plan.cueBallId;
+    expect(words({ kind: "combination", firstBallId: other })).toMatch(/^\S+ ball onto 8 ball, /i);
+    expect(words({ kind: "combination", firstBallId: other, secondBallId: other })).toMatch(
+      /^\S+ ball onto \S+ ball onto 8 ball, /i,
+    );
+    expect(words({ kind: "carom", firstBallId: other })).toMatch(/^8 ball, off the \S+ ball, /i);
 
     expect(routeArt([step], scene, plan.cueBallId, kindOf)[0]).toMatchObject({
       targetPieces: undefined,
-      first: undefined,
+      between: [],
     });
   });
 
@@ -409,6 +433,14 @@ describe("finding a route", () => {
         ["r1", "red", 0.62, 0.66],
         ["r2", "red", 0.8, 0.86],
         ["y1", "yellow", 0.3, 0.3],
+      ],
+    ],
+    [
+      "carom",
+      [
+        ["cue", "cue", 0.27, 0.6],
+        ["r1", "red", 0.32, 0.67],
+        ["r2", "red", 0.07, 0.96],
       ],
     ],
   ] as const)("a real %s is drawn along the balls' own paths", (kind, layout) => {
@@ -454,11 +486,17 @@ describe("finding a route", () => {
     );
     expect(markup).toMatch(/<path data-route-pocket-line/);
     if (kind === "combination") {
-      expect(art.first?.pieces.length).toBeGreaterThan(0);
-      expect(markup).toContain("data-route-first-path");
-      expect(markup).toContain('data-route-target="first"');
+      expect(art.between).toHaveLength(1);
+      expect(art.between[0]?.pieces.length).toBeGreaterThan(0);
+      expect(markup).toContain("data-route-between-path");
+      expect(markup).toContain('data-route-target="between"');
+    } else if (kind === "carom") {
+      // The first ball is marked; the cue ball's own path shows the way on from it.
+      expect(art.between).toHaveLength(1);
+      expect(markup).toContain('data-route-target="between"');
+      expect(markup).not.toContain("data-route-between-path");
     } else {
-      expect(art.first).toBeUndefined();
+      expect(art.between).toEqual([]);
       // Off the cushion: longer than the straight line to the pocket.
       expect(pieces.length).toBeGreaterThan(1);
     }
@@ -534,6 +572,36 @@ describe("using the route", () => {
     const markup = panelMarkup();
     expect(markup).toMatch(/<button type="button" disabled="">Next shot<\/button>/);
     expect(markup).toMatch(/<button type="button" disabled="">Use this shot<\/button>/);
+  });
+
+  test("with the cue ball in hand the shot is used from the place the planner chose", async () => {
+    useEditor.getState().openDoc(twoRedsAndTheColours());
+    usePlanner.getState().setDepth(2);
+    usePlanner.getState().setInHand("d");
+    expect(panelMarkup()).toMatch(/<option value="d" selected="">In hand, in the D<\/option>/);
+    await usePlanner.getState().findRoute(fastClient(MULTI_SHOT_BUDGET));
+    const plan = usePlanner.getState().plan;
+    const [first, second] = plan?.route?.steps ?? [];
+    const at = first?.cueStart;
+    if (!plan || !first || !second || !at) throw new Error("no route from the D");
+    expect(panelMarkup()).toContain("Put the cue ball where the ring is on the table");
+    const kindOf = new Map(plan.planDoc.balls.map((b) => [b.id, b.kind] as const));
+    const art = routeArt([first, second], sceneOf(plan.planDoc), plan.cueBallId, kindOf);
+    expect(art.map((a) => a.cueStart)).toEqual([at, undefined]);
+
+    const pastBefore = useEditor.getState().history.past.length;
+    usePlanner.getState().useShot("route", 0);
+    const doc = present();
+    // The ball is put down and the shot set in one undo step, exactly as planned.
+    expect(useEditor.getState().history.past.length).toBe(pastBefore + 1);
+    expect(doc.balls.find((b) => b.id === "cue")).toMatchObject(at);
+    expect(simulationFor(doc, NO_TUNING).outcome.result).toEqual(first.result);
+    // It is not in hand any more, and the route goes on.
+    expect(usePlanner.getState().inHand).toBeUndefined();
+    expect(planFor(usePlanner.getState().plan, doc)?.selected).toBe(0);
+    expect(panelMarkup()).toContain("Next shot (2 of 2)");
+    usePlanner.getState().nextShot();
+    expect(simulationFor(present(), NO_TUNING).outcome.result).toEqual(second.result);
   });
 
   test("any change to the document but style clears the route and cancels a search", async () => {
@@ -755,7 +823,8 @@ describe("safeties", () => {
     expect(markup).not.toContain("No route found");
 
     usePlanner.getState().useShot("safety", 0);
-    expect(present().shot).toEqual({ cueBallId: "cue", ...shot });
+    // Planned shots are played with a level cue, whatever the shot before had.
+    expect(present().shot).toEqual({ cueBallId: "cue", ...shot, elevationRad: 0 });
     expect(planFor(usePlanner.getState().plan, present())).toBeDefined();
   });
 });

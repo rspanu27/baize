@@ -63,7 +63,7 @@ export interface EditorState {
   clearBalls: () => void;
   /** Puts a rack, template or imported layout on the table as one undoable step. */
   loadLayout: (layout: Layout, options: LoadLayoutOptions) => void;
-  setShot: (patch: Partial<Omit<DocShot, "elevationRad">>, mode?: ChangeMode) => void;
+  setShot: (patch: Partial<DocShot>, mode?: ChangeMode) => void;
   clearShot: () => void;
   setTable: (table: DocTable, ballSet?: DocBallSet) => void;
   setBallSet: (ballSet: DocBallSet) => void;

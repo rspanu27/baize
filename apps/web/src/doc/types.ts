@@ -47,7 +47,7 @@ export interface DocShot {
   tipOffset: { side: number; vertical: number };
   /** Cue-ball speed just after the strike. */
   speedMps: number;
-  /** Reserved; must be 0 or absent in schema version 1. */
+  /** How far the cue is raised from level (0 to 30 degrees); absent: level. */
   elevationRad?: number;
 }
 

@@ -1,3 +1,4 @@
+import { MAX_ELEVATION_RAD } from "@baize/physics";
 import { carryLayout, getBallSet, restyleBalls, sanitizeLayout } from "@baize/tables";
 import type { BallKind, BallStyle, ClothSpec, Layout } from "@baize/tables";
 import { resolveDoc } from "./resolve";
@@ -189,10 +190,7 @@ export function loadLayout(
 }
 
 /** Changes the shot, creating it if there is a cue ball and no shot yet. */
-export function setShot(
-  doc: DiagramDoc,
-  patch: Partial<Omit<DocShot, "elevationRad">>,
-): DiagramDoc {
+export function setShot(doc: DiagramDoc, patch: Partial<DocShot>): DiagramDoc {
   const cueId =
     patch.cueBallId ?? doc.shot?.cueBallId ?? doc.balls.find((b) => b.kind === "cue")?.id;
   if (!cueId || !doc.balls.some((b) => b.id === cueId)) return doc;
@@ -212,6 +210,10 @@ export function setShot(
   if (length > MAX_TIP_OFFSET) {
     const k = MAX_TIP_OFFSET / length;
     shot.tipOffset = { side: side * k, vertical: vertical * k };
+  }
+  if (shot.elevationRad !== undefined) {
+    if (!Number.isFinite(shot.elevationRad)) return doc;
+    shot.elevationRad = Math.max(0, Math.min(MAX_ELEVATION_RAD, shot.elevationRad));
   }
   return { ...doc, shot };
 }

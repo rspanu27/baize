@@ -82,6 +82,9 @@
 }
 
 .shot-speeds > button {
+  /* As wide as its word, so that "Medium" is not broken in two in a narrow panel. */
+  flex: 1 1 auto;
+  padding-inline: var(--space-1);
   font-size: var(--text-xs);
 }
 

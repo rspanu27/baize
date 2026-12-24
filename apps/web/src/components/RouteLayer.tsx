@@ -42,31 +42,42 @@ export interface RouteStepArt {
   pocket: Point | undefined;
   /** For a pot that is not direct, where the ball may touch a cushion on its way: its path. */
   targetPieces: PathPiece[] | undefined;
-  /** For a combination, the ball the cue ball hits: where it starts, and its way to the target. */
-  first: { at: Point; pieces: PathPiece[] } | undefined;
+  /**
+   * The balls between the cue ball and the target, in the order they are hit: where each starts,
+   * and in a combination its way to the next one.
+   */
+  between: { at: Point; pieces: PathPiece[] }[];
   cuePieces: PathPiece[];
+  /** Where a cue ball in hand is put before the shot. */
+  cueStart: Point | undefined;
   cueStop: Point;
   /** The paths of the other balls the step moves (drawn only while the step is selected). */
   otherPaths: { ballId: string; kind: string; pieces: PathPiece[] }[];
 }
 
-/** The ball a combination is played onto, up to where it meets the ball to pot. */
-function firstBallOf(step: PlannedShot, model: PathModel): RouteStepArt["first"] {
-  if (step.via?.kind !== "combination") return undefined;
-  const id = step.via.firstBallId;
-  const start = sampleAt(step.result, 0).find((b) => b.id === id);
-  if (!start) return undefined;
-  const contact = step.result.events.find(
-    (e) =>
-      e.type === "ball-ball" &&
-      [e.ballId, e.otherBallId].includes(id) &&
-      [e.ballId, e.otherBallId].includes(step.targetId),
-  );
-  const pieces = model.paths.find((p) => p.ballId === id)?.pieces ?? [];
-  return {
-    at: { x: start.position.x, y: start.position.y },
-    pieces: contact ? pieces.filter((p) => p.t1 <= contact.t + 1e-9) : [],
-  };
+/** The balls a combination or a carom is played over, up to where each meets the next. */
+function ballsBetween(step: PlannedShot, model: PathModel): RouteStepArt["between"] {
+  const { via } = step;
+  if (via?.kind !== "combination" && via?.kind !== "carom") return [];
+  const ids = [via.firstBallId];
+  if (via.kind === "combination" && via.secondBallId !== undefined) ids.push(via.secondBallId);
+  const starts = sampleAt(step.result, 0);
+  return ids.flatMap((id, i) => {
+    const start = starts.find((b) => b.id === id);
+    if (!start) return [];
+    const at = { x: start.position.x, y: start.position.y };
+    // The cue ball itself goes on from the first ball of a carom.
+    if (via.kind === "carom") return [{ at, pieces: [] }];
+    const next = ids[i + 1] ?? step.targetId;
+    const contact = step.result.events.find(
+      (e) =>
+        e.type === "ball-ball" &&
+        [e.ballId, e.otherBallId].includes(id) &&
+        [e.ballId, e.otherBallId].includes(next),
+    );
+    const pieces = model.paths.find((p) => p.ballId === id)?.pieces ?? [];
+    return [{ at, pieces: contact ? pieces.filter((p) => p.t1 <= contact.t + 1e-9) : [] }];
+  });
 }
 
 /** The drawable parts of a route; pure, so the layer and its tests share it. */
@@ -88,8 +99,9 @@ export function routeArt(
       targetPieces: step.via
         ? model.paths.find((p) => p.ballId === step.targetId)?.pieces
         : undefined,
-      first: firstBallOf(step, model),
+      between: ballsBetween(step, model),
       cuePieces: model.paths.find((p) => p.ballId === cueBallId)?.pieces ?? [],
+      cueStart: step.cueStart ? { x: step.cueStart.x, y: step.cueStart.y } : undefined,
       cueStop: { x: step.cueStop.x, y: step.cueStop.y },
       otherPaths: model.paths
         .filter((p) => p.ballId !== cueBallId && p.pieces.length > 0)
@@ -201,17 +213,20 @@ export function RouteLayerView({ art, selected, cueRadiusM, ballRadiusM }: Route
                 strokeLinecap="round"
               />
             ) : null}
-            {s.first && s.first.pieces.length > 0 ? (
-              <path
-                data-route-first-path=""
-                d={pathData(s.first.pieces, view)}
-                fill="none"
-                stroke={colours.mark}
-                strokeWidth={widthOf(s.index)}
-                strokeDasharray={dashArray(POCKET_LINE_DASH_M)}
-                strokeLinecap="round"
-              />
-            ) : null}
+            {s.between.map((b, i) =>
+              b.pieces.length > 0 ? (
+                <path
+                  key={i}
+                  data-route-between-path=""
+                  d={pathData(b.pieces, view)}
+                  fill="none"
+                  stroke={colours.mark}
+                  strokeWidth={widthOf(s.index)}
+                  strokeDasharray={dashArray(POCKET_LINE_DASH_M)}
+                  strokeLinecap="round"
+                />
+              ) : null,
+            )}
             {s.cuePieces.length > 0 ? (
               <path
                 data-route-cue-path=""
@@ -225,11 +240,11 @@ export function RouteLayerView({ art, selected, cueRadiusM, ballRadiusM }: Route
             ) : null}
             {s.index > 0
               ? // Where a later step expects its balls, which an earlier step may have moved.
-                [target, s.first ? view.toScreen(s.first.at) : undefined].map((at, i) =>
+                [target, ...s.between.map((b) => view.toScreen(b.at))].map((at, i) =>
                   at ? (
                     <circle
                       key={i}
-                      data-route-target={i === 0 ? "" : "first"}
+                      data-route-target={i === 0 ? "" : "between"}
                       cx={at.x}
                       cy={at.y}
                       r={ballRadiusM}
@@ -241,6 +256,18 @@ export function RouteLayerView({ art, selected, cueRadiusM, ballRadiusM }: Route
                   ) : null,
                 )
               : null}
+            {s.cueStart ? (
+              <circle
+                data-route-start=""
+                cx={view.toScreen(s.cueStart).x}
+                cy={view.toScreen(s.cueStart).y}
+                r={cueRadiusM}
+                fill={colours.cuePath}
+                fillOpacity={0.35}
+                stroke={colours.cuePath}
+                strokeWidth={widthOf(s.index)}
+              />
+            ) : null}
             <circle
               data-route-stop=""
               cx={stop.x}

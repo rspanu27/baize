@@ -1,3 +1,4 @@
+import type { SimResult } from "@baize/physics";
 import { useRef } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import type { Scene } from "../doc/resolve";
@@ -120,14 +121,21 @@ export function AimSurface({ scene }: { scene: Scene }) {
  *
  * The dashed aim line is where the cue points. The ghost ball is where the cue ball will
  * really be at first contact: with side the ball squirts a little off the aim line, so the
- * ghost ball then sits beside the line, not on it.
+ * ghost ball then sits beside the line, not on it. A raised cue bends the path as well.
  *
  * Dragging the handle (or the cloth) points the shot exactly at the pointer. The handle stays
  * at the distance it was dragged to, so pulling it further from the cue ball gives finer
  * control: at one metre, a millimetre of movement is about 0.06 degrees. With the handle
  * focused, the left and right arrows turn the aim by 0.1 degrees (1 with Shift, 0.01 with Alt).
  */
-export function AimLayer({ scene }: { scene: Scene }) {
+export function AimLayer({
+  scene,
+  result,
+}: {
+  scene: Scene;
+  /** The shot as simulated: a path bent by swerve meets its ball where this says. */
+  result?: SimResult | undefined;
+}) {
   const view = useViewTransform();
   const setShot = useEditor((s) => s.setShot);
   const storedDistance = useEditor((s) => s.aimHandleM);
@@ -139,7 +147,7 @@ export function AimLayer({ scene }: { scene: Scene }) {
   const drag = useAimDrag(scene);
 
   const endMassRatio = useTuning().cueEndMassRatio;
-  const guide = aimGuide(scene, endMassRatio);
+  const guide = aimGuide(scene, endMassRatio, result);
   const shot = scene.shot;
   if (!guide || !shot) return null;
 

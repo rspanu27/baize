@@ -18,7 +18,7 @@ function themeNamed(name: string | undefined): ThemeColours {
 export const PNG_LONG_SIDE_PX = 2000;
 
 /** Printed on every export, so a diagram is not mistaken for more than the model gives. */
-export const EXPORT_NOTE = "Baize, physics v2: throw, squirt and nap modelled; no swerve";
+export const EXPORT_NOTE = "Baize, physics v2: throw, squirt, swerve and nap modelled";
 /** Added to the note when the debug panel's numbers were changed for the picture. */
 export const EXPORT_TUNED_NOTE = "; non-standard physics numbers";
 

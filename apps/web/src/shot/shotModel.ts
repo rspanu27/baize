@@ -1,6 +1,8 @@
-import { strike } from "@baize/physics";
+import { MAX_ELEVATION_RAD, sampleAt, strike } from "@baize/physics";
+import type { SimResult } from "@baize/physics";
 import { BALL_TO_CUE_END_MASS_RATIO } from "@baize/tables";
 import type { Scene } from "../doc/resolve";
+import type { DocShot } from "../doc/types";
 import { firstBallOnLine } from "../geometry/aim";
 import type { Point } from "../geometry/aim";
 
@@ -19,6 +21,24 @@ export const AIM_STEPS_DEG = [1, 0.1, 0.01] as const;
 
 /** Largest tip offset, as a fraction of the ball radius (the miscue limit). */
 export const MAX_TIP = 0.5;
+
+/** The steepest cue the physics covers, degrees. */
+export const MAX_RAISED_DEG = Math.round(MAX_ELEVATION_RAD / DEG);
+
+/** Whether the cue ball's path bends after the strike: side, with a raised cue. */
+export function bends(shot: Pick<DocShot, "tipOffset" | "elevationRad">): boolean {
+  return (shot.elevationRad ?? 0) > 0 && shot.tipOffset.side !== 0;
+}
+
+/** What raising the cue does to this shot, in words. */
+export function describeSwerve(shot: Pick<DocShot, "tipOffset" | "elevationRad">): string {
+  if (!bends(shot)) {
+    return (shot.elevationRad ?? 0) > 0
+      ? "Without side the path stays straight. Add side to bend it."
+      : "Raise the cue and use side to bend the cue ball's path (swerve).";
+  }
+  return `The path bends to the ${shot.tipOffset.side > 0 ? "right" : "left"} (swerve).`;
+}
 
 /** Speed range of the slider, m/s. Design range: a soft roll to a hard break. */
 export const SPEED_MIN = 0.2;
@@ -145,6 +165,8 @@ export interface AimGuide {
    * away from the side that was hit (squirt); without side it is the aim direction exactly.
    */
   departureAngleRad: number;
+  /** Direction it arrives in at the ghost ball: another one only where its path is bent. */
+  arrivalAngleRad: number;
   /** Cue ball centre at first contact with a ball, if its line meets one before a cushion. */
   ghost: Point | undefined;
   /** Id of the ball the cue ball meets first. */
@@ -175,6 +197,7 @@ export function departureAngle(
         speedMps: shot.speedMps,
         tipOffset: shot.tipOffset,
         cueEndMassKg: cue.massKg / endMassRatio,
+        ...(shot.elevationRad === undefined ? {} : { elevationRad: shot.elevationRad }),
       },
       cue.massKg,
     ).velocity;
@@ -187,25 +210,55 @@ export function departureAngle(
   }
 }
 
+/** The first ball a simulated cue ball meets, if it meets one before a cushion. */
+function firstMeeting(
+  result: SimResult,
+  cueBallId: string,
+): { id: string; ghost: Point; arrivalAngleRad: number } | undefined {
+  for (const e of result.events) {
+    if (e.type === "ball-cushion" && e.ballId === cueBallId) return undefined;
+    if (e.type !== "ball-ball" || (e.ballId !== cueBallId && e.otherBallId !== cueBallId)) continue;
+    const cue = sampleAt(result, e.t).find((b) => b.id === cueBallId);
+    const before = sampleAt(result, Math.max(0, e.t - 1e-6)).find((b) => b.id === cueBallId);
+    if (!cue || !before) return undefined;
+    return {
+      id: e.ballId === cueBallId ? e.otherBallId : e.ballId,
+      ghost: { x: cue.position.x, y: cue.position.y },
+      arrivalAngleRad: Math.atan2(before.velocity.y, before.velocity.x),
+    };
+  }
+  return undefined;
+}
+
 /**
  * The aim line from the cue ball, and the first ball the cue ball meets on the line it
- * actually leaves along (see `departureAngle`). Curving after the strike is not modelled, so
- * that line is straight.
+ * actually leaves along (see `departureAngle`). A path bent by a raised cue has no such line:
+ * the meeting is then read from `result`, the shot as simulated.
  */
 export function aimGuide(
   scene: Scene,
   endMassRatio: number = BALL_TO_CUE_END_MASS_RATIO,
+  result?: SimResult,
 ): AimGuide | undefined {
   const shot = scene.shot;
   const cue = shot ? scene.balls.find((b) => b.id === shot.cueBallId) : undefined;
   const departureAngleRad = departureAngle(scene, endMassRatio);
   if (!shot || !cue || departureAngleRad === undefined) return undefined;
   const others = scene.balls.filter((b) => b.id !== cue.id);
-  const hit = firstBallOnLine(cue, departureAngleRad, cue.radiusM, others);
+  const bent = bends(shot) ? (result ? firstMeeting(result, cue.id) : undefined) : undefined;
+  const hit = bends(shot) ? bent : firstBallOnLine(cue, departureAngleRad, cue.radiusM, others);
+  const arrivalAngleRad = bent?.arrivalAngleRad ?? departureAngleRad;
   const from = { x: cue.x, y: cue.y };
   const squirted = departureAngleRad !== shot.aimAngleRad;
   if (hit && !squirted) {
-    return { from, to: hit.ghost, departureAngleRad, ghost: hit.ghost, targetBallId: hit.id };
+    return {
+      from,
+      to: hit.ghost,
+      departureAngleRad,
+      arrivalAngleRad,
+      ghost: hit.ghost,
+      targetBallId: hit.id,
+    };
   }
   const length = hit
     ? Math.sqrt(
@@ -220,6 +273,7 @@ export function aimGuide(
       y: cue.y + length * Math.sin(shot.aimAngleRad),
     },
     departureAngleRad,
+    arrivalAngleRad,
     ghost: hit?.ghost,
     targetBallId: hit?.id,
   };
@@ -267,19 +321,20 @@ export interface AimReadout {
 
 /**
  * The cut angle and distance of the shot along the line the cue ball leaves on (the aim line
- * turned by squirt), if it meets a ball.
+ * turned by squirt; for a path bent by swerve see `aimGuide`), if it meets a ball.
  */
 export function aimReadout(
   scene: Scene,
   endMassRatio: number = BALL_TO_CUE_END_MASS_RATIO,
+  result?: SimResult,
 ): AimReadout | undefined {
-  const guide = aimGuide(scene, endMassRatio);
+  const guide = aimGuide(scene, endMassRatio, result);
   const shot = scene.shot;
   if (!guide?.ghost || guide.targetBallId === undefined || !shot) return undefined;
   const target = scene.balls.find((b) => b.id === guide.targetBallId);
   if (!target) return undefined;
-  const tx = Math.cos(guide.departureAngleRad);
-  const ty = Math.sin(guide.departureAngleRad);
+  const tx = Math.cos(guide.arrivalAngleRad);
+  const ty = Math.sin(guide.arrivalAngleRad);
   const cx = target.x - guide.ghost.x;
   const cy = target.y - guide.ghost.y;
   const dx = guide.ghost.x - guide.from.x;

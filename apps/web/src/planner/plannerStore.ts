@@ -1,6 +1,6 @@
 import { sampleAt } from "@baize/physics";
 import { rateShot } from "@baize/planner";
-import type { GameState, PlannedShot, Route, ShotRating } from "@baize/planner";
+import type { CueArea, GameState, PlannedShot, Route, ShotRating } from "@baize/planner";
 import { create } from "zustand";
 import { continueFromShot, restoreBall, setShot } from "../doc/ops";
 import { resolveDoc } from "../doc/resolve";
@@ -17,12 +17,14 @@ import {
   DEFAULT_DEPTH,
   DEFAULT_LEVEL_ID,
   appliedAt,
+  cueAreaFor,
   gameStateFor,
   isSnookerColour,
   ownsDoc,
   sameLayout,
   sameTuning,
   shotPatch,
+  withPlannedShot,
 } from "./plannerModel";
 import type { AppliedShot } from "./plannerModel";
 
@@ -67,6 +69,8 @@ export interface Rating {
 export interface PlannerState {
   /** The game the user picked; undefined while it is inferred from the balls. */
   chosenState: GameState | undefined;
+  /** Set while the cue ball is in hand: where it may be put before the first shot. */
+  inHand: CueArea | undefined;
   levelId: string;
   maxDepth: number;
   plan: Plan | undefined;
@@ -74,6 +78,7 @@ export interface PlannerState {
 
   /** The settings: a change drops the plan (and stops its search), as it no longer fits them. */
   setChosenState: (state: GameState) => void;
+  setInHand: (area: CueArea | undefined) => void;
   setLevel: (levelId: string) => void;
   setDepth: (depth: number) => void;
   /** Drops the plan and the rating if they were made with other debug-panel tuning. */
@@ -86,8 +91,9 @@ export interface PlannerState {
   docChanged: (doc: DiagramDoc, client: PlannerClient | undefined) => void;
   select: (index: number | undefined) => void;
   /**
-   * Puts a route step or a safety into the document as its shot (one undo step). A running
-   * search is stopped, so the route stays the one the shot came from.
+   * Puts a route step or a safety into the document as its shot (one undo step), with the cue ball
+   * where the plan puts it when it was in hand; it is not in hand any more then. A running search
+   * is stopped, so the route stays the one the shot came from.
    */
   useShot: (kind: "route" | "safety", index: number) => void;
   /** Plays the route's current step on (continue from its result) and sets the next one. */
@@ -103,6 +109,7 @@ let searching: PlannerClient | undefined;
 
 const INITIAL = {
   chosenState: undefined,
+  inHand: undefined,
   levelId: DEFAULT_LEVEL_ID,
   maxDepth: DEFAULT_DEPTH,
   plan: undefined,
@@ -123,9 +130,15 @@ export function nextStepOf(plan: Plan, doc: DiagramDoc): number | undefined {
   return at.index + 1 < steps.length ? at.index + 1 : undefined;
 }
 
-/** Whether "Use this shot" can put a shot of the plan into this document (same layout). */
+/**
+ * Whether "Use this shot" can put a shot of the plan into this document: the same layout, but for
+ * a cue ball in hand that another shot of the plan has already put down.
+ */
 export function canUseShots(plan: Plan, doc: DiagramDoc): boolean {
-  return sameLayout(plan.planDoc, doc);
+  return (
+    sameLayout(plan.planDoc, doc) ||
+    plan.applied.some((a) => a.shot.cueStart !== undefined && sameLayout(a.doc, doc))
+  );
 }
 
 /** The plan, if it belongs to this document. */
@@ -184,6 +197,11 @@ export const usePlanner = create<PlannerState>((set, get) => {
       dropPlan();
       set({ chosenState: state });
     },
+    setInHand: (area) => {
+      if (area === get().inHand) return;
+      dropPlan();
+      set({ inHand: area });
+    },
     setLevel: (levelId) => {
       if (levelId === get().levelId) return;
       dropPlan();
@@ -225,6 +243,7 @@ export const usePlanner = create<PlannerState>((set, get) => {
       }
       const { scene } = resolved;
       const { chosenState, levelId, maxDepth } = get();
+      const inHand = cueAreaFor(scene.table, get().inHand);
       const state = gameStateFor(scene, chosenState);
       const cueBallId = cueBallIdOf(scene) ?? "";
       const request: PlanRequest = {
@@ -232,6 +251,7 @@ export const usePlanner = create<PlannerState>((set, get) => {
         tuning,
         state,
         levelId,
+        ...(inHand ? { inHand } : {}),
         options: { maxDepth },
       };
       set({
@@ -298,11 +318,16 @@ export const usePlanner = create<PlannerState>((set, get) => {
       if (!step) return;
       // The route is frozen at the one this shot came from.
       if (plan.running) searching?.cancel();
-      useEditor.getState().setShot(shotPatch(plan.cueBallId, step));
+      if (step.cueStart) {
+        useEditor.getState().replaceDoc(withPlannedShot(presentDoc(), plan.cueBallId, step));
+      } else {
+        useEditor.getState().setShot(shotPatch(plan.cueBallId, step));
+      }
       const doc = presentDoc();
       set((s) =>
         s.plan?.runId === plan.runId
           ? {
+              ...(step.cueStart ? { inHand: undefined } : {}),
               plan: {
                 ...s.plan,
                 running: false,
@@ -362,6 +387,7 @@ export const usePlanner = create<PlannerState>((set, get) => {
           aimAngleRad: shot.aimAngleRad,
           speedMps: shot.speedMps,
           tipOffset: shot.tipOffset,
+          ...(shot.elevationRad === undefined ? {} : { elevationRad: shot.elevationRad }),
         });
         set({ rating: { doc, levelId, state, tuning, rating } });
       } catch (e) {

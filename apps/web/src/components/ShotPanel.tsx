@@ -1,3 +1,4 @@
+import type { SimResult } from "@baize/physics";
 import { LocateFixed, Plus, Target, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import type { PointerEvent } from "react";
@@ -8,6 +9,8 @@ import { useTuning } from "../sim/tuning";
 import { simulationFor } from "../sim/useSimulation";
 import {
   AIM_STEPS_DEG,
+  DEG,
+  MAX_RAISED_DEG,
   MAX_TIP,
   SPEED_MAX,
   SPEED_MIN,
@@ -16,6 +19,7 @@ import {
   aimReadout,
   clampTip,
   describeHit,
+  describeSwerve,
   angleToDegrees,
   describeTip,
   nudgeAngle,
@@ -34,7 +38,7 @@ import { ICON, sliderFill } from "./ui/icons";
 import "./ShotPanel.css";
 
 export interface ShotPanelActions {
-  setShot: (patch: Partial<Omit<DocShot, "elevationRad">>, mode?: ChangeMode) => void;
+  setShot: (patch: Partial<DocShot>, mode?: ChangeMode) => void;
   clearShot: () => void;
   endGesture: () => void;
   setShowAllPaths: (value: boolean) => void;
@@ -48,6 +52,8 @@ export interface ShotPanelViewProps {
   units: UnitSystem;
   /** Ball mass over cue end mass, when the debug panel has changed it. */
   endMassRatio?: number | undefined;
+  /** The shot simulated: where a bent path meets the first ball is read from it. */
+  result?: SimResult | undefined;
   actions: ShotPanelActions;
 }
 
@@ -63,6 +69,7 @@ export function ShotPanelView({
   selectedBallId,
   units,
   endMassRatio,
+  result,
   actions,
 }: ShotPanelViewProps) {
   // Text being typed in the angle box; undefined when the box shows the document's value.
@@ -99,6 +106,7 @@ export function ShotPanelView({
   }
 
   const degrees = angleToDegrees(shot.aimAngleRad);
+  const raisedDeg = Math.round((shot.elevationRad ?? 0) / DEG);
   const selected = scene.balls.find((b) => b.id === selectedBallId && b.id !== cue.id);
 
   const commitAngle = (): void => {
@@ -120,7 +128,7 @@ export function ShotPanelView({
   const first = paths?.firstObjectBallId
     ? scene.balls.find((b) => b.id === paths.firstObjectBallId)
     : undefined;
-  const readout = aimReadout(scene, endMassRatio);
+  const readout = aimReadout(scene, endMassRatio, result);
   const potted = paths?.finals.filter((f) => f.pocketed) ?? [];
 
   return (
@@ -282,6 +290,31 @@ export function ShotPanelView({
       </div>
 
       <div className="shot-group">
+        <label htmlFor="shot-elevation" className="shot-label shot-speed-label">
+          <span>Cue angle</span>{" "}
+          <span className="shot-value mono">
+            {raisedDeg === 0 ? "level" : `raised ${String(raisedDeg)}°`}
+          </span>
+        </label>
+        <input
+          id="shot-elevation"
+          type="range"
+          min={0}
+          max={MAX_RAISED_DEG}
+          step={1}
+          value={raisedDeg}
+          style={sliderFill(raisedDeg, 0, MAX_RAISED_DEG)}
+          onChange={(e) => {
+            actions.setShot({ elevationRad: Number(e.target.value) * DEG }, "live");
+          }}
+          onPointerUp={actions.endGesture}
+          onKeyUp={actions.endGesture}
+          onBlur={actions.endGesture}
+        />
+        <p className="shot-hint">{describeSwerve(shot)}</p>
+      </div>
+
+      <div className="shot-group">
         <label htmlFor="shot-speed" className="shot-label shot-speed-label">
           <span>Speed</span>{" "}
           <span className="shot-value mono">
@@ -393,6 +426,7 @@ export function ShotPanel() {
       selectedBallId={selectedBallId}
       units={units}
       endMassRatio={tuning.cueEndMassRatio}
+      result={simulation.outcome.result}
       actions={{
         setShot,
         clearShot,

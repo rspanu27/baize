@@ -1,6 +1,6 @@
 import { SimInputError } from "@baize/physics";
 import { DEFAULT_SEARCH_OPTIONS, getPlayerLevel, planRoutes } from "@baize/planner";
-import type { GameState, PlanInput, PlanProgress, SearchOptions } from "@baize/planner";
+import type { CueArea, GameState, PlanInput, PlanProgress, SearchOptions } from "@baize/planner";
 import type { Scene } from "../doc/resolve";
 import { editorRunner } from "../sim/simulator";
 import type { Tuning } from "../sim/tuning";
@@ -20,6 +20,8 @@ export interface PlanRequest {
   state: GameState;
   /** A `PLAYER_LEVELS` id from `@baize/planner`. */
   levelId: string;
+  /** Set when the cue ball is in hand: where it may be put before the first shot. */
+  inHand?: CueArea;
   options?: Partial<Pick<SearchOptions, "maxDepth" | "beamWidth" | "branching" | "budget">>;
 }
 
@@ -55,6 +57,7 @@ export function planInputOf(req: PlanRequest): PlanInput {
     level,
     cloth: scene.cloth,
     run: editorRunner(scene, req.tuning),
+    ...(req.inHand ? { inHand: req.inHand } : {}),
   };
 }
 
