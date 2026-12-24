@@ -593,13 +593,13 @@ function playedAs(result: SimResult, pair: IndirectPair, cueId: string): boolean
       chain.slice(0, -1).every((id) => cushions(id, 0, hit).length === 0)
     );
   }
-  if (!touches(contact, cueId, target.id)) return false;
+  if (!first || !touches(contact, cueId, target.id)) return false;
   const cueCushions = cushions(cueId, 0, hit);
   if (via.kind === "carom") {
-    return (
-      first !== undefined && touches(first, cueId, via.firstBallId) && cueCushions.length === 0
-    );
+    return touches(first, cueId, via.firstBallId) && cueCushions.length === 0;
   }
+  // A kick or a bank meets nothing before its own ball.
+  if (!touches(first, cueId, target.id)) return false;
   const same = (ids: readonly string[]) =>
     ids.length === pair.railIds?.length && ids.every((id, i) => id === pair.railIds?.[i]);
   if (via.kind === "kick") return same(cueCushions);

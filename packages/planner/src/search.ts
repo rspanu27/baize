@@ -292,6 +292,8 @@ export function* planRoutes(
   };
   if (options.maxDepth > 0) {
     for (const pos of starts) {
+      // The best place always gets its shots, whatever the budget.
+      if (firsts.length > 0 && ctx.calls >= options.budget) break;
       const found = yield* search({ pos, depth: 0 });
       firsts = [...firsts, ...found.map((n) => ({ ...n, step: placed(pos, n.step) }))];
       yield progress(false);

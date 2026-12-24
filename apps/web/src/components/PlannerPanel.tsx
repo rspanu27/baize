@@ -79,6 +79,7 @@ const DEPTH_OPTIONS = DEPTHS.map((d) => ({ value: d as number, label: String(d) 
 const FOULS: Record<FoulReason, string> = {
   "no-contact": "the cue ball hits no ball",
   "wrong-ball-first": "the first ball hit is not a ball on",
+  "ball-behind-line-first": "the first ball hit lies behind the head string",
   "cue-potted": "the cue ball is potted",
   "ball-not-on-potted": "a ball that is not on is potted",
   "no-rail": "no ball reaches a cushion or a pocket after the contact",

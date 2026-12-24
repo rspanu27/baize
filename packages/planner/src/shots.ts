@@ -32,6 +32,11 @@ export interface Position {
   readonly balls: readonly PlanBall[];
   readonly cueBallId: string;
   readonly state: GameState;
+  /**
+   * The cue ball was in hand behind the head string, at this `y` (metres), for the shot to come:
+   * see `judgeShot`. Not set for any later shot.
+   */
+  readonly behindY?: number;
 }
 
 /** What every step of a planning run shares. `calls` counts runner calls (the budget). */
@@ -110,6 +115,8 @@ export function potPairs(ctx: PlanContext, pos: Position): PotPair[] {
   const objectBallsLeft = ballsLeftFor(pos.balls, pos.cueBallId, pos.state);
   const pairs: PotPair[] = [];
   for (const target of on) {
+    // Straight at a ball behind the line the cue ball is played from: a foul.
+    if (pos.behindY !== undefined && target.y < pos.behindY) continue;
     const value = potValue(target.kind, pos.state, objectBallsLeft);
     for (const pocket of ctx.pockets) {
       const estimate = estimatePot({
@@ -305,10 +312,8 @@ export function playPot(
     speedMps,
     tipOffset: tip,
   });
-  const judgement = judgeShot(result, pos.balls, pos.cueBallId, pos.state, {
-    targetId,
-    pocketId,
-  });
+  const intended = { targetId, pocketId };
+  const judgement = judgeShot(result, pos.balls, pos.cueBallId, pos.state, intended, pos.behindY);
   // A simulation stopped at its limits left balls still moving: nothing is known of its end.
   const success = result.status === "complete" && judgement.intendedPotted && !judgement.foul;
   return { result, judgement, success };

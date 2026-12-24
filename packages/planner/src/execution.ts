@@ -70,7 +70,7 @@ function obstaclesBehind(
 
 /**
  * The slope the cue needs for a stroke at this height over every obstacle. The tip offset is taken
- * from the line of the cue, as the physics does (which knows only a level cue): a cue raised over
+ * from the line of the cue, as the physics does: a cue raised over
  * something still points at the middle of the ball for a centre-ball stroke. That line passes
  * the middle of the ball at the offset and rises from there backwards.
  */
@@ -87,8 +87,11 @@ function slopeNeeded(cue: PlanBall, obstacles: readonly Obstacle[], vertical: nu
 export interface Cueing {
   /** Lowest stroke the cue can make, as a share of the radius: 0 (centre ball) at the highest. */
   readonly lowest: number;
-  /** How much a raised cue widens the aim error at this height. */
-  growth(vertical: number): number;
+  /**
+   * How much a raised cue widens the aim error at this height. `slope` (the tangent of its angle)
+   * is how far the player raises it themself, if more than what stands behind asks for.
+   */
+  growth(vertical: number, slope?: number): number;
 }
 
 export function cueingAt(
@@ -108,8 +111,8 @@ export function cueingAt(
   }
   return {
     lowest,
-    growth: (vertical) =>
-      1 + RAISED_COST * Math.min(MAX_SLOPE, slopeNeeded(cue, obstacles, vertical)),
+    growth: (vertical, slope = 0) =>
+      1 + RAISED_COST * Math.min(MAX_SLOPE, Math.max(slope, slopeNeeded(cue, obstacles, vertical))),
   };
 }
 
@@ -122,11 +125,17 @@ export function strokeGrowth(speedMps: number, tip: ShotParams["tipOffset"]): nu
   );
 }
 
+/** The slope of a cue raised by this angle. */
+function slopeOf(elevationRad: number): number {
+  const { sin, cos } = sinCos(elevationRad);
+  return sin / cos;
+}
+
 /** The spread of the cue ball's direction for this player playing this shot, radians. */
 export function aimErrorFor(level: PlayerLevel, cueing: Cueing, shot: ShotParams): number {
   return (
     level.aimErrorRad *
     strokeGrowth(shot.speedMps, shot.tipOffset) *
-    cueing.growth(shot.tipOffset.vertical)
+    cueing.growth(shot.tipOffset.vertical, slopeOf(shot.elevationRad ?? 0))
   );
 }

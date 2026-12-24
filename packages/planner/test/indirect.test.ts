@@ -1,5 +1,6 @@
 import { getTablePreset } from "@baize/tables";
 import type { BallKind, TableSpec } from "@baize/tables";
+import type { SimEvent } from "@baize/physics";
 import { describe, expect, test } from "vitest";
 import { bouncePoint, railsOf } from "../src/geometry";
 import {
@@ -612,6 +613,89 @@ test("a simulation stopped at its limits is not taken for a pot", () => {
   expect(indirectCandidates(makeContext(cutOff), pos, [])).toEqual([]);
 });
 
+describe("a pot counts only when it went the way the shot says", () => {
+  /** The ways to play a kind of shot when the simulator tells another story of them. */
+  const told = (
+    kind: string,
+    layout: Layout,
+    change: (events: readonly SimEvent[]) => SimEvent[],
+  ) => {
+    const input = inputOf(custom, layout, REDS);
+    const ctx = makeContext({
+      ...input,
+      run: (balls, shot) => {
+        const result = input.run(balls, shot);
+        return { ...result, events: change(result.events) };
+      },
+    });
+    const pos = positionOf(input);
+    return indirectPairs(ctx, pos)
+      .filter(
+        (p) => kindOf(p.via) === kind && p.geometricChance >= DEFAULT_INDIRECT_OPTIONS.minChance,
+      )
+      .flatMap((pair) => [...candidatesFor(ctx, pos, pair)]);
+  };
+  const layoutOf = (kind: string): Layout =>
+    must(
+      [...ONLY, ...LONGER].find((o) => o.kind === kind),
+      kind,
+    ).layout;
+  const hit = (ballId: string, otherBallId: string): SimEvent => ({
+    type: "ball-ball",
+    t: 0,
+    ballId,
+    otherBallId,
+    point: { x: 0, y: 0 },
+  });
+  const same = (events: readonly SimEvent[]) => [...events];
+
+  test.each(["kick", "kick 2"])("a %s off other cushions does not", (kind) => {
+    const layout = layoutOf(kind);
+    expect(told(kind, layout, same)).not.toEqual([]);
+    const elsewhere = (events: readonly SimEvent[]) =>
+      events.map((e) =>
+        e.type === "ball-cushion" && e.ballId === "cue" ? { ...e, cushionId: "rail-other" } : e,
+      );
+    expect(told(kind, layout, elsewhere)).toEqual([]);
+  });
+
+  test.each(["kick", "bank"])("a %s that meets another ball first does not", (kind) => {
+    // A legal ball, so that it is no foul: only not the shot that was announced.
+    const layout: Layout = [...layoutOf(kind), ["r9", "red", 0.5, 0.05]];
+    const by = (events: readonly SimEvent[]) => [hit("cue", "r9"), ...events];
+    expect(told(kind, layout, same)).not.toEqual([]);
+    expect(told(kind, layout, by)).toEqual([]);
+  });
+
+  test("a combination whose last ball was set off by another does not", () => {
+    const layout: Layout = [...layoutOf("combination 3"), ["r9", "red", 0.5, 0.05]];
+    expect(told("combination 3", layout, same)).not.toEqual([]);
+    const other = (events: readonly SimEvent[]) => {
+      const at = events.findIndex(
+        (e) => e.type === "ball-ball" && (e.ballId === "r2" || e.otherBallId === "r2"),
+      );
+      return at < 0 ? [...events] : [...events.slice(0, at), hit("r2", "r9"), ...events.slice(at)];
+    };
+    expect(told("combination 3", layout, other)).toEqual([]);
+  });
+});
+
+test("a carom is found to either side of the ball it goes off", () => {
+  const { layout } = must(
+    LONGER.find((o) => o.kind === "carom"),
+    "carom",
+  );
+  for (const mirrored of [false, true]) {
+    const input = inputOf(
+      custom,
+      layout.map(([id, kind, x, y]) => [id, kind, mirrored ? 1 - x : x, y] as const),
+      REDS,
+    );
+    const pairs = indirectPairs(makeContext(input), positionOf(input));
+    expect(pairs.some((p) => p.via.kind === "carom" && p.target.id === "r2")).toBe(true);
+  }
+});
+
 describe("chances are honest", () => {
   const cases = [
     { table: 0, level: "club" },
@@ -626,10 +710,20 @@ describe("chances are honest", () => {
     const aimZ = Array.from({ length: N }, (_, i) => normalQuantile((i + 0.5) / N));
     // Speed errors paired with aim errors in a fixed scrambled order.
     const speedZ = aimZ.map((_, i) => must(aimZ[(i * 29 + 7) % N], "z"));
-    const seen = { kick: 0, "kick 2": 0, bank: 0, "bank 2": 0, combination: 0, carom: 0 };
+    const seen = {
+      kick: 0,
+      "kick 2": 0,
+      bank: 0,
+      "bank 2": 0,
+      combination: 0,
+      "combination 3": 0,
+      carom: 0,
+    };
+    // Straight-line estimates against the simulator's chances, for each kind.
+    const lines = new Map<string, { estimate: number; chance: number }>();
     const gaps: number[] = [];
     const bins = new Map<number, { p: number; o: number; n: number }>();
-    for (let k = 0; k < 60; k++) {
+    for (let k = 0; k < 150; k++) {
       // The third ball near the second, so that combinations come up.
       const [ax, ay] = [0.15 + 0.7 * rand(), 0.15 + 0.7 * rand()];
       const input = inputOf(
@@ -638,6 +732,7 @@ describe("chances are honest", () => {
           ["cue", "cue", 0.15 + 0.7 * rand(), 0.1 + 0.4 * rand()],
           ["a", "3", ax, ay],
           ["b", "4", ax + 0.1 * (rand() < 0.5 ? -1 : 1), ay + 0.06],
+          ["c", "5", ax + (ax < 0.5 ? 0.2 : -0.2), ay + 0.1],
         ],
         { game: "straight" },
         level,
@@ -651,6 +746,14 @@ describe("chances are honest", () => {
         );
         // The way the planner would suggest.
         const c = pair && [...candidatesFor(ctx, pos, pair)].sort((a, b) => b.chance - a.chance)[0];
+        const sum = lines.get(kind) ?? { estimate: 0, chance: 0 };
+        // Also where the simulator found no way to play it.
+        if (pair) {
+          lines.set(kind, {
+            estimate: sum.estimate + pair.geometricChance,
+            chance: sum.chance + (c?.chance ?? 0),
+          });
+        }
         if (!c) continue;
         seen[kind]++;
         let hits = 0;
@@ -673,8 +776,13 @@ describe("chances are honest", () => {
         bins.set(b, { p: e.p + c.chance, o: e.o + hits / N, n: e.n + 1 });
       }
     }
-    // Every kind is in the sample.
-    for (const n of Object.values(seen)) expect(n).toBeGreaterThanOrEqual(3);
+    // Every kind is in the sample; three balls in a row are rarely on for the best player.
+    for (const [kind, n] of Object.entries(seen)) {
+      expect(n, kind).toBeGreaterThanOrEqual(kind === "combination 3" ? 1 : 3);
+    }
+    // The straight-line estimate, which decides what is simulated at all, does not promise much
+    // more than the simulator finds, for any kind (without `SHARE_OF_LINES` up to 2.1 times).
+    for (const [kind, l] of lines) expect(l.estimate / l.chance, kind).toBeLessThan(1.6);
     // Average gap in bins of predicted chance (0-0.2, ..., 0.8-1).
     let gap = 0;
     for (const e of bins.values()) gap += Math.abs(e.p - e.o) / e.n;

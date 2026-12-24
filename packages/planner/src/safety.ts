@@ -161,9 +161,14 @@ export function* safetyShotSteps(
             speedMps: speed,
             tipOffset: shot.tipOffset,
           });
-          const judgement = judgeShot(result, pos.balls, pos.cueBallId, pos.state, {
-            targetId: target.id,
-          });
+          const judgement = judgeShot(
+            result,
+            pos.balls,
+            pos.cueBallId,
+            pos.state,
+            { targetId: target.id },
+            pos.behindY,
+          );
           // A simulation stopped at its limits says nothing of where the balls end.
           const success = result.status === "complete" && !judgement.foul;
           return { weight, speedMps: speed, result, judgement, success };

@@ -180,7 +180,12 @@ export function laterInPool(
 }
 
 export type FoulReason =
-  "no-contact" | "wrong-ball-first" | "cue-potted" | "ball-not-on-potted" | "no-rail";
+  | "no-contact"
+  | "wrong-ball-first"
+  | "ball-behind-line-first"
+  | "cue-potted"
+  | "ball-not-on-potted"
+  | "no-rail";
 
 export interface ShotJudgement {
   /** Id of the first ball the cue ball touched, if any. */
@@ -278,12 +283,45 @@ function firstFoul(
   return undefined;
 }
 
+/** Whether the first ball hit lay behind the line, and the cue ball had not crossed it by then. */
+function hitBehindFirst(
+  result: SimResult,
+  balls: readonly PlanBall[],
+  cueBallId: string,
+  firstHitId: string | undefined,
+  lineY: number,
+): boolean {
+  const hit = balls.find((b) => b.id === firstHitId);
+  if (!hit || hit.y >= lineY) return false;
+  const contact = result.events.find(
+    (e) => e.type === "ball-ball" && (e.ballId === cueBallId || e.otherBallId === cueBallId),
+  );
+  const track = result.tracks.find((t) => t.id === cueBallId);
+  if (!contact || !track) return false;
+  for (const seg of track.segments) {
+    if (seg.t0 >= contact.t) break;
+    const span = Math.min(seg.duration, contact.t - seg.t0);
+    const at = (tau: number) => seg.r0.y + tau * (seg.v0.y + 0.5 * seg.a.y * tau);
+    // Farthest up the table at an end of the segment, or where it turns back.
+    const turn = seg.a.y < 0 ? -seg.v0.y / seg.a.y : 0;
+    const farthest = Math.max(at(0), at(span), turn > 0 && turn < span ? at(turn) : at(0));
+    if (farthest > lineY) return false;
+  }
+  return true;
+}
+
 export function judgeShot(
   result: SimResult,
   balls: readonly PlanBall[],
   cueBallId: string,
   state: GameState,
   intended?: { readonly targetId: string; readonly pocketId?: PocketId },
+  /**
+   * Pool, cue ball in hand behind the head string at this `y`, metres: the first ball hit must
+   * not lie behind it, unless the cue ball crossed it before (WPA Rules of Play, "bad play from
+   * above the head string").
+   */
+  behindY?: number,
 ): ShotJudgement {
   const kinds = new Map<string, BallKind>();
   for (const b of balls) kinds.set(b.id, b.kind);
@@ -293,6 +331,13 @@ export function judgeShot(
   const facts = readFacts(result, cueBallId);
 
   let reason = firstFoul(facts, kindOf, onIds, state, intended);
+  if (
+    behindY !== undefined &&
+    (reason === undefined || reason === "no-rail" || reason === "cue-potted") &&
+    hitBehindFirst(result, balls, cueBallId, facts.firstHitId, behindY)
+  ) {
+    reason = "ball-behind-line-first";
+  }
   let finished = false;
 
   if (state.game === "eight-ball") {

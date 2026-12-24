@@ -56,12 +56,15 @@ interface Box {
   readonly maxY: number;
 }
 
+interface Area {
+  readonly box: Box;
+  readonly allows: (x: number, y: number) => boolean;
+  /** The head string the first shot is played from behind (`Position.behindY`). */
+  readonly behindY?: number;
+}
+
 /** The part of the table an area allows the centre of the cue ball in; undefined: it has none. */
-function areaOf(
-  table: TableSpec,
-  area: CueArea,
-  radiusM: number,
-): { readonly box: Box; readonly allows: (x: number, y: number) => boolean } | undefined {
+function areaOf(table: TableSpec, area: CueArea, radiusM: number): Area | undefined {
   const { widthM: W, lengthM: L } = table.playingArea;
   const m = noseContactDistanceM(radiusM, table.cushion.noseHeightM) + CLEAR_M;
   const whole: Box = { minX: m, maxX: W - m, minY: m, maxY: L - m };
@@ -83,7 +86,12 @@ function areaOf(
     if (line.kind !== "line" || (line.name !== "baulk-line" && line.name !== "head-string"))
       continue;
     const y0 = line.from.y;
-    return { box: { ...whole, maxY: y0 }, allows: (_, y) => y <= y0 };
+    if (line.name === "baulk-line") {
+      return { box: { ...whole, maxY: y0 }, allows: (_, y) => y <= y0 };
+    }
+    // A ball on the head string is not behind it (WPA Rules of Play, "bad cue ball placement").
+    const maxY = y0 - CLEAR_M;
+    return { box: { ...whole, maxY }, allows: (_, y) => y <= maxY, behindY: y0 };
   }
   return undefined;
 }
@@ -97,8 +105,8 @@ export function withCueAt(pos: Position, x: number, y: number): Position {
 }
 
 /**
- * The best places for the cue ball, best first: the position from each. One place that is allowed
- * when none leaves a pot; empty when the table has no such area or no room in it. Yields between
+ * The best places for the cue ball, best first: the position from each. When none leaves a direct
+ * pot, a few places spread over the area; empty when the table has no such area or no room in it. Yields between
  * pieces of work.
  */
 export function* cuePlaceSteps(
@@ -110,7 +118,11 @@ export function* cuePlaceSteps(
   const cue = cueOf(pos);
   const allowed = areaOf(ctx.table, area, cue.radiusM);
   if (!allowed) return [];
-  const { box, allows } = allowed;
+  const { box, allows, behindY } = allowed;
+  const from = (x: number, y: number): Position => ({
+    ...withCueAt(pos, x, y),
+    ...(behindY === undefined ? {} : { behindY }),
+  });
   const others = pos.balls.filter((b) => b.id !== cue.id);
   const free = (x: number, y: number) =>
     x >= box.minX &&
@@ -153,9 +165,9 @@ export function* cuePlaceSteps(
   for (const [i, { x, y }] of places.entries()) {
     if (i > 0 && i % 25 === 0) yield;
     if (!free(x, y)) continue;
-    const from = withCueAt(pos, x, y);
-    const worth = positionValue(ctx, from);
-    if (worth > 0) ranked.push({ pos: from, x, y, worth, i });
+    const start = from(x, y);
+    const worth = positionValue(ctx, start);
+    if (worth > 0) ranked.push({ pos: start, x, y, worth, i });
   }
   const byWorth = (a: (typeof ranked)[number], b: (typeof ranked)[number]) =>
     b.worth - a.worth || a.i - b.i;
@@ -164,17 +176,21 @@ export function* cuePlaceSteps(
     if (k > 0 && k % 10 === 0) yield;
     p.worth = runValue(ctx, p.pos);
   }
-  const kept: typeof likely = [];
-  for (const p of likely.sort(byWorth)) {
-    if (kept.length >= options.keep) break;
-    const near = kept.some(
-      (o) =>
-        (o.x - p.x) * (o.x - p.x) + (o.y - p.y) * (o.y - p.y) < options.apartM * options.apartM,
-    );
-    if (!near) kept.push(p);
-  }
-  if (kept.length > 0) return kept.map((p) => p.pos);
-  // No pot from anywhere: the ball still has to be put down somewhere, for a safety.
-  const somewhere = [...places, ...grid].find((p) => free(p.x, p.y));
-  return somewhere ? [withCueAt(pos, somewhere.x, somewhere.y)] : [];
+  /** The first few of these places that lie apart from each other. */
+  const spread = <T extends { readonly x: number; readonly y: number }>(of: readonly T[]): T[] => {
+    const kept: T[] = [];
+    for (const p of of) {
+      if (kept.length >= options.keep) break;
+      const near = kept.some(
+        (o) =>
+          (o.x - p.x) * (o.x - p.x) + (o.y - p.y) * (o.y - p.y) < options.apartM * options.apartM,
+      );
+      if (!near) kept.push(p);
+    }
+    return kept;
+  };
+  if (likely.length > 0) return spread(likely.sort(byWorth)).map((p) => p.pos);
+  // No direct pot from anywhere: the ball still has to be put down, for a kick, a bank or a
+  // safety. The grid comes first: it covers the area.
+  return spread([...grid, ...places].filter((p) => free(p.x, p.y))).map((p) => from(p.x, p.y));
 }

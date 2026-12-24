@@ -43,6 +43,23 @@ describe("rating a shot set up by hand", () => {
     expect(r.runnerCalls).toBeGreaterThan(3);
   });
 
+  test("a cue raised by hand makes the shot harder, the more the steeper", () => {
+    const ctx = makeContext(input);
+    const best = must(
+      potCandidates(ctx, { balls: input.balls, cueBallId: "cue", state: input.state })[0],
+      "a candidate",
+    );
+    // Without side the ball goes the same way: only the aim is less sure.
+    const shot = { ...best.shot, tipOffset: { side: 0, vertical: 0 } };
+    const chanceAt = (deg: number) =>
+      rateShot(input, { ...shot, elevationRad: (deg * Math.PI) / 180 }).chance;
+    const level = rateShot(input, shot).chance;
+    expect(level).toBeGreaterThan(0.2);
+    expect(chanceAt(0)).toBe(level);
+    expect(chanceAt(10)).toBeLessThan(level - 0.01);
+    expect(chanceAt(30)).toBeLessThan(chanceAt(10) - 0.01);
+  });
+
   test("an aim off the middle of the window rates lower", () => {
     const ctx = makeContext(input);
     const best = must(

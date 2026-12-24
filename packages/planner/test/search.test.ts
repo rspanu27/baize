@@ -104,6 +104,14 @@ describe("search", () => {
     expect(r.depth).toBeLessThan(OPTIONS.maxDepth);
   });
 
+  test("a small budget is kept to with the cue ball in hand, but for the best place", () => {
+    const input = { ...inputOf(b), inHand: "anywhere" as const };
+    const full = planRoute(input, { ...OPTIONS, maxDepth: 1 });
+    const small = planRoute(input, { ...OPTIONS, maxDepth: 1, budget: 500 });
+    expect(small.best).toBeDefined();
+    expect(small.runnerCalls).toBeLessThan(full.runnerCalls / 2);
+  });
+
   test("no pot on: no route", () => {
     // Only the cue ball: nothing to pot.
     const input = inputOf(b);
