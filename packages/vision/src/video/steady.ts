@@ -58,6 +58,13 @@ const OUTLIER_SCALE = 2.5;
 const LEAST_SCALE = 2;
 /** The table is recognised when this share of the edge pixels agrees with the fit. */
 const LEAST_AGREEING = 0.4;
+/**
+ * ... or, with someone standing in front, when nearly all agrees in this share of the cells of a
+ * grid over the table that have edges in them.
+ */
+const CELLS = 4;
+const FREE_CELLS = 0.3;
+const FREE_AGREEING = 0.75;
 /** ... at a contrast between these times that of the first frame. */
 const LEAST_GAIN = 0.4;
 const MOST_GAIN = 2.5;
@@ -334,6 +341,74 @@ interface Fit {
   agreeing: number;
 }
 
+/**
+ * How far each edge pixel of the first frame is from what this one shows there, with the
+ * camera moved by `h`: into `residual`, with `used` 1 where the frame reaches. Returns how many.
+ */
+function compare(
+  t: Template,
+  { width, height, grey }: Level,
+  h: Mat3,
+  gain: number,
+  offset: number,
+  residual: Float64Array,
+  used: Uint8Array,
+): number {
+  const { n, u, v, value } = t;
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    const x = u[i] as number;
+    const y = v[i] as number;
+    const w = h[6] * x + h[7] * y + h[8];
+    const fu = (h[0] * x + h[1] * y + h[2]) / w - 0.5;
+    const fv = (h[3] * x + h[4] * y + h[5]) / w - 0.5;
+    const c = Math.floor(fu);
+    const r = Math.floor(fv);
+    if (!(w > 0) || c < 0 || r < 0 || c >= width - 1 || r >= height - 1) {
+      used[i] = 0;
+      continue;
+    }
+    const a = fu - c;
+    const b = fv - r;
+    const p = r * width + c;
+    const s =
+      (1 - b) * ((1 - a) * (grey[p] as number) + a * (grey[p + 1] as number)) +
+      b * ((1 - a) * (grey[p + width] as number) + a * (grey[p + width + 1] as number));
+    residual[i] = s - gain * (value[i] as number) - offset;
+    used[i] = 1;
+    count++;
+  }
+  return count;
+}
+
+/** The difference that still counts as agreeing, for an edge of this strength. */
+const agreeLimit = (gradient: number): number => Math.max(LEAST_SCALE * 2, AGREE_PX * gradient);
+
+/**
+ * Whether the camera is still where `h` says, seen past someone who stands in front of the table:
+ * they can hide most of its edges, near the camera most of all, and then no movement can be
+ * fitted. What they leave free agrees nearly everywhere, as a wrong place never does.
+ */
+function standsStill(t: Template, level: Level, h: Mat3): boolean {
+  const { n, u, v, gradient, box } = t;
+  const residual = new Float64Array(n);
+  const used = new Uint8Array(n);
+  const count = compare(t, level, h, 1, 0, residual, used);
+  const cells = Array.from({ length: CELLS * CELLS }, () => ({ n: 0, agreeing: 0 }));
+  const place = (x: number, from: number, to: number) =>
+    Math.max(0, Math.min(CELLS - 1, Math.floor((CELLS * (x - from)) / (to - from))));
+  for (let i = 0; i < n; i++) {
+    if (used[i] === 0) continue;
+    const row = place(v[i] as number, box.v0, box.v1);
+    const cell = cells[CELLS * row + place(u[i] as number, box.u0, box.u1)] as (typeof cells)[0];
+    cell.n++;
+    if (Math.abs(residual[i] as number) <= agreeLimit(gradient[i] as number)) cell.agreeing++;
+  }
+  const counted = cells.filter((c) => c.n >= count / (4 * CELLS * CELLS));
+  const free = counted.filter((c) => c.agreeing >= FREE_AGREEING * c.n);
+  return count > 0 && free.length >= FREE_CELLS * counted.length;
+}
+
 /** Moves `start` so that the template lands on the same brightness in the frame's level. */
 function align(
   t: Template,
@@ -343,40 +418,14 @@ function align(
   last: Motion,
   plane: Plane,
 ): Fit | undefined {
-  const { width, height, grey } = level;
-  const { n, u, v, value, gradient, jacobian, box } = t;
+  const { n, value, gradient, jacobian, box } = t;
   let motion = start;
   let h = atLevel(homographyOf(motion, plane), k);
   const residual = new Float64Array(n);
   const used = new Uint8Array(n);
   let gain = 1;
   let offset = 0;
-  const measure = (): number => {
-    let count = 0;
-    for (let i = 0; i < n; i++) {
-      const x = u[i] as number;
-      const y = v[i] as number;
-      const w = h[6] * x + h[7] * y + h[8];
-      const fu = (h[0] * x + h[1] * y + h[2]) / w - 0.5;
-      const fv = (h[3] * x + h[4] * y + h[5]) / w - 0.5;
-      const c = Math.floor(fu);
-      const r = Math.floor(fv);
-      if (!(w > 0) || c < 0 || r < 0 || c >= width - 1 || r >= height - 1) {
-        used[i] = 0;
-        continue;
-      }
-      const a = fu - c;
-      const b = fv - r;
-      const p = r * width + c;
-      const s =
-        (1 - b) * ((1 - a) * (grey[p] as number) + a * (grey[p + 1] as number)) +
-        b * ((1 - a) * (grey[p + width] as number) + a * (grey[p + width + 1] as number));
-      residual[i] = s - gain * (value[i] as number) - offset;
-      used[i] = 1;
-      count++;
-    }
-    return count;
-  };
+  const measure = (): number => compare(t, level, h, gain, offset, residual, used);
   const usual = (count: number): number => {
     const a = new Float64Array(count);
     let m = 0;
@@ -444,8 +493,7 @@ function align(
   let agreeing = 0;
   for (let i = 0; i < n; i++) {
     if (used[i] === 0) continue;
-    const limit = Math.max(LEAST_SCALE * 2, AGREE_PX * (gradient[i] as number));
-    if (Math.abs(residual[i] as number) <= limit) agreeing++;
+    if (Math.abs(residual[i] as number) <= agreeLimit(gradient[i] as number)) agreeing++;
   }
   return { motion, agreeing: agreeing / count };
 }
@@ -520,9 +568,13 @@ export function createSteady(
         }
         ({ motion, agreeing } = fit);
       }
-      const sure = agreeing >= LEAST_AGREEING;
+      let sure = agreeing >= LEAST_AGREEING;
       if (sure) last = motion;
-      return { toFrame: homographyOf(last, plane), sure };
+      const toFrame = homographyOf(last, plane);
+      const [t] = templates;
+      const [level] = levels;
+      if (!sure && t && level) sure = standsStill(t, level, toFrame);
+      return { toFrame, sure };
     },
   };
 }

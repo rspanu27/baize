@@ -1,4 +1,3 @@
-import { sampleAt } from "@baize/physics";
 import { ballSizeOf } from "@baize/tables";
 import type { BallKind } from "@baize/tables";
 import { apparentRadiusPx, projectPoint } from "@baize/vision";
@@ -7,11 +6,12 @@ import type { ClipAnalysis, FittedClipShot } from "../types";
 import type { PxPoint } from "./canvas";
 import { minimapLayout } from "./minimapLayout";
 import type { MinimapLayout } from "./minimapLayout";
-import { firstContactSimS } from "./timeline";
+import { LEAST_TRACKED_MOVE_M, ballsAt, contactOf, followsTracks } from "./source";
+import type { BallAt } from "./source";
 
 /**
  * What the overlays need from an analysis, worked out once and kept for every frame: each
- * ball's path sampled from the fit and projected into the picture, the ghost ball, and where
+ * ball's path sampled (`source.ts`) and projected into the picture, the ghost ball, and where
  * the minimap goes. Kept in a `WeakMap` keyed by the analysis, so it goes when the analysis
  * does; nothing is stored anywhere else.
  */
@@ -22,9 +22,6 @@ export const SAMPLE_STEP_S = 0.005;
 const MIN_STEP_PX = 0.75;
 /** Table points closer than this to the previous one are dropped (minimap), metres. */
 const MIN_STEP_M = 0.001;
-
-/** A tracked ball that got no farther than this did not move, metres. */
-const LEAST_TRACKED_MOVE_M = 0.01;
 
 /** Samples of one ball's path, in shot time order, up to the moment it drops (if it does). */
 export interface PathSamples {
@@ -47,59 +44,6 @@ export interface BallTrail {
   readonly picture: PathSamples;
   /** In table metres, for the minimap. */
   readonly table: PathSamples;
-}
-
-/** Where a ball of a shot is at some moment, in table metres; `gone` once potted or lost. */
-export interface BallAt {
-  readonly id: string;
-  readonly x: number;
-  readonly y: number;
-  readonly gone: boolean;
-}
-
-/**
- * Above this distance between the fit and what was seen, metres, a ball drawn where the fit has
- * it is beside the ball in the picture: the paths then follow the tracked balls instead.
- */
-export const TRACKED_ABOVE_M = 0.02;
-
-/** Whether the overlays of a shot follow the tracked balls rather than the simulated ones. */
-export const followsTracks = (shot: FittedClipShot): boolean => shot.rmsM > TRACKED_ABOVE_M;
-
-/**
- * Where every ball of a shot is `simT` after the strike, in the order of `result.tracks`: from
- * the simulation, or, when that is too far from what was seen, from the tracked frames.
- */
-export function ballsAt(analysis: ClipAnalysis, shot: FittedClipShot, simT: number): BallAt[] {
-  if (!followsTracks(shot)) {
-    return sampleAt(shot.result, simT).map((s) => ({
-      id: s.id,
-      x: s.position.x,
-      y: s.position.y,
-      gone: s.state === "pocketed",
-    }));
-  }
-  const { frames } = analysis;
-  const t = shot.strikeS + Math.max(0, simT);
-  let lo = 0;
-  let hi = frames.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if ((frames[mid]?.timeS ?? 0) <= t) lo = mid;
-    else hi = mid - 1;
-  }
-  const before = frames[lo];
-  const after = frames[lo + 1] ?? before;
-  const span = before && after ? after.timeS - before.timeS : 0;
-  const share = before && span > 0 ? Math.max(0, Math.min(1, (t - before.timeS) / span)) : 0;
-  return shot.result.tracks.map(({ id }) => {
-    const a = before?.balls.find((b) => b.id === id);
-    const b = after?.balls.find((o) => o.id === id);
-    const off = (o: typeof a) => !o || o.state === "pocketed" || o.state === "lost";
-    if (!a || off(a)) return { id, x: a?.x ?? 0, y: a?.y ?? 0, gone: true };
-    if (!b || off(b)) return { id, x: a.x, y: a.y, gone: false };
-    return { id, x: a.x + share * (b.x - a.x), y: a.y + share * (b.y - a.y), gone: false };
-  });
 }
 
 /** Where the cue ball's centre was when it first met another ball. */
@@ -186,8 +130,8 @@ class Builder {
   }
 }
 
-function sampleTimes(shot: FittedClipShot): number[] {
-  const end = followsTracks(shot) ? Math.max(0, shot.endS - shot.strikeS) : shot.result.durationS;
+function sampleTimes(shot: FittedClipShot, tracked: boolean): number[] {
+  const end = tracked ? Math.max(0, shot.endS - shot.strikeS) : shot.result.durationS;
   const times: number[] = [];
   const steps = Math.ceil(end / SAMPLE_STEP_S);
   for (let k = 0; k <= steps; k++) times.push(Math.min(end, k * SAMPLE_STEP_S));
@@ -201,13 +145,8 @@ function prepareShot(analysis: ClipAnalysis, shot: FittedClipShot): PreparedShot
   const { result, cueBallId } = shot;
   const kindOf = new Map<string, BallKind>(shot.balls.map((b) => [b.id, b.kind]));
 
-  let firstObject: string | undefined;
-  for (const e of result.events) {
-    if (e.type !== "ball-ball") continue;
-    if (e.ballId === cueBallId) firstObject = e.otherBallId;
-    else if (e.otherBallId === cueBallId) firstObject = e.ballId;
-    if (firstObject) break;
-  }
+  const tracked = followsTracks(analysis, shot);
+  const contact = contactOf(analysis, shot);
 
   const n = result.tracks.length;
   const pictures = result.tracks.map(() => new Builder(MIN_STEP_PX));
@@ -215,16 +154,20 @@ function prepareShot(analysis: ClipAnalysis, shot: FittedClipShot): PreparedShot
   const dropped = new Array<boolean>(n).fill(false);
   // A tracked ball at rest is not measured again and stays exactly where it is, but one that a
   // passing cue disturbed can be a few millimetres off: that is no path to draw.
-  const leastMove = followsTracks(shot) ? LEAST_TRACKED_MOVE_M : 0;
+  const leastMove = tracked ? LEAST_TRACKED_MOVE_M : 0;
   const first: (BallAt | undefined)[] = new Array<BallAt | undefined>(n).fill(undefined);
   const moved = new Array<boolean>(n).fill(false);
-  for (const t of sampleTimes(shot)) {
+  for (const t of sampleTimes(shot, tracked)) {
     const samples = ballsAt(analysis, shot, t);
     for (let i = 0; i < n; i++) {
       const s = samples[i];
       if (!s || dropped[i]) continue;
       if (s.gone) {
-        dropped[i] = true;
+        // A tracked ball can be found again: its path has a gap then.
+        if (tracked) {
+          pictures[i]?.add(t, NaN, NaN);
+          tables[i]?.add(t, NaN, NaN);
+        } else dropped[i] = true;
         continue;
       }
       const f = first[i];
@@ -240,7 +183,8 @@ function prepareShot(analysis: ClipAnalysis, shot: FittedClipShot): PreparedShot
   const trails: BallTrail[] = result.tracks.map((track, i) => ({
     id: track.id,
     kind: kindOf.get(track.id) ?? "cue",
-    role: track.id === cueBallId ? "cue" : track.id === firstObject ? "first-object" : "other",
+    role:
+      track.id === cueBallId ? "cue" : track.id === contact?.objectId ? "first-object" : "other",
     radiusM: track.radiusM,
     track: i,
     moved: moved[i] === true,
@@ -249,24 +193,19 @@ function prepareShot(analysis: ClipAnalysis, shot: FittedClipShot): PreparedShot
   }));
 
   let ghost: GhostBall | undefined;
-  const contact = firstContactSimS(shot);
-  const cueIndex = result.tracks.findIndex((t) => t.id === cueBallId);
-  const cueTrack = result.tracks[cueIndex];
-  if (contact !== undefined && cueTrack) {
-    const at = sampleAt(result, contact)[cueIndex];
-    if (at) {
-      const { x, y } = at.position;
-      const r = cueTrack.radiusM;
-      const centre = toPicture(analysis, x, y, r);
-      const rPx = apparentRadiusPx(analysis.camera, { x, y, z: r }, r);
-      ghost = {
-        simS: contact,
-        x,
-        y,
-        radiusM: r,
-        picture: centre && rPx !== undefined ? { ...centre, r: rPx } : undefined,
-      };
-    }
+  const cueTrack = result.tracks.find((t) => t.id === cueBallId);
+  if (contact?.cue && cueTrack) {
+    const { x, y } = contact.cue;
+    const r = cueTrack.radiusM;
+    const centre = toPicture(analysis, x, y, r);
+    const rPx = apparentRadiusPx(analysis.camera, { x, y, z: r }, r);
+    ghost = {
+      simS: contact.simS,
+      x,
+      y,
+      radiusM: r,
+      picture: centre && rPx !== undefined ? { ...centre, r: rPx } : undefined,
+    };
   }
   return { shot, trails, ghost, kindOf };
 }

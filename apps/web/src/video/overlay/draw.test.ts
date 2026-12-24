@@ -10,7 +10,7 @@ import type { RecordedStroke } from "./fakeContext";
 import { MINIMAP_MAX_HEIGHT, MINIMAP_MAX_WIDTH, minimapLayout } from "./minimapLayout";
 import { prepare } from "./prepare";
 import { fittedShot, testAnalysis } from "./testAnalysis";
-import { firstContactSimS } from "./timeline";
+import { firstContactSimS } from "./source";
 
 const analysis = testAnalysis();
 const shot = fittedShot(analysis);

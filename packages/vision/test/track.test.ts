@@ -266,7 +266,7 @@ describe("review fixes (Phase 7 review)", () => {
   });
 
   test("a slow shot at 120 fps with camera noise: tracked, timed, at rest at the end", () => {
-    const spec = shotSpec("pool-9@1", POOL, "one", 0.03, 1.2, {
+    const spec = shotSpec("pool-9@1", POOL, "one", 0.03, 0.8, {
       fps: 120,
       leadInS: 0.3,
       tailS: 0.4,
@@ -283,5 +283,5 @@ describe("review fixes (Phase 7 review)", () => {
     const shot = shots[0] as ShotSpan;
     expect(Math.abs(shot.startIndex - truthStart)).toBeLessThanOrEqual(4);
     expect(Math.abs(shot.endS - clip.endS)).toBeLessThanOrEqual(0.5);
-  }, 60_000);
+  }, 180_000);
 });

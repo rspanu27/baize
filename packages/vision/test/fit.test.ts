@@ -224,9 +224,22 @@ test("a dozen shots of every kind are explained to within a centimetre, their sp
       run,
     });
     const speedErr = fit ? Math.abs(fit.shot.speedMps / shot.speedMps - 1) : 1;
-    if (!fit || fit.rmsM > 0.01 || speedErr > 0.05) {
-      bad.push(`shot ${String(i)}: rms ${String(fit?.rmsM)}, speed off by ${String(speedErr)}`);
+    // Where the balls end says more than the average, which leaves out the worst tenth.
+    const ends = sampleAt(truth, truth.durationS);
+    const found = fit ? sampleAt(fit.result, fit.result.durationS) : [];
+    const endOff = Math.max(
+      ...ends.map((e, j) => {
+        const at = found[j];
+        if (!at || (at.state === "pocketed") !== (e.state === "pocketed")) return 9;
+        if (e.state === "pocketed") return 0;
+        return Math.hypot(at.position.x - e.position.x, at.position.y - e.position.y);
+      }),
+    );
+    if (!fit || fit.rmsM > 0.01 || speedErr > 0.05 || endOff > 0.05) {
+      bad.push(
+        `shot ${String(i)}: rms ${String(fit?.rmsM)}, speed off by ${String(speedErr)}, end by ${String(endOff)}`,
+      );
     }
   }
-  expect(bad.length, bad.join("; ")).toBeLessThanOrEqual(1);
-}, 60_000);
+  expect(bad).toEqual([]);
+}, 180_000);

@@ -10,12 +10,16 @@ const STATES: Record<string, TrackState> = {
   p: "pocketed",
   l: "lost",
 };
-/** When the ball at rest in frame `i` stopped, if it moved before: the tracker says so. */
+/**
+ * When the ball in frame `i` stopped, if it moved before: the tracker says so. For a potted or a
+ * lost ball that is when it was last seen.
+ */
 function stoppedAt(s: string, i: number): { stoppedAtS?: number } {
-  if (s[i] !== "r") return {};
+  const state = s[i];
+  if (state !== "r" && state !== "p" && state !== "l") return {};
   let k = i;
-  while (k > 0 && s[k - 1] === "r") k--;
-  return k > 0 ? { stoppedAtS: k / 10 } : {};
+  while (k > 0 && s[k - 1] === state) k--;
+  return k > 0 ? { stoppedAtS: (state === "r" ? k : k - 1) / 10 } : {};
 }
 /** A moving ball goes 2 cm a frame (`step`); a frame lasts 0.1 s. */
 function clip(balls: Record<string, string>, step = 0.02): TrackedFrame[] {
@@ -43,6 +47,11 @@ test("a shot runs from the cue ball's first move until every ball is still", () 
     [2, 5, true],
     [8, 12, true],
   ]);
+});
+
+test("a pot is part of the shot, also when every other ball stopped long before", () => {
+  expect(spans({ cue: "rrmmrrrrrrrrr", one: "rrrmmmmmmmppp" })).toEqual([[2, 9, true]]);
+  expect(spans({ cue: "rrmmrrrrrrrrr", one: "rrrmmmmmmhhll" })).toEqual([[2, 10, true]]);
 });
 
 test("another ball that is not at rest does not hide the start", () => {

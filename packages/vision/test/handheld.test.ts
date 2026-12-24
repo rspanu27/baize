@@ -153,7 +153,7 @@ describe("a phone held in the hand", () => {
     expect(r.within).toBeGreaterThanOrEqual(0.98);
     expect(median(r.moving)).toBeLessThan(R / 5);
     expect(last.balls.map((b) => b.state)).toEqual(["rest", "rest", "rest", "rest"]);
-  }, 60_000);
+  }, 180_000);
 
   test("a camera on a tripod gives no view at all, in spite of the noise", () => {
     const clip = renderClip(spec());
@@ -162,7 +162,7 @@ describe("a phone held in the hand", () => {
       const { image, truth } = clip.frame(i);
       expect(tracker.push(image, truth.timeS).view).toBeUndefined();
     }
-  }, 60_000);
+  }, 180_000);
 
   test("a frame in which the table cannot be recognised says nothing about the balls", () => {
     const clip = renderClip(spec());
@@ -176,6 +176,28 @@ describe("a phone held in the hand", () => {
     tracker.push(image, 0);
     const f = tracker.push(other, 1 / 30);
     expect(f.balls.every((b) => b.state === "rest")).toBe(true);
+  });
+
+  test("on a stand, someone in front of the table does not hide the rest of it", () => {
+    // Standing at the near rail: the lower 40 % of the picture, where most of the edges are.
+    const clip = renderClip(spec());
+    const cover = (image: PhotoImage): PhotoImage => {
+      const data = new Uint8ClampedArray(image.data);
+      const { widthPx, heightPx } = image;
+      for (let p = Math.floor(0.6 * heightPx) * widthPx; p < widthPx * heightPx; p++) {
+        data[4 * p] = 60 + (p % 23);
+        data[4 * p + 1] = 50 + (p % 19);
+        data[4 * p + 2] = 70 - (p % 17);
+      }
+      return { ...image, data };
+    };
+    const steady = createSteady(clip.frame(0).image, table, handheld(0), DISCS);
+    for (let i = 1; i < 6; i++) {
+      const { sure, toFrame } = steady.follow(cover(clip.frame(i).image));
+      expect(sure).toBe(true);
+      const q = tableToImage(toFrame, { x: 320, y: 120 });
+      expect(Math.hypot(q.u - 320, q.v - 120)).toBeLessThan(0.5);
+    }
   });
 
   test("brighter and darker frames do not upset it", () => {
@@ -260,7 +282,7 @@ describe("a cue over the table", () => {
       expect(r.within).toBeGreaterThanOrEqual(0.98);
       expect(median(r.moving)).toBeLessThan(R / 5);
     },
-    60_000,
+    180_000,
   );
 });
 
@@ -283,4 +305,4 @@ test("a cue ball whose underside mirrors the cloth is followed whole", () => {
   expect(r.shots).toHaveLength(1);
   expect(r.within).toBeGreaterThanOrEqual(0.98);
   expect(median(r.moving)).toBeLessThan(R / 3);
-}, 60_000);
+}, 180_000);

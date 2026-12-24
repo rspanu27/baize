@@ -69,8 +69,6 @@ export interface TrackedFrame {
 export interface TrackOptions {
   /** A pixel differs from the background when a colour channel differs by more than this. */
   readonly diffLevel: number;
-  /** A resting ball's place has changed when more than this share of its disc differs. */
-  readonly disturbedShare: number;
   /**
    * A ball is at rest once it has moved less than `restMoveM` over the last `restWindowS`
    * seconds. Measured over time, not frames, so that it means the same at 30 and 240 fps.
@@ -85,7 +83,6 @@ export interface TrackOptions {
 
 export const DEFAULT_TRACK_OPTIONS: TrackOptions = {
   diffLevel: 28,
-  disturbedShare: 0.35,
   restMoveM: 0.003,
   restWindowS: 0.25,
   maxSpeedMps: 12,
@@ -130,10 +127,6 @@ const SURE = 2;
 const IN_BLOB = 3;
 /** Numbers kept per pixel in the running sums. */
 const SUMS = 5;
-/** Something that is no ball and has not moved for this long is part of the table, seconds. */
-const STILL_AFTER_S = 1;
-/** Smaller things are noise and left alone, pixels. */
-const MIN_STILL_PX = 12;
 /** Colours are compared in bins of this many levels per channel: 256 >> BIN_SHIFT. */
 const BIN_SHIFT = 4;
 const BINS = 256 >> BIN_SHIFT;
@@ -337,8 +330,6 @@ export function createTracker(
   let evidence = new Uint8Array(0);
   /** Per row, running sums over the evidence: weight, red, green, blue and number of pixels. */
   let sums = new Int32Array(0);
-  /** Things seen that are no ball and have not moved, and since when. */
-  let stillThings: { u: number; v: number; n: number; sinceS: number }[] = [];
 
   const view = (b: { x: number; y: number }, r: number) => {
     const p = { x: b.x, y: b.y, z: r };
@@ -937,6 +928,24 @@ export function createTracker(
     return Math.sqrt(Math.max(0, (uu + vv) / 2 - Math.sqrt(((uu - vv) / 2) ** 2 + uv * uv)));
   };
 
+  /** A box in the picture round every place within `gate` metres of a place on the table. */
+  const boxWithin = (p: { x: number; y: number }, gate: number, radiusM: number) => {
+    const all = { minU: -Infinity, maxU: Infinity, minV: -Infinity, maxV: Infinity };
+    const box = { minU: Infinity, maxU: -Infinity, minV: Infinity, maxV: -Infinity };
+    for (const x of [p.x - gate, p.x + gate]) {
+      for (const y of [p.y - gate, p.y + gate]) {
+        const c = projectPoint(camera, { x, y, z: radiusM });
+        // Partly behind the camera: no box.
+        if (!c) return all;
+        box.minU = Math.min(box.minU, c.u);
+        box.maxU = Math.max(box.maxU, c.u);
+        box.minV = Math.min(box.minV, c.v);
+        box.maxV = Math.max(box.maxV, c.v);
+      }
+    }
+    return box;
+  };
+
   /**
    * Where in a blob a ball could be: the middle of the blob when it is nothing but a ball or
    * its streak; the middle of the part as wide as a ball when something thin (a cue, a shadow)
@@ -967,8 +976,14 @@ export function createTracker(
     const v0 = blob.minV + 0.5 - over;
     const columns = Math.floor((blob.maxU + 0.5 + over - u0) / step) + 1;
     const lines = Math.floor((blob.maxV + 0.5 + over - v0) / step) + 1;
-    for (let j = 0; j < lines; j++) {
-      for (let i = 0; i < columns; i++) {
+    // Only the part of the blob within reach: an arm can be a hundred times the size of a ball.
+    const box = boxWithin(pred, gate, b.radiusM);
+    const i0 = Math.max(0, Math.floor((box.minU - u0) / step));
+    const i1 = Math.min(columns - 1, Math.ceil((box.maxU - u0) / step));
+    const j0 = Math.max(0, Math.floor((box.minV - v0) / step));
+    const j1 = Math.min(lines - 1, Math.ceil((box.maxV - v0) / step));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
         const u = u0 + i * step;
         const v = v0 + j * step;
         const at = imageToTableAtHeight(camera, { u, v }, b.radiusM);
@@ -1117,6 +1132,14 @@ export function createTracker(
     return at !== undefined && Math.hypot(at.x - pred.x, at.y - pred.y) <= 1.5 * gate;
   };
 
+  /** The most pixels a blob can have that is this ball, or its streak, and hardly anything else. */
+  const largestAlone = (b: Ball, blob: Blob, streakPx: number): number => {
+    const n = blob.pixels.length;
+    const at = imageToTableAtHeight(camera, { u: blob.sumU / n, v: blob.sumV / n }, b.radiusM);
+    const r = BALL_EDGE * ((at && view(at, b.radiusM)?.radius) ?? 0);
+    return (Math.PI * r * r + 2 * r * (STREAK_SLACK * streakPx + r)) / ALL_BALL;
+  };
+
   /** When a ball was last seen (its first frame for a ball that has not moved yet). */
   const lastSeenT = (b: Ball): number => b.seenAtS;
 
@@ -1147,45 +1170,6 @@ export function createTracker(
 
   const pottedNear = (b: Ball): boolean =>
     pockets.some((c) => Math.hypot(b.x - c.x, b.y - c.y) <= c.radiusM + 2 * b.radiusM);
-
-  /**
-   * Things that are no ball and lie still (a hand on the table, a chalk, the part of a ball a cue
-   * hid on the first frame) become part of the background after a while, and a resting ball
-   * they touch is measured again: it may have been hidden when it was first placed.
-   */
-  function settleStill(
-    data: Uint8ClampedArray,
-    found: readonly Blob[],
-    owners: ReadonlyMap<number, unknown>,
-    timeS: number,
-  ) {
-    const now: typeof stillThings = [];
-    found.forEach((blob, k) => {
-      const n = blob.pixels.length;
-      if (owners.has(k) || n < MIN_STILL_PX) return;
-      const u = blob.sumU / n;
-      const v = blob.sumV / n;
-      const before = stillThings.find(
-        (o) => Math.hypot(o.u - u, o.v - v) <= 1 && Math.abs(o.n - n) <= 0.15 * n,
-      );
-      if (!before) {
-        now.push({ u, v, n, sinceS: timeS });
-      } else if (timeS - before.sinceS < STILL_AFTER_S) {
-        now.push(before);
-      } else {
-        const bg = background as Uint8ClampedArray;
-        for (const p of blob.pixels) {
-          for (let c = 0; c < 4; c++) bg[4 * p + c] = data[4 * p + c] as number;
-        }
-        const touched = balls.filter((b) => {
-          const at = b.state === "rest" ? view(b, b.radiusM) : undefined;
-          return at !== undefined && Math.hypot(at.centre.u - u, at.centre.v - v) <= 2 * at.radius;
-        });
-        if (touched.length > 0) refineStart(data, touched);
-      }
-    });
-    stillThings = now;
-  }
 
   function snapshot(timeS: number, seen: Map<Ball, ImagePoint>, moved?: Mat3): TrackedFrame {
     return {
@@ -1228,6 +1212,8 @@ export function createTracker(
           if (timeS - b.seenAtS > options.lostAfterS) {
             b.state = "lost";
             b.stoppedAtS = b.seenAtS;
+            b.vx = 0;
+            b.vy = 0;
           }
         }
         return snapshot(timeS, new Map(), shift);
@@ -1316,6 +1302,8 @@ export function createTracker(
           const smallest = MIN_BLOB_SHARE * Math.min(1, leastFilled(b) / LEAST_FILLED);
           if (n < smallest * Math.min(area, farDiscPx)) return;
           if (!reaches(blob, b, pred, gate)) return;
+          // A lost ball is only taken up again on its own, never in something large.
+          if (b.state === "lost" && n > largestAlone(b, blob, travelPx)) return;
           const place = placeIn(b, blob, pred, gate, travelPx);
           if (!place) return;
           const at = imageToTableAtHeight(camera, place.at, b.radiusM);
@@ -1421,14 +1409,17 @@ export function createTracker(
           const c = centres[i] as ImagePoint;
           const at = imageToTableAtHeight(camera, c, b.radiusM);
           if (!at) return;
-          const vx = (at.x - b.x) / dt;
-          const vy = (at.y - b.y) / dt;
           const fresh = b.state !== "moving" && b.state !== "hidden";
+          // A ball found again was given up somewhere else, some time ago: that says nothing
+          // about how it moves now.
+          const again = b.state === "lost" || b.state === "pocketed";
+          const vx = again ? 0 : (at.x - b.x) / dt;
+          const vy = again ? 0 : (at.y - b.y) / dt;
           if (b.state === "rest") {
             b.leftFrom = { x: b.x, y: b.y };
             takeOut(b);
           }
-          if (fresh) b.recent = [{ t: lastSeenT(b), x: b.x, y: b.y }];
+          if (fresh) b.recent = again ? [] : [{ t: lastSeenT(b), x: b.x, y: b.y }];
           b.vx = fresh ? vx : VELOCITY_GAIN * vx + (1 - VELOCITY_GAIN) * b.vx;
           b.vy = fresh ? vy : VELOCITY_GAIN * vy + (1 - VELOCITY_GAIN) * b.vy;
           b.x = at.x;
@@ -1452,6 +1443,7 @@ export function createTracker(
         coast(b, dt);
         if (b.unseenFrames <= POT_FRAMES && pottedNear(b)) {
           b.state = "pocketed";
+          b.stoppedAtS = b.seenAtS;
           b.vx = 0;
           b.vy = 0;
         } else if (timeS - b.seenAtS > options.lostAfterS) {
@@ -1463,8 +1455,6 @@ export function createTracker(
           b.state = "hidden";
         }
       }
-
-      settleStill(data, found, owners, timeS);
 
       // Balls that have stopped rest again, and become part of the background; places left
       // behind are cleaned once the ball is clear of them.

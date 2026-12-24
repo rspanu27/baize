@@ -2,14 +2,8 @@ import { describe, expect, test } from "vitest";
 import { DEFAULT_OVERLAYS } from "../types";
 import type { ClipAnalysis } from "../types";
 import { fittedShot, testAnalysis } from "./testAnalysis";
-import {
-  SLOW_AFTER_S,
-  SLOW_BEFORE_S,
-  SLOW_RATE,
-  buildTimeline,
-  firstContactSimS,
-  slowSpans,
-} from "./timeline";
+import { SLOW_AFTER_S, SLOW_BEFORE_S, SLOW_RATE, buildTimeline, slowSpans } from "./timeline";
+import { firstContactSimS } from "./source";
 
 const analysis = testAnalysis();
 const shot = fittedShot(analysis);

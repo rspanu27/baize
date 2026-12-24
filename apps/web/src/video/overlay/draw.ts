@@ -11,8 +11,10 @@ import { haloFor, overlayUnit, tracePolyline, traceRoundRect } from "./canvas";
 import type { Ctx2D, PxPoint } from "./canvas";
 import { drawBall, drawMinimapBackground } from "./minimap";
 import { EDGE_MARGIN } from "./minimapLayout";
-import { ballsAt, pathUpTo, prepare, radiusOf, toPicture } from "./prepare";
-import type { BallAt, BallTrail, Prepared, PreparedShot } from "./prepare";
+import { pathUpTo, prepare, radiusOf, toPicture } from "./prepare";
+import { ballsAt, followsTracks } from "./source";
+import type { BallAt } from "./source";
+import type { BallTrail, Prepared, PreparedShot } from "./prepare";
 import { SLOW_RATE } from "./timeline";
 
 /**
@@ -391,7 +393,10 @@ export function drawOverlay(
         [
           { text: "Cue ball", font: `500 ${String(SMALL_FONT * u)}px ${FONT_FAMILY}`, alpha: 0.8 },
           {
-            text: speedText(ps.shot.shot.speedMps, options.units),
+            // From a fit that is not quite what the clip shows, the speed is near it at best.
+            text:
+              (followsTracks(analysis, ps.shot) ? "about " : "") +
+              speedText(ps.shot.shot.speedMps, options.units),
             font: `700 ${String(BIG_FONT * u)}px ${FONT_FAMILY}`,
             alpha: 1,
           },

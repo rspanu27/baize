@@ -15,16 +15,18 @@ test("overlays render onto 1080p frames", async ({ page }) => {
     // Modules as the dev server serves them (variables, so TypeScript does not resolve them).
     const fixturePath = "/src/video/overlay/testAnalysis.ts";
     const drawPath = "/src/video/overlay/draw.ts";
+    const sourcePath = "/src/video/overlay/source.ts";
     const timelinePath = "/src/video/overlay/timeline.ts";
     const typesPath = "/src/video/types.ts";
     const fx = (await import(fixturePath)) as typeof import("../src/video/overlay/testAnalysis");
     const d = (await import(drawPath)) as typeof import("../src/video/overlay/draw");
+    const so = (await import(sourcePath)) as typeof import("../src/video/overlay/source");
     const tl = (await import(timelinePath)) as typeof import("../src/video/overlay/timeline");
     const ty = (await import(typesPath)) as typeof import("../src/video/types");
 
     const analysis = fx.testAnalysis();
     const shot = fx.fittedShot(analysis);
-    const contact = tl.firstContactSimS(shot) ?? 0;
+    const contact = so.firstContactSimS(shot) ?? 0;
     const canvas = document.createElement("canvas");
     canvas.width = analysis.widthPx;
     canvas.height = analysis.heightPx;
