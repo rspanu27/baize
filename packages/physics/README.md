@@ -57,13 +57,13 @@ sampleAt(result, 0.5); // position, velocity, spin and state of every ball at t 
 
 Metres, seconds, kilograms, radians. The origin is the baulk/head-end left corner of the playing area (the rectangle bounded by the cushion noses). `x` runs across the width, `y` along the length, `z` up. Angles are counter-clockwise from `+x`.
 
-## What is modelled (version 1)
+## What is modelled
 
 - Sliding, rolling and spinning on the cloth, with friction coefficients supplied by the caller.
-- Ball-ball collisions: instantaneous and frictionless with restitution, unequal masses and radii supported. There is no throw yet.
+- Ball-ball collisions: instantaneous and frictionless with restitution, unequal masses and radii supported. Throw when a frictional model is given.
 - Cushions: an impulse at the cushion nose with restitution and friction, so side spin and the nose height both matter.
 - Pockets: real jaw geometry generated from the table description; a ball is potted when its centre crosses the drop circle.
-- Cue strike: level cue, tip offset gives follow, draw and side spin. No squirt, swerve or elevation yet.
+- Cue strike: tip offset gives follow, draw and side spin. The cue can be raised by up to 30 degrees, which bends the path of a ball hit with side (swerve); the hop off the table is not modelled. Squirt when the cue's end mass is given.
 - Touching balls and tight racks.
 
 ## Limits to know about

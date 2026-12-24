@@ -81,7 +81,7 @@ describe("strike", () => {
     expect(code(() => strike(R, shot({ aimAngleRad: Number.POSITIVE_INFINITY })))).toBe(
       "invalid-shot",
     );
-    expect(code(() => strike(R, shot({ elevationRad: 0.1 })))).toBe("elevation-not-supported");
+    expect(code(() => strike(R, shot({ elevationRad: 0.6 })))).toBe("elevation-out-of-range");
     expect(code(() => strike(R, shot({ elevationRad: 0 })))).toBeUndefined();
     expect(code(() => strike(R, shot({ tipOffset: { side: 0.4, vertical: 0.4 } })))).toBe(
       "tip-offset-too-large",

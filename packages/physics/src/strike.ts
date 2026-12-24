@@ -11,6 +11,12 @@ import type { Impulsed, ShotInput } from "./types";
 export const MAX_TIP_OFFSET = 0.5;
 
 /**
+ * Steepest cue the model covers, radians (30 degrees). Design limit: the model takes the ball to
+ * stay on the cloth, and the steeper and harder the hit, the more it hops off the table first.
+ */
+export const MAX_ELEVATION_RAD = Math.PI / 6;
+
+/**
  * Cue strike, version 1: a level cue delivering an impulse along the aim direction through
  * the tip contact point.
  *
@@ -35,6 +41,22 @@ export const MAX_TIP_OFFSET = 0.5;
  * fetched. `speedMps` stays the ball's speed; its direction turns by alpha. Side spin follows
  * from the same impulse, w_z = (5 v / 2R) (s cos(alpha) - c sin(alpha)), a little less than
  * without squirt, and follow or draw is about the axis across the ball's actual direction.
+ *
+ * Raised cue (swerve, when `shot.elevationRad` is given). The cue points down at the angle e;
+ * the tip offsets are measured square to the cue, as the player sees the ball along it. In the
+ * plane of the cue the hit is the one above: an impulse J along it and J tan(alpha) sideways, at
+ * r = R (-c, s to the right, vertical up, all in the cue's own directions). The cloth takes the
+ * downward part, and the ball leaves along it with the horizontal rest, so
+ *   J / m = v / sqrt(cos^2(e) + tan^2(alpha)),
+ * its direction turned from the aim by atan(tan(alpha) / cos(e)). The same r x P as before gives
+ * the spin; written along the aim, to its left and up, in units of (5 / 2R) J / m:
+ *   along  s sin(e) - tan(alpha) (c sin(e) + vertical cos(e)),
+ *   left   vertical,
+ *   up     s cos(e) - tan(alpha) (c cos(e) - vertical sin(e)).
+ * The part along the direction of travel is what a level cue cannot give: the cloth pushes the
+ * sliding ball to the side that was hit until it rolls, so its path bends. Where it is heading
+ * then does not depend on speed or cloth (Coriolis, 1835), which the tests check. Left out: the
+ * hop, and the friction of the cloth during the hit.
  */
 export function strike(radiusM: number, shot: ShotInput, massKg?: number): Impulsed {
   const { side, vertical } = shot.tipOffset;
@@ -49,10 +71,11 @@ export function strike(radiusM: number, shot: ShotInput, massKg?: number): Impul
   if (!(shot.speedMps > 0)) {
     throw new SimInputError("invalid-shot", "shot speed must be greater than zero");
   }
-  if (shot.elevationRad !== undefined && shot.elevationRad !== 0) {
+  const elevation = shot.elevationRad ?? 0;
+  if (!(elevation >= 0 && elevation <= MAX_ELEVATION_RAD * (1 + 1e-9))) {
     throw new SimInputError(
-      "elevation-not-supported",
-      "cue elevation is not supported yet; elevationRad must be 0 or omitted",
+      "elevation-out-of-range",
+      "cue elevation must be between 0 and 30 degrees",
     );
   }
   if (side * side + vertical * vertical > MAX_TIP_OFFSET * MAX_TIP_OFFSET * (1 + 1e-9)) {
@@ -69,6 +92,7 @@ export function strike(radiusM: number, shot: ShotInput, massKg?: number): Impul
   if (endMass !== undefined && (!(endMass > 0) || !Number.isFinite(endMass))) {
     throw new SimInputError("invalid-shot", "cue end mass must be greater than zero");
   }
+  if (elevation > 0) return raisedStrike(radiusM, shot, elevation, { sin, cos }, massKg);
   if (endMass === undefined || massKg === undefined || side === 0) {
     return {
       velocity: { x: v * cos, y: v * sin },
@@ -92,5 +116,39 @@ export function strike(radiusM: number, shot: ShotInput, massKg?: number): Impul
       y: k * vertical * dx,
       z: k * (side * cosAlpha - c * sinAlpha),
     },
+  };
+}
+
+/** The strike with a raised cue; the shot has been checked. See `strike`. */
+function raisedStrike(
+  radiusM: number,
+  shot: ShotInput,
+  elevation: number,
+  aim: { readonly sin: number; readonly cos: number },
+  massKg: number | undefined,
+): Impulsed {
+  const { side, vertical } = shot.tipOffset;
+  const { sin: sinE, cos: cosE } = sinCos(elevation);
+  const c = Math.sqrt(Math.max(0, 1 - side * side - vertical * vertical));
+  const endMass = shot.cueEndMassKg;
+  let tanAlpha = 0;
+  if (endMass !== undefined && massKg !== undefined && side !== 0) {
+    if (!(massKg > 0) || !Number.isFinite(massKg)) {
+      throw new SimInputError("invalid-shot", "ball mass must be greater than zero");
+    }
+    tanAlpha = (2.5 * side * c) / (1 + massKg / endMass + 2.5 * c * c);
+  }
+  const across = Math.sqrt(cosE * cosE + tanAlpha * tanAlpha);
+  const impulse = shot.speedMps / across;
+  const k = (2.5 * impulse) / radiusM;
+  const along = k * (side * sinE - tanAlpha * (c * sinE + vertical * cosE));
+  const left = k * vertical;
+  const up = k * (side * cosE - tanAlpha * (c * cosE - vertical * sinE));
+  const { sin, cos } = aim;
+  const forward = impulse * cosE;
+  const sideways = impulse * tanAlpha;
+  return {
+    velocity: { x: forward * cos - sideways * sin, y: forward * sin + sideways * cos },
+    spin: { x: along * cos - left * sin, y: along * sin + left * cos, z: up },
   };
 }

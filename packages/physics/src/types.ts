@@ -106,7 +106,10 @@ export interface ShotInput {
    * of centre as seen by the player; `vertical` > 0 is above centre.
    */
   readonly tipOffset: { readonly side: number; readonly vertical: number };
-  /** Reserved. Must be 0 or absent in v1. */
+  /**
+   * How far the cue is raised from level, radians (0 to `MAX_ELEVATION_RAD`). With side it bends
+   * the ball's path to the side that was hit (swerve). Absent: a level cue.
+   */
   readonly elevationRad?: number;
   /**
    * Effective mass of the tip end of the cue, kg. When given, a hit with side makes the ball
@@ -341,7 +344,7 @@ export type SimInputErrorCode =
   | "ball-in-pocket"
   | "balls-overlap"
   | "unknown-shot-ball"
-  | "elevation-not-supported"
+  | "elevation-out-of-range"
   | "tip-offset-too-large"
   | "invalid-shot";
 

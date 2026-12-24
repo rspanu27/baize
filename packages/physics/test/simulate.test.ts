@@ -449,11 +449,11 @@ describe("input validation", () => {
             aimAngleRad: 0,
             speedMps: 1,
             tipOffset: { side: 0, vertical: 0 },
-            elevationRad: 0.2,
+            elevationRad: 0.6,
           },
         }),
       ),
-    ).toBe("elevation-not-supported");
+    ).toBe("elevation-out-of-range");
     expect(
       errorCode(() =>
         simulate({ ...ok, table: { ...POOL_9, playingArea: { lengthM: -1, widthM: 1 } } }),

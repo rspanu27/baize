@@ -87,6 +87,7 @@ const PROBLEMS: Partial<Record<SimInputError["code"], string>> = {
   "ball-outside-table": "A ball is outside the cushions. Move it back onto the table.",
   "ball-in-pocket": "A ball is over a pocket. Move it back onto the table.",
   "tip-offset-too-large": "The tip is too far from the centre of the ball: it would miscue.",
+  "elevation-out-of-range": "The cue can be raised by 0 to 30 degrees.",
   "invalid-table": "This table cannot be built from its measurements.",
 };
 
@@ -119,6 +120,8 @@ export function editorRunner(scene: Scene, tuning: Tuning = NO_TUNING): ShotRunn
         aimAngleRad: shot.aimAngleRad,
         speedMps: shot.speedMps,
         tipOffset: shot.tipOffset,
+        // Swerve: a raised cue bends the path of a ball hit with side.
+        ...(shot.elevationRad === undefined ? {} : { elevationRad: shot.elevationRad }),
         // Squirt: the cue ball leaves a little off the aim line when hit with side.
         ...(endMassKg === undefined ? {} : { cueEndMassKg: endMassKg }),
       },
@@ -139,6 +142,7 @@ export const mainThreadSimulator: Simulator = {
         aimAngleRad: shot.aimAngleRad,
         speedMps: shot.speedMps,
         tipOffset: shot.tipOffset,
+        ...(shot.elevationRad === undefined ? {} : { elevationRad: shot.elevationRad }),
       });
       return { result, ms: performance.now() - started };
     } catch (e) {
