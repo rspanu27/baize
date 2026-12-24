@@ -32,6 +32,19 @@ import type {
  */
 export const CUSHION_TOP_DEPTH_M = 0.06;
 
+/**
+ * Narrowest and widest wooden (or plastic) top of a rail between the cloth and its outer edge, seen
+ * from above, metres. The table finder uses it to tell a rail of nearly the cloth's colour from the
+ * cloth. A copy of the WPA specifications gives a rail 4 to 7 1/2 in
+ * (10.2 to 19.1 cm) wide with its rubber cushion
+ * (https://www.cuesportsindia.com/myweb/equipments/table_pool.htm, found 2026-12-24; not checked
+ * against the WPA's own document), so about 5 to 14 cm without the 2 in of cloth. The range here is
+ * UNVERIFIED: it was set on pictures. It starts well above `CUSHION_TOP_DEPTH_M`, so that a
+ * cushion's nose is not taken for the start of a rail, and ends above the rule's width because the
+ * scale of a picture is not known exactly while its sides are still being settled.
+ */
+export const RAIL_TOP_WIDTH_M = { least: 0.085, most: 0.2 } as const;
+
 export const TABLE_DEFAULTS = {
   /**
    * Accepted ball diameter range, metres. This is a Baize design bound, not a published

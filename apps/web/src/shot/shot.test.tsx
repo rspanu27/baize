@@ -341,6 +341,49 @@ describe("squirt in the aim guide", () => {
       expect(aimGuide(scene)?.ghost).toBeUndefined();
     });
 
+    test("touching balls: the cut is the one of the line the cue ball leaves on", () => {
+      const touching = (deg: number) => {
+        const base = loadLayout(
+          newDoc("pool-9@1"),
+          {
+            balls: [
+              { kind: "cue", x: 0.6, y: 0.8 },
+              { kind: "3", x: 0.6 + 0.05715 * 0.4, y: 0.8 + 0.05715 * Math.sqrt(1 - 0.16) },
+            ],
+          },
+          { source: "manual", mode: "replace" },
+        );
+        const simulation = simulateDoc(
+          setShot(base, {
+            aimAngleRad: Math.PI / 2,
+            speedMps: 1.5,
+            tipOffset: { side: 0.3, vertical: 0 },
+            elevationRad: deg * DEG,
+          }),
+        );
+        const { result } = simulation.outcome;
+        return must(aimReadout(must(simulation.scene, "scene"), undefined, result), "readout");
+      };
+      // A little more squirt with the cue raised: not the direction after the hit.
+      expect(Math.abs(touching(5).cutAngleRad - touching(0).cutAngleRad)).toBeLessThan(1 * DEG);
+    });
+
+    test("a cushion before the ball: no ghost ball is claimed", () => {
+      // Off the side cushion onto the 3.
+      const doc = setShot(straightIn(0.3, 3), { aimAngleRad: 0.75, elevationRad: 6 * DEG });
+      const simulation = simulateDoc(doc);
+      const result = must(simulation.outcome.result, "result");
+      const events = result.events.map((e) => e.type);
+      expect(events.indexOf("ball-cushion")).toBeLessThan(events.indexOf("ball-ball"));
+      const guide = must(aimGuide(must(simulation.scene, "scene"), undefined, result), "guide");
+      expect(guide.ghost).toBeUndefined();
+    });
+
+    test("raising the cue turns the line the ball leaves on a little farther", () => {
+      const at = (deg: number) => must(departureAngle(sceneOf(raised(0.4, deg))), "angle");
+      expect(at(25)).toBeGreaterThan(at(0) + 0.1 * DEG);
+    });
+
     test("without side nothing changes, and the panel says which way it bends", () => {
       const straight = sceneOf(raised(0, 20));
       expect(aimGuide(straight)?.ghost).toEqual(aimGuide(sceneOf(straightIn(0, 1.2)))?.ghost);

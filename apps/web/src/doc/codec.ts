@@ -1,3 +1,4 @@
+import { MAX_ELEVATION_RAD, MAX_TIP_OFFSET } from "@baize/physics";
 import { CLOTH_SPEEDS } from "@baize/tables";
 import type {
   BallKind,
@@ -346,17 +347,45 @@ function readBall(v: unknown): DocBall {
   };
 }
 
+/** The most that rounding (`small`) can put a value past a limit, with some to spare. */
+const ROUNDED_OVER = 2 / SMALL_SCALE;
+
+/**
+ * A shot at the very limit of what the physics takes (the cue raised all the way, the tip at the
+ * miscue limit) is past it once its numbers are rounded, and would be refused. It is put back on
+ * the limit. Anything farther out is left as it is, to be refused with its reason.
+ */
+function withinLimits(shot: DocShot): DocShot {
+  let { elevationRad, tipOffset } = shot;
+  if (
+    elevationRad !== undefined &&
+    elevationRad > MAX_ELEVATION_RAD &&
+    elevationRad <= MAX_ELEVATION_RAD + ROUNDED_OVER
+  ) {
+    elevationRad = MAX_ELEVATION_RAD;
+  }
+  const { side, vertical } = tipOffset;
+  const length = Math.sqrt(side * side + vertical * vertical);
+  if (length > MAX_TIP_OFFSET && length <= MAX_TIP_OFFSET + ROUNDED_OVER) {
+    // Rounded towards the middle, so that the next link has the same numbers.
+    const inward = (x: number) =>
+      Math.trunc(((x * MAX_TIP_OFFSET) / length) * SMALL_SCALE) / SMALL_SCALE;
+    tipOffset = { side: inward(side), vertical: inward(vertical) };
+  }
+  return { ...shot, tipOffset, ...(elevationRad === undefined ? {} : { elevationRad }) };
+}
+
 function readShot(v: unknown, balls: readonly DocBall[]): DocShot {
   const s = arr(v, 5, 6);
   const cueBallId = str(s[0]);
   if (!balls.some((b) => b.id === cueBallId)) return fail();
-  return {
+  return withinLimits({
     cueBallId,
     aimAngleRad: num(s[1]),
     tipOffset: { side: num(s[2]), vertical: num(s[3]) },
     speedMps: positive(s[4]),
     ...(s.length === 6 ? { elevationRad: num(s[5]) } : {}),
-  };
+  });
 }
 
 function readAnnotation(v: unknown): Annotation {

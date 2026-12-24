@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { SPEED_MAX } from "../shot/shotModel";
+import { setShot } from "../doc/ops";
 import { newDoc } from "../doc/resolve";
 import type { DiagramDoc } from "../doc/types";
 import { useEditor } from "../store/store";
@@ -200,9 +201,16 @@ describe("Open in editor", () => {
       aimAngleRad: shot.shot.aimAngleRad,
       speedMps: shot.shot.speedMps,
       tipOffset: shot.shot.tipOffset,
+      elevationRad: 0,
     });
     // The document format has no video source: the layout is marked as from a camera picture.
     expect(doc.source).toEqual({ kind: "photo" });
+  });
+
+  test("is played with a level cue, whatever the shot before had", () => {
+    const raised = setShot(docWithClipShot(startDoc(), shot), { elevationRad: 0.35 });
+    expect(raised.shot?.elevationRad).toBe(0.35);
+    expect(docWithClipShot(raised, shot).shot?.elevationRad).toBe(0);
   });
 
   test("a shot faster than the editor's top speed opens at that speed, and says so", () => {

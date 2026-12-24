@@ -210,17 +210,28 @@ export function departureAngle(
   }
 }
 
+/** How long before a contact the direction of the cue ball is read, seconds. */
+const JUST_BEFORE_S = 1e-6;
+
 /** The first ball a simulated cue ball meets, if it meets one before a cushion. */
 function firstMeeting(
   result: SimResult,
   cueBallId: string,
-): { id: string; ghost: Point; arrivalAngleRad: number } | undefined {
+): { id: string; ghost: Point; arrivalAngleRad: number | undefined } | undefined {
   for (const e of result.events) {
     if (e.type === "ball-cushion" && e.ballId === cueBallId) return undefined;
     if (e.type !== "ball-ball" || (e.ballId !== cueBallId && e.otherBallId !== cueBallId)) continue;
     const cue = sampleAt(result, e.t).find((b) => b.id === cueBallId);
-    const before = sampleAt(result, Math.max(0, e.t - 1e-6)).find((b) => b.id === cueBallId);
-    if (!cue || !before) return undefined;
+    const before = sampleAt(result, e.t - JUST_BEFORE_S).find((b) => b.id === cueBallId);
+    if (!cue) return undefined;
+    // Touching from the start: there is no way there, so it arrives as it leaves the cue.
+    if (e.t <= JUST_BEFORE_S || !before) {
+      return {
+        id: e.ballId === cueBallId ? e.otherBallId : e.ballId,
+        ghost: { x: cue.position.x, y: cue.position.y },
+        arrivalAngleRad: undefined,
+      };
+    }
     return {
       id: e.ballId === cueBallId ? e.otherBallId : e.ballId,
       ghost: { x: cue.position.x, y: cue.position.y },

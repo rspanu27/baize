@@ -18,7 +18,7 @@ import {
   shotPatch,
   valueWords,
 } from "../planner/plannerModel";
-import { nextStepOf, planFor, ratingFor, usePlanner } from "../planner/plannerStore";
+import { nextStepOf, planFor, ratingFor, usePlanner, canUseShots } from "../planner/plannerStore";
 import { editorRunner } from "../sim/simulator";
 import { NO_TUNING, useTuningStore } from "../sim/tuning";
 import { simulationFor } from "../sim/useSimulation";
@@ -598,6 +598,14 @@ describe("using the route", () => {
     expect(simulationFor(doc, NO_TUNING).outcome.result).toEqual(first.result);
     // It is not in hand any more, and the route goes on.
     expect(usePlanner.getState().inHand).toBeUndefined();
+    // The same shot, or another of the plan, can still be put in from the new layout; not once
+    // the balls have been moved by hand.
+    expect(canUseShots(plan, doc)).toBe(false);
+    const used = usePlanner.getState().plan;
+    if (!used) throw new Error("the plan is gone");
+    expect(canUseShots(used, doc)).toBe(true);
+    const moved = { ...doc, balls: doc.balls.map((b) => ({ ...b, x: b.x + 0.01 })) };
+    expect(canUseShots(used, moved)).toBe(false);
     expect(planFor(usePlanner.getState().plan, doc)?.selected).toBe(0);
     expect(panelMarkup()).toContain("Next shot (2 of 2)");
     usePlanner.getState().nextShot();
@@ -761,6 +769,13 @@ describe("what a plan belongs to", () => {
     usePlanner.getState().setDepth(2);
     expect(usePlanner.getState().plan).toBeUndefined();
 
+    await usePlanner.getState().findRoute(fastClient());
+    usePlanner.getState().setInHand(undefined);
+    expect(usePlanner.getState().plan).toBeDefined();
+    usePlanner.getState().setInHand("anywhere");
+    expect(usePlanner.getState().plan).toBeUndefined();
+    usePlanner.getState().setInHand(undefined);
+
     let cancelled = 0;
     const inner = fastClient();
     const client: PlannerClient = {
@@ -870,6 +885,18 @@ describe("rating the user's shot", () => {
     expect(markup).toMatch(new RegExp(`${String(Math.round(r.chance * 100))}% for a club player`));
     expect(markup).toContain("the rack is over");
     expect(markup).not.toContain("strike higher");
+  });
+
+  test("a raised cue is part of the shot rated: it is harder", () => {
+    const doc = straightPot();
+    const chance = (elevationRad?: number) => {
+      if (!doc.shot) throw new Error("no shot");
+      const shot = elevationRad === undefined ? doc.shot : { ...doc.shot, elevationRad };
+      useEditor.getState().openDoc({ ...doc, shot });
+      usePlanner.getState().rateCurrentShot();
+      return ratingFor(usePlanner.getState().rating, present())?.rating?.chance ?? 0;
+    };
+    expect(chance(0.4)).toBeLessThan(chance() - 0.02);
   });
 
   test("says when the cue cannot get as low as the shot asks", () => {

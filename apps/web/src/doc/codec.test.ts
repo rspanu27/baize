@@ -6,6 +6,7 @@ import { runMigrations } from "./migrations";
 import type { MigrationTable } from "./migrations";
 import { loadLayout, setBallStyle, setShot } from "./ops";
 import { newDoc, resolveDoc } from "./resolve";
+import { simulateDoc } from "../sim/useSimulation";
 import { SCHEMA_VERSION } from "./types";
 import type { DiagramDoc } from "./types";
 
@@ -171,6 +172,36 @@ describe("round trip", () => {
       const decoded = await decodeDoc(await encodeDoc(doc));
       expect(decoded.ok && decoded.doc.shot?.aimAngleRad).toBe(angle);
     }
+  });
+
+  test("a shot at the very limits is still one the physics takes after a link", async () => {
+    const played = async (doc: DiagramDoc) => {
+      const decoded = await decodeDoc(await encodeDoc(doc));
+      if (!decoded.ok) throw new Error("the link does not open");
+      // The next link keeps it as it is.
+      const again = await decodeDoc(await encodeDoc(decoded.doc));
+      expect(again.ok && again.doc).toEqual(decoded.doc);
+      expect(simulateDoc(decoded.doc).outcome.result?.status).toBe("complete");
+      return decoded.doc.shot;
+    };
+    // The cue raised all the way: 30 degrees, rounded up in the link.
+    const steep = setShot(racked(), {
+      elevationRad: Math.PI / 6,
+      tipOffset: { side: 0.2, vertical: 0 },
+    });
+    expect((await played(steep))?.elevationRad).toBe(Math.PI / 6);
+    // The tip at the miscue limit, all the way round.
+    for (let deg = 0; deg < 360; deg += 7) {
+      const a = (deg * Math.PI) / 180;
+      const tipOffset = { side: 0.5 * Math.cos(a), vertical: 0.5 * Math.sin(a) };
+      const tip = (await played(setShot(racked(), { tipOffset })))?.tipOffset;
+      expect(Math.hypot(tip?.side ?? 9, tip?.vertical ?? 9)).toBeCloseTo(0.5, 5);
+    }
+    // What is really too much is kept, and refused with its reason.
+    const far = { ...steep, shot: { ...must(steep.shot, "shot"), elevationRad: 0.6 } };
+    const kept = await decodeDoc(await encodeDoc(far));
+    expect(kept.ok && kept.doc.shot?.elevationRad).toBe(0.6);
+    expect(kept.ok && simulateDoc(kept.doc).outcome.result).toBeUndefined();
   });
 
   test("a racked document is short", async () => {

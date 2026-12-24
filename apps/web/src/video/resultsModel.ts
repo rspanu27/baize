@@ -210,6 +210,8 @@ export function docWithClipShot(doc: DiagramDoc, shot: FittedClipShot): DiagramD
     aimAngleRad: shot.shot.aimAngleRad,
     speedMps: Math.min(SPEED_MAX, shot.shot.speedMps),
     tipOffset: { ...shot.shot.tipOffset },
+    // The fit knows only a level cue; the shot set before may have had another.
+    elevationRad: 0,
   });
 }
 

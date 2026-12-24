@@ -1,3 +1,4 @@
+import { RAIL_TOP_WIDTH_M } from "@baize/tables";
 import { homographyFromCorners, tableToImage } from "../geometry/homography";
 import type { WorkImage } from "../image/pixels";
 import type { TableCorners } from "../types";
@@ -119,8 +120,6 @@ const OUTER_ENOUGH = 0.5;
 const CLOTH_AGAIN = 0.2;
 /** From this on, what lies before an end of the cloth may as well be a rail of nearly its colour. */
 const CLOTH_DOUBTFUL = 0.3;
-/** How wide such a rail may be, metres: more than a cushion's top, so that this is not its nose. */
-const RAIL_WIDTH_M = [0.085, 0.2] as const;
 /** Where the bed's own colour near a side is read, metres inside it. */
 const BESIDE_M = [0.13, 0.16, 0.19, 0.22, 0.25];
 
@@ -283,7 +282,11 @@ function railBeyond(
     // begins. The cloth ends where what lies before is cloth for certain.
     for (const t of tops) {
       const insideM = (rail.k - t.k) * STEP_M;
-      if (t.before < CLOTH_AGAIN && insideM > RAIL_WIDTH_M[0] && insideM < RAIL_WIDTH_M[1]) {
+      if (
+        t.before < CLOTH_AGAIN &&
+        insideM > RAIL_TOP_WIDTH_M.least &&
+        insideM < RAIL_TOP_WIDTH_M.most
+      ) {
         rail = t;
       }
     }

@@ -10,8 +10,7 @@ import { toPhotoPoint } from "./overlay";
 import {
   CORNER_LABELS,
   NOTE_EDITS_LOST,
-  MAX_ROOM,
-  PAD_FRACTION,
+  LEAST_ROOM,
   moreRoom,
   addReviewBall,
   arrowStep,
@@ -25,6 +24,8 @@ import {
   nudgeCorner,
   paddedArea,
   roomFor,
+  roomIsFull,
+  widerRoom,
   removeReviewBall,
   reviewBalls,
   reviewStatus,
@@ -32,7 +33,7 @@ import {
   summaryText,
   turnCorners,
 } from "./reviewModel";
-import type { BallMarker, ReviewBall, ReviewInitial } from "./reviewModel";
+import type { BallMarker, ReviewBall, ReviewInitial, Room } from "./reviewModel";
 import "./PhotoReview.css";
 
 export interface KindChoice {
@@ -78,8 +79,8 @@ export interface PhotoReviewViewProps {
   widthPx: number;
   heightPx: number;
   corners: TableCorners;
-  /** Room around the photo for corners outside it, as a share of its size. */
-  room?: number;
+  /** Room beside the photo for corners outside it. */
+  room?: Room;
   markers: readonly BallMarker[];
   summary: string;
   messages: readonly string[];
@@ -175,7 +176,7 @@ export function PhotoReviewView(props: PhotoReviewViewProps) {
   const helpId = useId();
   const kindId = useId();
   const addId = useId();
-  const room = props.room ?? PAD_FRACTION;
+  const room = props.room ?? LEAST_ROOM;
   const area = paddedArea(widthPx, heightPx, room);
   const [svgRef, upp] = useUnitsPerPx(area.w);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -190,8 +191,13 @@ export function PhotoReviewView(props: PhotoReviewViewProps) {
   const selected = markers.find((m) => m.id === props.selectedId);
   const selectedKind = selected?.kind;
   const ratio = area.w / area.h;
-  const share = 100 / (1 + 2 * room);
-  const offset = (room / (1 + 2 * room)) * 100;
+  // Where the photo lies in that area, percent of its width and height.
+  const photoBox = {
+    left: `${String((-100 * area.x) / area.w)}%`,
+    top: `${String((-100 * area.y) / area.h)}%`,
+    width: `${String((100 * widthPx) / area.w)}%`,
+    height: `${String((100 * heightPx) / area.h)}%`,
+  };
 
   const onDialogKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
@@ -301,10 +307,7 @@ export function PhotoReviewView(props: PhotoReviewViewProps) {
               alt={text.alt}
               draggable={false}
               style={{
-                left: `${String(offset)}%`,
-                top: `${String(offset)}%`,
-                width: `${String(share)}%`,
-                height: `${String(share)}%`,
+                ...photoBox,
               }}
             />
             <svg
@@ -453,7 +456,7 @@ export function PhotoReviewView(props: PhotoReviewViewProps) {
             <button type="button" onClick={props.onFindAgain} disabled={props.busy}>
               Find the table again
             </button>
-            <button type="button" onClick={props.onMoreRoom} disabled={room >= MAX_ROOM}>
+            <button type="button" onClick={props.onMoreRoom} disabled={roomIsFull(room)}>
               A corner is outside the picture
             </button>
           </div>
@@ -617,7 +620,7 @@ export function PhotoReviewDialog(props: PhotoReviewDialogProps) {
       const id = ++runId.current;
       setBusy(true);
       // More room at once when a corner was left near the edge; never less while adjusting.
-      if (given) setRoom((now) => Math.max(now, roomFor(given, w, h)));
+      if (given) setRoom((now) => widerRoom(now, roomFor(given, w, h)));
       let result;
       try {
         result = await analyser.run(table, ballSet, given ? { corners: given } : {});

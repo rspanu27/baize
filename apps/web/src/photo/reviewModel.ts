@@ -10,7 +10,7 @@ import { ballName, isLowConfidence } from "../view/ballLook";
  */
 
 /**
- * Room left around the photo on every side, as a share of its size, so that corners can lie
+ * Least room left beside the photo on each side, as a share of its size, so that corners can lie
  * outside it. It grows when a corner lies farther out (`roomFor`) or the person asks for more
  * (`moreRoom`), up to `MAX_ROOM`: a phone held upright beside a table easily leaves a corner
  * half the picture's width outside it.
@@ -53,27 +53,65 @@ export interface BallMarker {
   colour: string;
 }
 
-/** The room around the photo that these corners need, as a share of its size. */
-export function roomFor(corners: TableCorners, widthPx: number, heightPx: number): number {
-  let out = 0;
-  for (const c of corners) {
-    out = Math.max(out, -c.u / widthPx, c.u / widthPx - 1, -c.v / heightPx, c.v / heightPx - 1);
-  }
-  return clamp(out + ROOM_BEYOND, PAD_FRACTION, MAX_ROOM);
+/**
+ * Room beside the photo on each side, as a share of its width (left, right) or height (top,
+ * bottom). Each side has its own, so that a corner far out on one of them does not make the photo
+ * small on a phone's screen for the sake of the other three.
+ */
+export interface Room {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
 }
 
-/** One step more room around the photo. */
-export const moreRoom = (room: number): number => Math.min(MAX_ROOM, room + ROOM_STEP);
+const everySide = (of: (side: keyof Room) => number): Room => ({
+  left: of("left"),
+  right: of("right"),
+  top: of("top"),
+  bottom: of("bottom"),
+});
+
+/** The room there always is. */
+export const LEAST_ROOM: Room = everySide(() => PAD_FRACTION);
+
+/** The room around the photo that these corners need. */
+export function roomFor(corners: TableCorners, widthPx: number, heightPx: number): Room {
+  const out = {
+    left: Math.max(...corners.map((c) => -c.u / widthPx)),
+    right: Math.max(...corners.map((c) => c.u / widthPx - 1)),
+    top: Math.max(...corners.map((c) => -c.v / heightPx)),
+    bottom: Math.max(...corners.map((c) => c.v / heightPx - 1)),
+  };
+  return everySide((side) => clamp(out[side] + ROOM_BEYOND, PAD_FRACTION, MAX_ROOM));
+}
+
+/** One step more room on every side: nobody knows yet where the corner is. */
+export const moreRoom = (room: Room): Room =>
+  everySide((side) => Math.min(MAX_ROOM, room[side] + ROOM_STEP));
+
+/** On each side the larger of two rooms. */
+export const widerRoom = (a: Room, b: Room): Room =>
+  everySide((side) => Math.max(a[side], b[side]));
+
+/** Whether there is no more room to give. */
+export const roomIsFull = (room: Room): boolean =>
+  Math.min(room.left, room.right, room.top, room.bottom) >= MAX_ROOM;
 
 /** The area the overlay covers: the photo plus the room around it, in photo pixels. */
 export function paddedArea(
   widthPx: number,
   heightPx: number,
-  room: number = PAD_FRACTION,
+  room: Room = LEAST_ROOM,
 ): { x: number; y: number; w: number; h: number } {
-  const px = widthPx * room;
-  const py = heightPx * room;
-  return { x: -px, y: -py, w: widthPx + 2 * px, h: heightPx + 2 * py };
+  const left = widthPx * room.left;
+  const top = heightPx * room.top;
+  return {
+    x: -left,
+    y: -top,
+    w: left + widthPx + widthPx * room.right,
+    h: top + heightPx + heightPx * room.bottom,
+  };
 }
 
 /**
@@ -109,7 +147,7 @@ export function moveCorner(
   to: ImagePoint,
   widthPx: number,
   heightPx: number,
-  room: number = PAD_FRACTION,
+  room: Room = LEAST_ROOM,
 ): TableCorners {
   const area = paddedArea(widthPx, heightPx, room);
   const point = {
@@ -128,7 +166,7 @@ export function nudgeCorner(
   dv: number,
   widthPx: number,
   heightPx: number,
-  room: number = PAD_FRACTION,
+  room: Room = LEAST_ROOM,
 ): TableCorners {
   const c = corners[index];
   if (!c) return corners;

@@ -10,6 +10,7 @@ import {
   MESSAGE_BAULK_END,
   MESSAGE_INVALID,
   MESSAGE_NOT_FOUND,
+  PAD_FRACTION,
   ballMarkers,
   kindChoices,
   reviewBalls,
@@ -109,8 +110,14 @@ describe("PhotoReviewView", () => {
     expect(x).toBeLessThan(0);
     expect(y + h).toBeGreaterThan(1.25 * H);
     // The photo keeps its place in that area.
-    const share = Number(/width:([\d.]+)%/.exec(markup)?.[1]);
-    expect(share).toBeCloseTo((100 * W) / w, 5);
+    const css = (name: string) => Number(new RegExp(`[;"]${name}:([\\d.]+)%`).exec(markup)?.[1]);
+    expect(css("width")).toBeCloseTo((100 * W) / w, 5);
+    expect(css("height")).toBeCloseTo((100 * H) / h, 5);
+    expect(css("left")).toBeCloseTo((-100 * x) / w, 5);
+    expect(css("top")).toBeCloseTo((-100 * y) / h, 5);
+    // Only below, where the corner is: the photo keeps its width.
+    expect(w).toBeCloseTo(W * (1 + 2 * PAD_FRACTION), 6);
+    expect(h).toBeCloseTo(H * (1 + PAD_FRACTION + 0.3), 6);
   });
 
   test("has the five buttons and the summary", () => {

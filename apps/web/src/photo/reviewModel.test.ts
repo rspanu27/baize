@@ -25,6 +25,9 @@ import {
   reviewMessages,
   moreRoom,
   roomFor,
+  roomIsFull,
+  widerRoom,
+  LEAST_ROOM,
   setBallKind,
   summaryText,
   turnCorners,
@@ -68,28 +71,49 @@ describe("corners", () => {
     expect(corners[2]).toEqual({ u: 5, v: 6 });
   });
 
-  test("the room around the photo grows with a corner far outside it, up to a limit", () => {
+  test("the room beside the photo grows where a corner is far outside it, up to a limit", () => {
     const inside = defaultCorners(1000, 500);
-    expect(roomFor(inside, 1000, 500)).toBe(PAD_FRACTION);
-    const at = (v: number): TableCorners => [{ u: 200, v }, inside[1], inside[2], inside[3]];
-    // 25 % below the photo, and 5 % more to take hold of the handle.
-    expect(roomFor(at(625), 1000, 500)).toBeCloseTo(0.3);
-    expect(paddedArea(1000, 500, 0.3)).toEqual({ x: -300, y: -150, w: 1600, h: 800 });
+    expect(roomFor(inside, 1000, 500)).toEqual(LEAST_ROOM);
+    const at = (u: number, v: number): TableCorners => [{ u, v }, inside[1], inside[2], inside[3]];
+    // 25 % below the photo, and 5 % more to take hold of the handle; the other sides as they were,
+    // so that the photo stays as large as it can.
+    const below = roomFor(at(200, 625), 1000, 500);
+    expect(below).toEqual({ ...LEAST_ROOM, bottom: below.bottom });
+    expect(below.bottom).toBeCloseTo(0.3);
+    expect(paddedArea(1000, 500, { ...LEAST_ROOM, bottom: 0.3 })).toEqual({
+      x: -120,
+      y: -60,
+      w: 1240,
+      h: 710,
+    });
+    const aside = roomFor(at(-300, -100), 1000, 500);
+    expect(aside.left).toBeCloseTo(0.35);
+    expect(aside.top).toBeCloseTo(0.25);
+    expect([aside.right, aside.bottom]).toEqual([PAD_FRACTION, PAD_FRACTION]);
+    expect(roomFor(at(1300, 200), 1000, 500).right).toBeCloseTo(0.35);
     // A corner as far out as the table finder allows still has its handle inside the area.
-    const farthest = at(500 * (1 + CORNER_OUTSIDE_SHARE));
-    expect(roomFor(farthest, 1000, 500)).toBeGreaterThan(CORNER_OUTSIDE_SHARE);
-    expect(roomFor(at(5000), 1000, 500)).toBe(MAX_ROOM);
-    // The person can ask for more, step by step, up to the same limit.
-    expect(moreRoom(PAD_FRACTION)).toBeGreaterThanOrEqual(PAD_FRACTION + 0.2);
-    let room = PAD_FRACTION;
-    for (let i = 0; i < 5; i++) room = moreRoom(room);
-    expect(room).toBe(MAX_ROOM);
+    const farthest = at(200, 500 * (1 + CORNER_OUTSIDE_SHARE));
+    expect(roomFor(farthest, 1000, 500).bottom).toBeGreaterThan(CORNER_OUTSIDE_SHARE);
+    expect(roomFor(at(200, 5000), 1000, 500).bottom).toBe(MAX_ROOM);
+    // The person can ask for more, step by step, on every side and up to the same limit.
+    const more = moreRoom(below);
+    expect(more.left).toBeGreaterThanOrEqual(PAD_FRACTION + 0.2);
+    expect(more.bottom).toBeGreaterThan(below.bottom);
+    let room = LEAST_ROOM;
+    for (let i = 0; i < 5; i++) {
+      expect(roomIsFull(room)).toBe(i === 4);
+      room = moreRoom(room);
+    }
+    const full = { left: MAX_ROOM, right: MAX_ROOM, top: MAX_ROOM, bottom: MAX_ROOM };
+    expect(room).toEqual(full);
+    expect(widerRoom(aside, below)).toEqual({ ...aside, bottom: below.bottom });
     // A phone held upright beside a table: a corner half the picture's width to the left.
-    expect(moveCorner(inside, 0, { u: -500, v: 300 }, 1000, 500, MAX_ROOM)[0].u).toBe(-500);
+    expect(moveCorner(inside, 0, { u: -500, v: 300 }, 1000, 500, full)[0].u).toBe(-500);
     // With more room a corner can be moved farther out.
+    const deep = { ...LEAST_ROOM, bottom: 0.3 };
     expect(moveCorner(inside, 0, { u: 200, v: 640 }, 1000, 500)[0].v).toBe(560);
-    expect(moveCorner(inside, 0, { u: 200, v: 640 }, 1000, 500, 0.3)[0].v).toBe(640);
-    expect(nudgeCorner(at(640), 0, 0, 100, 1000, 500, 0.3)[0].v).toBe(650);
+    expect(moveCorner(inside, 0, { u: 200, v: 640 }, 1000, 500, deep)[0].v).toBe(640);
+    expect(nudgeCorner(at(200, 640), 0, 0, 100, 1000, 500, deep)[0].v).toBe(650);
   });
 
   test("arrow keys step by 1 px, or 10 px with Shift, and nudging clamps", () => {
