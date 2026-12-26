@@ -3,6 +3,7 @@ import type { BallDetector, PhotoImage } from "@baize/vision";
 import type { WorkerReply, WorkerRequest } from "./analyser";
 import { loadDetector } from "./detector";
 import type { DetectorBackend, LoadedDetector } from "./detector";
+import { tableCorners } from "./tableCorners";
 import { detectorWithin, limitedDetector, serialQueue } from "./workerQueue";
 
 /**
@@ -54,6 +55,9 @@ function startLoading(wanted: DetectorBackend | undefined): void {
   loading.catch(() => undefined);
 }
 
+const errorText = (e: unknown): string =>
+  e instanceof Error ? e.message : "The photo could not be analysed.";
+
 async function run(message: Extract<WorkerRequest, { type: "run" }>, photo: PhotoImage) {
   const result = await importPhotoWithDetector(
     photo,
@@ -72,11 +76,20 @@ scope.onmessage = (event) => {
   const message = event.data;
   if (message.type === "image") {
     image = message.image;
-    if (message.detector !== "none") startLoading(message.detector);
+    startLoading(message.detector);
     return;
   }
   if (message.type === "drop") {
     image = undefined;
+    return;
+  }
+  if (message.type === "findTable") {
+    try {
+      const corners = tableCorners(message.image, message.table);
+      scope.postMessage({ id: message.id, corners });
+    } catch (e) {
+      scope.postMessage({ id: message.id, error: errorText(e) });
+    }
     return;
   }
   newest = Math.max(newest, message.id);
@@ -95,7 +108,7 @@ scope.onmessage = (event) => {
     } catch (e) {
       scope.postMessage({
         id: message.id,
-        error: e instanceof Error ? e.message : "The photo could not be analysed.",
+        error: errorText(e),
       });
     }
   });

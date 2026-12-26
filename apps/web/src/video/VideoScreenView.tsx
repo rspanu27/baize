@@ -168,7 +168,7 @@ export function trackingText(p: TrackingProgress): string {
 }
 
 export type VideoScreenViewProps = { fileName: string; onClose: () => void } & (
-  | { phase: "opening" }
+  | { phase: "opening"; searching?: boolean }
   | { phase: "error"; message: string }
   | ({
       phase: "calibrated";
@@ -197,7 +197,11 @@ export function VideoScreenView(props: VideoScreenViewProps) {
   let actions: ReactNode = null;
   let details: ReactNode = <p className="clip-file">{props.fileName}</p>;
   if (props.phase === "opening") {
-    status = <p role="status">Opening the clip…</p>;
+    status = (
+      <p role="status">
+        {props.searching ? "Looking for the table later in the clip…" : "Opening the clip…"}
+      </p>
+    );
   } else if (props.phase === "error") {
     status = (
       <p role="alert" className="photo-error clip-error">

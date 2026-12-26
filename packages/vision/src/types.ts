@@ -101,6 +101,8 @@ export interface ImportDiagnostics {
   detectorProblem?: string;
   /** Where the detector ran (for example "webgpu" or "wasm"), set by whoever ran it. */
   detectorBackend?: string;
+  /** The corners were seen on a later frame of the clip, not on this picture; set by the caller. */
+  cornersFromLaterFrame?: true;
 }
 
 export interface ImportResult {
@@ -120,6 +122,12 @@ export interface ImportOptions {
    * are drawn flat on the cloth, as the test renderer draws them.
    */
   cornerHeightM?: number;
+  /**
+   * The picture may have been cropped off centre, as a frame of a video that a phone steadied or
+   * straightened: a table that has its proportions only then is accepted too. Off by default, so
+   * that a photo gives no wrong table where it gave none.
+   */
+  cropped?: boolean;
 }
 
 /** The contract of the whole pipeline (implemented in later tasks). */

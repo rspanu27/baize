@@ -1,7 +1,7 @@
 import { TABLE_PRESETS, getBallSet } from "@baize/tables";
-import type { ImportResult, PhotoImage } from "@baize/vision";
+import type { ImportResult, PhotoImage, TableCorners } from "@baize/vision";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createAnalyser, createTableFinder } from "./analyser";
+import { createAnalyser, findTableApart } from "./analyser";
 import type { WorkerReply, WorkerRequest } from "./analyser";
 
 const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1");
@@ -77,12 +77,29 @@ describe("the import worker's messages", () => {
     expect((await second).problem).toBe("corners-invalid");
   });
 
-  test("where only the table is wanted, the worker is told not to load the ball detector", () => {
+  test("the table of a clip's frame is found in a worker of its own, which then ends", async () => {
     vi.stubGlobal("Worker", FakeWorker);
-    createTableFinder(photo());
-    expect((FakeWorker.last as FakeWorker).sent[0]?.message).toMatchObject({ detector: "none" });
-    createAnalyser(photo());
-    expect((FakeWorker.last as FakeWorker).sent[0]?.message).not.toHaveProperty("detector");
+    const image = photo();
+    const found = findTableApart(image, table);
+    const w = FakeWorker.last as FakeWorker;
+    expect(w.sent).toEqual([
+      { message: { type: "findTable", id: 1, image, table }, transfer: [image.data.buffer] },
+    ]);
+    const corners = [
+      { u: 1, v: 5 },
+      { u: 7, v: 5 },
+      { u: 6, v: 1 },
+      { u: 2, v: 1 },
+    ] as unknown as TableCorners;
+    w.reply({ id: 1, corners });
+    expect(await found).toEqual(corners);
+    expect(w.terminated).toBe(true);
+  });
+
+  test("where the worker cannot take the frame, the table is looked for on the page", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    FakeWorker.failPost = true;
+    expect(await findTableApart(photo(), table)).toBeUndefined();
   });
 
   test("an error reply rejects only that run", async () => {

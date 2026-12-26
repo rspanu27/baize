@@ -406,18 +406,49 @@ describe("findTable on synthetic photos", () => {
       heightPx: high,
     });
     const photo = renderPhoto(cam, table, setOf(table), EMPTY, { cloth: "#1f6b3a" });
-    for (const cut of [0, 90, 120]) {
+    const cropped = (cut: number): PhotoImage => {
       const widthPx = wide - cut;
       const data = new Uint8ClampedArray(widthPx * high * 4);
       for (let v = 0; v < high; v++) {
         const from = (v * wide + cut) * 4;
         data.set(photo.image.data.subarray(from, from + widthPx * 4), v * widthPx * 4);
       }
+      return { widthPx, heightPx: high, data };
+    };
+    for (const cut of [0, 90, 120]) {
       const truth = photo.corners.map((c) => ({ u: c.u - cut, v: c.v })) as unknown;
-      const found = findTable({ widthPx, heightPx: high, data }, table, 0);
+      const found = findTable(cropped(cut), table, 0, true);
       if (!found) throw new Error(`table not found with ${String(cut)} px cut off`);
       expect(eitherEnd(found.corners, truth as TableCorners)).toBeLessThan(1.5);
     }
+    // Only where it is said that the picture may be cropped, and only for a little off centre.
+    expect(findTable(cropped(120), table, 0)).toBeUndefined();
+    expect(findTable(cropped(170), table, 0, true)).toBeUndefined();
+  });
+
+  test("a table that is found with the lens in the middle is never given up for one off centre", () => {
+    // Beyond the far rail lies a strip of the cloth's colour. The outline that takes it for part
+    // of the table scores higher, but has a table's proportions only off centre.
+    const table = TABLE_PRESETS.find((t) => t.id === "pool-8-pro@1") as TableSpec;
+    const { widthM, lengthM } = table.playingArea;
+    const cam = cameraOf({
+      position: { x: -0.461 * lengthM, y: -0.328 * lengthM, z: 0.187 * lengthM },
+      target: { x: widthM / 2, y: 0.42 * lengthM },
+      rollRad: 0.046,
+      focalPx: 370,
+      widthPx: 640,
+      heightPx: 420,
+    });
+    const photo = renderPhoto(cam, table, setOf(table), EMPTY, { cloth: "#1f6b3a" });
+    const image = repaint(photo.image, cam, (x, y, rgb) => {
+      const beyond = y - lengthM;
+      const onStrip = beyond > 0.12 && beyond < 0.329 && x > -0.2 && x < widthM + 0.2;
+      return onStrip ? [31, 107, 58] : rgb;
+    });
+    const found = findTable(image, table, 0, true);
+    if (!found) throw new Error("table not found");
+    expect(eitherEnd(found.corners, photo.corners)).toBeLessThan(1.5);
+    expect(found).toEqual(findTable(image, table, 0));
   });
 
   // A wrong table is worse than none: the person has to notice it. Flat things of one colour

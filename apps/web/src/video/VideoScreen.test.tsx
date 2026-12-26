@@ -89,6 +89,9 @@ describe("opening and error", () => {
     expect(markup).toContain(`<h2 id="${id}">Overlay a clip</h2>`);
     expect(markup).toContain('data-phase="opening"');
     expect(markup).toContain('<p role="status">Opening the clip…</p>');
+    expect(
+      screen({ phase: "opening", searching: true, fileName: "break.mp4", onClose: vi.fn() }),
+    ).toContain('<p role="status">Looking for the table later in the clip…</p>');
     expect(markup).toContain("break.mp4");
     expect(markup).toContain(">Close</button>");
     expect(markup).toContain(CLIP_STAYS);

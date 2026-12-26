@@ -83,7 +83,7 @@ function locate(
     }
     return { ok: true, corners: given, camera, cornersDetected };
   }
-  const found = timed("table", () => findTable(image, table, cornerHeightM));
+  const found = timed("table", () => findTable(image, table, cornerHeightM, options.cropped));
   if (!found) {
     return {
       ok: false,

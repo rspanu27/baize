@@ -204,6 +204,8 @@ export const MESSAGE_NOT_FOUND =
 export const MESSAGE_INVALID =
   "These corners do not make a table seen from above. Check that each handle is on the corner its label names.";
 export const MESSAGE_BAULK_END = "The end nearer the camera is taken as the baulk end.";
+export const MESSAGE_LATER_FRAME =
+  "The table is partly hidden on this frame, so its corners were taken from a later one. Check all four.";
 export const MESSAGE_RUN_FAILED =
   "The photo could not be checked again. Cancel and import it once more.";
 
@@ -216,10 +218,11 @@ export function reviewStatus(state: {
   problem: ImportProblem | undefined;
   hasCamera: boolean;
   cornersDetected: boolean;
+  cornersFromLaterFrame?: boolean;
 }): { messages: string[]; canConfirm: boolean } {
   if (state.failed) return { messages: [MESSAGE_RUN_FAILED], canConfirm: false };
   return {
-    messages: reviewMessages(state.problem, state.cornersDetected),
+    messages: reviewMessages(state.problem, state.cornersDetected, state.cornersFromLaterFrame),
     canConfirm: state.problem === undefined && state.hasCamera,
   };
 }
@@ -230,10 +233,12 @@ export const NOTE_EDITS_LOST =
 export function reviewMessages(
   problem: ImportProblem | undefined,
   cornersDetected: boolean,
+  cornersFromLaterFrame = false,
 ): string[] {
   if (problem === "table-not-found") return [MESSAGE_NOT_FOUND];
   if (problem === "corners-invalid") return [MESSAGE_INVALID];
-  return cornersDetected ? [MESSAGE_BAULK_END] : [];
+  if (!cornersDetected) return [];
+  return cornersFromLaterFrame ? [MESSAGE_LATER_FRAME, MESSAGE_BAULK_END] : [MESSAGE_BAULK_END];
 }
 
 /** Balls of an import result, numbered for this review. */
@@ -253,6 +258,8 @@ export interface ReviewInitial {
   corners?: TableCorners;
   camera?: Camera;
   cornersDetected: boolean;
+  /** The corners were seen on a later frame of the clip than the one shown. */
+  cornersFromLaterFrame?: boolean;
   balls: ReviewBall[];
   /** Which finder found the balls: "detector/webgpu", "detector/wasm" or "hand-written". */
   ballFinder?: string;
@@ -273,6 +280,7 @@ export function reviewInitial(result: ImportResult): ReviewInitial {
     ...(result.corners ? { corners: result.corners } : {}),
     ...(result.diagnostics.camera ? { camera: result.diagnostics.camera } : {}),
     cornersDetected: result.diagnostics.cornersDetected,
+    ...(result.diagnostics.cornersFromLaterFrame ? { cornersFromLaterFrame: true } : {}),
     balls: reviewBalls(result.layout),
     ...(ballFinderOf(result) ? { ballFinder: ballFinderOf(result) } : {}),
   };

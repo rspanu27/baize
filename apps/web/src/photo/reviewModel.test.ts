@@ -10,6 +10,7 @@ import {
   reviewStatus,
   MESSAGE_BAULK_END,
   MESSAGE_INVALID,
+  MESSAGE_LATER_FRAME,
   MESSAGE_NOT_FOUND,
   addReviewBall,
   arrowStep,
@@ -146,6 +147,7 @@ describe("summary and messages", () => {
     expect(reviewMessages("corners-invalid", false)).toEqual([MESSAGE_INVALID]);
     expect(reviewMessages(undefined, true)).toEqual([MESSAGE_BAULK_END]);
     expect(reviewMessages(undefined, false)).toEqual([]);
+    expect(reviewMessages(undefined, true, true)).toEqual([MESSAGE_LATER_FRAME, MESSAGE_BAULK_END]);
   });
 });
 

@@ -102,7 +102,7 @@ const MAX_SETTLED_MISFIT = 0.075;
 /**
  * How far from the middle of the picture the lens may look, as a share of the picture's longer
  * side. It looks at the middle of an untouched photo, but a phone that steadies or straightens a
- * video crops it, seldom evenly. Set on the owner's videos (docs/DATASETS.md, 2026-12-25), where
+ * video crops it, seldom evenly. Set on the owner's videos (docs/DATASETS.md, 2026-12-26), where
  * right outlines of a table seen from low down miss its proportions by up to 0.10 with the lens
  * in the middle; 0.05 finds no more.
  */
@@ -268,8 +268,8 @@ function sameOutline(a: readonly Pt[], b: readonly Pt[]): boolean {
 
 /**
  * The clearest outline over the likely cloth colours and the tests for each, if clear enough.
- * One that has the table's proportions only when the lens looks off the middle of the picture
- * counts when no other is found.
+ * In a picture that may be cropped, one that has the table's proportions only when the lens looks
+ * off the middle counts when no other is found.
  */
 function clearestOutline(
   img: WorkImage,
@@ -277,6 +277,8 @@ function clearestOutline(
   close: WorkImage,
   shape: OutlineShape,
   noseHeightM: number,
+  /** Whether the picture may be cropped off centre. */
+  cropped: boolean,
 ): Outline | undefined {
   const reach = Math.ceil(Math.hypot(img.width, img.height)) + 2;
   const k = img.scale / close.scale;
@@ -299,9 +301,11 @@ function clearestOutline(
       const fits = (fit: ShapeFit | undefined) => fit && fit.misfit <= MAX_SETTLED_MISFIT;
       const { width, height } = close;
       const centred = fits(shapeMisfit(settled.corners, shape, width, height));
-      const off = LENS_OFF_CENTRE * Math.max(width, height);
-      if (!centred && !fits(shapeMisfitOffCentre(settled.corners, shape, width, height, off))) {
-        continue;
+      if (!centred) {
+        const off = LENS_OFF_CENTRE * Math.max(width, height);
+        if (!cropped || !fits(shapeMisfitOffCentre(settled.corners, shape, width, height, off))) {
+          continue;
+        }
       }
       const score = quad.score + settled.clear;
       const before = centred ? best : bestOffCentre;
@@ -332,6 +336,8 @@ export function findTable(
   table: TableSpec,
   /** Height above the cloth of the cushion tops and noses; the nose height by default. */
   cornerHeightM: number = table.cushion.noseHeightM,
+  /** See `ImportOptions.cropped`. */
+  cropped = false,
 ): FoundTable | undefined {
   const img = toWorkImage(image, WORK_SIDE);
   if (img.width < 16 || img.height < 16) return undefined;
@@ -344,6 +350,7 @@ export function findTable(
       depthM: CUSHION_TOP_DEPTH_M,
     },
     cornerHeightM,
+    cropped,
   );
   if (!found) return undefined;
   const { corners: fine, cloth } = found;

@@ -1,16 +1,17 @@
 import { importPhoto } from "@baize/vision";
-import type { ImportOptions, ImportResult, PhotoImage } from "@baize/vision";
+import type { ImportOptions, ImportResult, PhotoImage, TableCorners } from "@baize/vision";
 import type { BallSetSpec, TableSpec } from "@baize/tables";
 import { afterPaint } from "./decode";
 import type { DetectorBackend } from "./detector";
+import { tableCorners } from "./tableCorners";
 
 /** Messages to the import worker. */
 export type WorkerRequest =
   | {
       type: "image";
       image: PhotoImage;
-      /** Where to run the ball detector: WebAssembly unless WebGPU is asked for; "none": not at all. */
-      detector?: DetectorBackend | "none";
+      /** Where to run the ball detector: WebAssembly unless WebGPU is asked for. */
+      detector?: DetectorBackend;
     }
   | { type: "drop" }
   | {
@@ -18,19 +19,22 @@ export type WorkerRequest =
       id: number;
       table: TableSpec;
       ballSet: BallSetSpec;
-      options: Pick<ImportOptions, "corners">;
-    };
+      options: RunOptions;
+    }
+  /** Only the table of a frame of a clip; no photo needs to have been handed over. */
+  | { type: "findTable"; id: number; image: PhotoImage; table: TableSpec };
 
 /** Replies from the import worker. */
-export type WorkerReply = { id: number; result: ImportResult } | { id: number; error: string };
+export type WorkerReply =
+  | { id: number; result: ImportResult }
+  | { id: number; corners: TableCorners | undefined }
+  | { id: number; error: string };
+
+export type RunOptions = Pick<ImportOptions, "corners" | "cropped">;
 
 /** Runs the photo import for one photo under review. */
 export interface PhotoAnalyser {
-  run(
-    table: TableSpec,
-    ballSet: BallSetSpec,
-    options?: Pick<ImportOptions, "corners">,
-  ): Promise<ImportResult>;
+  run(table: TableSpec, ballSet: BallSetSpec, options?: RunOptions): Promise<ImportResult>;
   /** Drops the photo and ends the worker. Runs still waiting are rejected. */
   dispose(): void;
 }
@@ -67,21 +71,6 @@ export function detectorWanted(search: string | undefined): DetectorBackend | un
 }
 
 export function createAnalyser(image: PhotoImage): PhotoAnalyser {
-  return analyserWith(image, detectorWanted(globalThis.location?.search));
-}
-
-/**
- * As `createAnalyser`, for a picture of which only the table is wanted: the ball detector is not
- * loaded, which saves seconds on a phone.
- */
-export function createTableFinder(image: PhotoImage): PhotoAnalyser {
-  return analyserWith(image, "none");
-}
-
-function analyserWith(
-  image: PhotoImage,
-  wanted: DetectorBackend | "none" | undefined,
-): PhotoAnalyser {
   let worker: Worker;
   try {
     worker = new Worker(new URL("./importWorker.ts", import.meta.url), { type: "module" });
@@ -89,6 +78,7 @@ function analyserWith(
     return mainThreadAnalyser(image);
   }
   try {
+    const wanted = detectorWanted(globalThis.location?.search);
     const request: WorkerRequest = {
       type: "image",
       image,
@@ -117,7 +107,7 @@ function analyserWith(
     if (!w) return;
     waiting.delete(reply.id);
     if ("result" in reply) w.resolve(reply.result);
-    else w.reject(new Error(reply.error));
+    else w.reject(new Error("error" in reply ? reply.error : "The photo could not be analysed."));
   };
   worker.onerror = (event) => {
     event.preventDefault();
@@ -140,4 +130,39 @@ function analyserWith(
       failAll(new Error("The photo has been closed."));
     },
   };
+}
+
+/**
+ * `tableCorners` in a worker of its own, which ends with the answer; the ball detector is not
+ * loaded. The pixels are handed over as in `createAnalyser`, with the same fall-back.
+ */
+export async function findTableApart(
+  image: PhotoImage,
+  table: TableSpec,
+): Promise<TableCorners | undefined> {
+  let worker: Worker | undefined;
+  try {
+    const started = new Worker(new URL("./importWorker.ts", import.meta.url), { type: "module" });
+    worker = started;
+    return await new Promise<TableCorners | undefined>((resolve, reject) => {
+      started.onmessage = (event: MessageEvent<WorkerReply>) => {
+        const reply = event.data;
+        if ("corners" in reply) resolve(reply.corners);
+        else reject(new Error("error" in reply ? reply.error : "The frame could not be analysed."));
+      };
+      started.onerror = (event) => {
+        event.preventDefault();
+        reject(new Error("The frame could not be analysed."));
+      };
+      const request: WorkerRequest = { type: "findTable", id: 1, image, table };
+      started.postMessage(request, [image.data.buffer]);
+    });
+  } catch (e) {
+    // The pixels are still here only when the worker never got them.
+    if (image.data.length === 0) throw e;
+    await afterPaint();
+    return tableCorners(image, table);
+  } finally {
+    worker?.terminate();
+  }
 }

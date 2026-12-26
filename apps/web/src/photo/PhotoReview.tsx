@@ -582,11 +582,13 @@ export function PhotoReviewDialog(props: PhotoReviewDialogProps) {
     problem: ImportProblem | undefined;
     camera: Camera | undefined;
     cornersDetected: boolean;
+    cornersFromLaterFrame: boolean;
     ballFinder: string | undefined;
   }>({
     problem: initial.problem,
     camera: initial.camera,
     cornersDetected: initial.cornersDetected,
+    cornersFromLaterFrame: initial.cornersFromLaterFrame ?? false,
     ballFinder: initial.ballFinder,
   });
   const [balls, setBalls] = useState<ReviewBall[]>(initial.balls);
@@ -643,6 +645,7 @@ export function PhotoReviewDialog(props: PhotoReviewDialogProps) {
         problem: result.problem,
         camera: result.diagnostics.camera,
         cornersDetected: result.diagnostics.cornersDetected,
+        cornersFromLaterFrame: result.diagnostics.cornersFromLaterFrame ?? false,
         ballFinder: ballFinderOf(result),
       });
       setBalls(reviewBalls(result.layout));
@@ -662,6 +665,7 @@ export function PhotoReviewDialog(props: PhotoReviewDialogProps) {
     problem: analysis.problem,
     hasCamera: analysis.camera !== undefined,
     cornersDetected: analysis.cornersDetected,
+    cornersFromLaterFrame: analysis.cornersFromLaterFrame,
   });
 
   return (

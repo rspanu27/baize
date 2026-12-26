@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Scene } from "../doc/resolve";
 import type { DiagramTheme } from "../doc/types";
-import { createAnalyser, createTableFinder } from "../photo/analyser";
+import { createAnalyser, findTableApart } from "../photo/analyser";
 import { PhotoReviewDialog } from "../photo/PhotoReview";
 import type { TableCalibration } from "../photo/PhotoReview";
 import type { ReviewInitial } from "../photo/reviewModel";
@@ -31,7 +31,7 @@ import type { ScreenNotice } from "./VideoScreenView";
  */
 
 export type VideoScreenState =
-  | { phase: "opening" }
+  | { phase: "opening"; searching?: boolean }
   | { phase: "error"; message: string }
   | { phase: "calibrating"; session: ClipSession; initial: ReviewInitial }
   | {
@@ -65,7 +65,7 @@ const BROWSER: ClipSessionDeps = {
   openClip,
   readFrame,
   createAnalyser,
-  createTableFinder,
+  findTable: findTableApart,
   revokeUrl: (url) => {
     URL.revokeObjectURL(url);
   },
@@ -94,7 +94,10 @@ export default function VideoScreen({ file, scene, tuning, theme, onClose }: Vid
   useEffect(() => {
     const abort = new AbortController();
     let session: ClipSession | undefined;
-    openClipSession(file, table, ballSet, BROWSER, abort.signal).then(
+    const searching = () => {
+      setState({ phase: "opening", searching: true });
+    };
+    openClipSession(file, table, ballSet, BROWSER, abort.signal, searching).then(
       (s) => {
         session = s;
         setState({ phase: "calibrating", session: s, initial: s.initial });

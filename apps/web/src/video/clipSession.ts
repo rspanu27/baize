@@ -53,8 +53,8 @@ export interface ClipSessionDeps {
   readFrame(frame: ClipFrame): Promise<{ image: PhotoImage; url: string }>;
   /** Starts the table finder; it takes the image's pixels. */
   createAnalyser(image: PhotoImage): PhotoAnalyser;
-  /** The same for a picture of which only the table is wanted. */
-  createTableFinder(image: PhotoImage): PhotoAnalyser;
+  /** Only the table on a picture, which it takes the pixels of: its corners, if it is found. */
+  findTable(image: PhotoImage, table: TableSpec): Promise<TableCorners | undefined>;
   revokeUrl(url: string): void;
 }
 
@@ -141,14 +141,15 @@ function sameCorners(a: TableCorners, b: TableCorners, within: number): boolean 
  * it. The camera is meant to stand still, so they are the first frame's too, or close to them:
  * the person checks them there. Someone in the way can also make the finder take a part of the
  * table for the whole, so two frames that agree are looked for; failing that, it is the first
- * answer. Undefined when no frame looked at shows the table. A frame that
- * cannot be read is passed over.
+ * answer (right in 13 of the 15 clips of the owner's in which no two agreed before the last frame).
+ * Undefined when no frame looked at shows the table. A frame that cannot be read is passed over,
+ * and so is one already looked at (a very short clip).
  */
 async function cornersLater(
   clip: Clip,
+  first: ClipFrame,
   frameSize: ClipSession["frameSize"],
   table: TableSpec,
-  ballSet: BallSetSpec,
   deps: ClipSessionDeps,
   stopIfAborted: () => void,
 ): Promise<TableCorners | undefined> {
@@ -156,25 +157,24 @@ async function cornersLater(
   if (!Number.isFinite(durationS)) return undefined;
   const within = SAME_CORNERS * Math.max(frameSize.widthPx, frameSize.heightPx);
   const seen: TableCorners[] = [];
+  const looked = new Set([first.timestampS]);
   for (const share of LATER_SHARES) {
     let corners: TableCorners | undefined;
     let url: string | undefined;
-    let analyser: PhotoAnalyser | undefined;
     try {
       const frame = await clip.frameAt(share * durationS);
       stopIfAborted();
-      if (!frame) continue;
+      if (!frame || looked.has(frame.timestampS)) continue;
+      looked.add(frame.timestampS);
       const picture = await deps.readFrame(frame);
       url = picture.url;
       stopIfAborted();
       const { widthPx, heightPx } = picture.image;
       if (widthPx !== frameSize.widthPx || heightPx !== frameSize.heightPx) continue;
-      analyser = deps.createTableFinder(picture.image);
-      corners = (await analyser.run(table, ballSet)).corners;
+      corners = await deps.findTable(picture.image, table);
     } catch {
       // The first frame can still be used, with its corners placed by hand.
     } finally {
-      analyser?.dispose();
       if (url !== undefined) deps.revokeUrl(url);
     }
     stopIfAborted();
@@ -188,8 +188,39 @@ async function cornersLater(
 }
 
 /**
+ * The analyser of a clip's first frame. Asked to find the table, it takes the picture for one that
+ * may be cropped, and when that frame does not show it, uses the corners seen on a later one.
+ */
+function withLaterCorners(
+  inner: PhotoAnalyser,
+  later: () => TableCorners | undefined,
+): PhotoAnalyser {
+  return {
+    async run(table, ballSet, options = {}) {
+      if (options.corners) return inner.run(table, ballSet, options);
+      const result = await inner.run(table, ballSet, { ...options, cropped: true });
+      const corners = later();
+      if (result.corners || !corners) return result;
+      let there: ImportResult;
+      try {
+        there = await inner.run(table, ballSet, { corners });
+      } catch {
+        return result;
+      }
+      // Found by the app, not given by the person: the review says so, and from where.
+      const diagnostics = { ...there.diagnostics, cornersDetected: true };
+      return { ...there, diagnostics: { ...diagnostics, cornersFromLaterFrame: true } };
+    },
+    dispose() {
+      inner.dispose();
+    },
+  };
+}
+
+/**
  * Opens a clip and starts calibrating on its first frame. If `signal` is aborted on the way
  * (the screen was closed), everything made so far is disposed and the abort reason thrown.
+ * `onSearching` is told when the first frame does not show the table and others are looked at.
  */
 export async function openClipSession(
   file: File,
@@ -197,6 +228,7 @@ export async function openClipSession(
   ballSet: BallSetSpec,
   deps: ClipSessionDeps,
   signal: AbortSignal,
+  onSearching?: () => void,
 ): Promise<ClipSession> {
   let clip: Clip | undefined;
   let url: string | undefined;
@@ -225,17 +257,15 @@ export async function openClipSession(
     url = picture.url;
     stopIfAborted();
     const frameSize = { widthPx: picture.image.widthPx, heightPx: picture.image.heightPx };
-    analyser = deps.createAnalyser(picture.image);
-    let result: ImportResult = await analyser.run(table, ballSet);
+    let later: TableCorners | undefined;
+    analyser = withLaterCorners(deps.createAnalyser(picture.image), () => later);
+    let result = await analyser.run(table, ballSet);
     stopIfAborted();
     if (!result.corners) {
-      const corners = await cornersLater(clip, frameSize, table, ballSet, deps, stopIfAborted);
-      if (corners) {
-        const there = await analyser.run(table, ballSet, { corners });
-        stopIfAborted();
-        // Found by the app, not given by the person: the review says so.
-        result = { ...there, diagnostics: { ...there.diagnostics, cornersDetected: true } };
-      }
+      onSearching?.();
+      later = await cornersLater(clip, frame, frameSize, table, deps, stopIfAborted);
+      if (later) result = await analyser.run(table, ballSet);
+      stopIfAborted();
     }
     return {
       clip,

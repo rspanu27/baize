@@ -535,14 +535,14 @@ good for telling a right table from a wrong one, not for judging the last millim
 | --- | --- | --- | --- |
 | Owner's videos, ten frames of each | 90 | 37 / 3 / 50 | 71 / 5 / 14 |
 | Owner's 117 clips, opened as the site does | 117 | 46 / 3 / 68 | 107 / 9 / 1 |
-| pix2pockets | 231 | 217 / 1 / 13 | 217 / 2 / 12 |
-| Rendered, first 300, all of them | 300 | 115 / 39 / 146 | 115 / 41 / 144 |
-| Rendered, next 300, all of them | 300 | 107 / 30 / 163 | 107 / 32 / 161 |
 
 - The colours of the videos (HDR) were turned into ordinary ones with one imitation of what a browser
   does; without it the 90 frames give 69 right.
-- Two changes: the lens may look a little off the middle of the picture (all sets), and a clip whose
-  first frame gives no table is looked at in later frames (the clips only).
+- Two changes, both for clips only: the lens may look a little off the middle of the picture (3 % of
+  its longer side; 5 % finds no more), and a clip whose first frame gives no table is looked at in
+  later frames.
+- Photos are found as before. Allowing the lens off the middle there too gave no more right tables on
+  pix2pockets and the 600 rendered pictures, and five more wrong ones.
 - What is left is the player in the way. In five of the nine wrong clips the first frame itself gives
   a wrong table, so no other frame is looked at.
 - The rule and its limit were chosen on these videos, so they are not a fresh test of it.
