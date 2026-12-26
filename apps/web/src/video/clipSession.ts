@@ -1,5 +1,5 @@
 import type { BallSetSpec, TableSpec } from "@baize/tables";
-import type { Camera, PhotoImage, TableCorners } from "@baize/vision";
+import type { Camera, ImportResult, PhotoImage, TableCorners } from "@baize/vision";
 import type { PhotoAnalyser } from "../photo/analyser";
 import { reviewInitial } from "../photo/reviewModel";
 import type { ReviewBall, ReviewInitial } from "../photo/reviewModel";
@@ -53,6 +53,8 @@ export interface ClipSessionDeps {
   readFrame(frame: ClipFrame): Promise<{ image: PhotoImage; url: string }>;
   /** Starts the table finder; it takes the image's pixels. */
   createAnalyser(image: PhotoImage): PhotoAnalyser;
+  /** The same for a picture of which only the table is wanted. */
+  createTableFinder(image: PhotoImage): PhotoAnalyser;
   revokeUrl(url: string): void;
 }
 
@@ -113,6 +115,79 @@ export async function firstFrame(clip: Clip): Promise<ClipFrame | undefined> {
 }
 
 /**
+ * Where in the clip the table is looked for when it is not found on the first frame, as shares of
+ * the clip's length, in this order. A player who bends over the table to strike is out of the way
+ * a little later, or was before the shot.
+ */
+const LATER_SHARES = [0.1, 0.25, 0.4, 0.6, 0.75, 0.9];
+/**
+ * Two frames show the same table when no corner differs by more than this share of the picture's
+ * longer side.
+ */
+const SAME_CORNERS = 0.03;
+
+function sameCorners(a: TableCorners, b: TableCorners, within: number): boolean {
+  const near = (turn: number) =>
+    a.every((p, i) => {
+      const q = b[(i + turn) % 4] as (typeof b)[number];
+      return Math.hypot(p.u - q.u, p.v - q.v) <= within;
+    });
+  // The table may be read from its other end.
+  return near(0) || near(2);
+}
+
+/**
+ * The corners of the table on a later frame, for a first frame on which somebody hides a side of
+ * it. The camera is meant to stand still, so they are the first frame's too, or close to them:
+ * the person checks them there. Someone in the way can also make the finder take a part of the
+ * table for the whole, so two frames that agree are looked for; failing that, it is the first
+ * answer. Undefined when no frame looked at shows the table. A frame that
+ * cannot be read is passed over.
+ */
+async function cornersLater(
+  clip: Clip,
+  frameSize: ClipSession["frameSize"],
+  table: TableSpec,
+  ballSet: BallSetSpec,
+  deps: ClipSessionDeps,
+  stopIfAborted: () => void,
+): Promise<TableCorners | undefined> {
+  const { durationS } = clip.info;
+  if (!Number.isFinite(durationS)) return undefined;
+  const within = SAME_CORNERS * Math.max(frameSize.widthPx, frameSize.heightPx);
+  const seen: TableCorners[] = [];
+  for (const share of LATER_SHARES) {
+    let corners: TableCorners | undefined;
+    let url: string | undefined;
+    let analyser: PhotoAnalyser | undefined;
+    try {
+      const frame = await clip.frameAt(share * durationS);
+      stopIfAborted();
+      if (!frame) continue;
+      const picture = await deps.readFrame(frame);
+      url = picture.url;
+      stopIfAborted();
+      const { widthPx, heightPx } = picture.image;
+      if (widthPx !== frameSize.widthPx || heightPx !== frameSize.heightPx) continue;
+      analyser = deps.createTableFinder(picture.image);
+      corners = (await analyser.run(table, ballSet)).corners;
+    } catch {
+      // The first frame can still be used, with its corners placed by hand.
+    } finally {
+      analyser?.dispose();
+      if (url !== undefined) deps.revokeUrl(url);
+    }
+    stopIfAborted();
+    if (!corners) continue;
+    const found = corners;
+    const same = seen.find((c) => sameCorners(c, found, within));
+    if (same) return same;
+    seen.push(found);
+  }
+  return seen[0];
+}
+
+/**
  * Opens a clip and starts calibrating on its first frame. If `signal` is aborted on the way
  * (the screen was closed), everything made so far is disposed and the abort reason thrown.
  */
@@ -151,8 +226,17 @@ export async function openClipSession(
     stopIfAborted();
     const frameSize = { widthPx: picture.image.widthPx, heightPx: picture.image.heightPx };
     analyser = deps.createAnalyser(picture.image);
-    const result = await analyser.run(table, ballSet);
+    let result: ImportResult = await analyser.run(table, ballSet);
     stopIfAborted();
+    if (!result.corners) {
+      const corners = await cornersLater(clip, frameSize, table, ballSet, deps, stopIfAborted);
+      if (corners) {
+        const there = await analyser.run(table, ballSet, { corners });
+        stopIfAborted();
+        // Found by the app, not given by the person: the review says so.
+        result = { ...there, diagnostics: { ...there.diagnostics, cornersDetected: true } };
+      }
+    }
     return {
       clip,
       fileName: file.name,

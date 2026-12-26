@@ -524,6 +524,29 @@ corners may lie up to 60 % outside.
 - These sets were all looked at while choosing the rules, so the figures are not a fresh test.
 - Still missed: two screenshots with grey cloth, and one with white cloth beside white rails.
 
+### The owner's videos (2026-12-26)
+
+Nine videos of the owner's own table (31 minutes, 8 ft pro, green cloth, one place of the camera, low
+and near a corner), cut into 117 clips of one shot each. They stay outside the repository. The true
+corners are the middle values of the finder's own answers over each video, looked at on a frame of each:
+good for telling a right table from a wrong one, not for judging the last millimetre.
+
+| Set | Pictures | Before: right / wrong / none | Now |
+| --- | --- | --- | --- |
+| Owner's videos, ten frames of each | 90 | 37 / 3 / 50 | 71 / 5 / 14 |
+| Owner's 117 clips, opened as the site does | 117 | 46 / 3 / 68 | 107 / 9 / 1 |
+| pix2pockets | 231 | 217 / 1 / 13 | 217 / 2 / 12 |
+| Rendered, first 300, all of them | 300 | 115 / 39 / 146 | 115 / 41 / 144 |
+| Rendered, next 300, all of them | 300 | 107 / 30 / 163 | 107 / 32 / 161 |
+
+- The colours of the videos (HDR) were turned into ordinary ones with one imitation of what a browser
+  does; without it the 90 frames give 69 right.
+- Two changes: the lens may look a little off the middle of the picture (all sets), and a clip whose
+  first frame gives no table is looked at in later frames (the clips only).
+- What is left is the player in the way. In five of the nine wrong clips the first frame itself gives
+  a wrong table, so no other frame is looked at.
+- The rule and its limit were chosen on these videos, so they are not a fresh test of it.
+
 ## Credits and attribution for the shipped model
 
 Since 2026-12-14 the model is part of the site, so the data it learned from is credited where

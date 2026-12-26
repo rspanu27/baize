@@ -9,8 +9,8 @@ export type WorkerRequest =
   | {
       type: "image";
       image: PhotoImage;
-      /** Where to run the ball detector: WebAssembly unless WebGPU is asked for. */
-      detector?: DetectorBackend;
+      /** Where to run the ball detector: WebAssembly unless WebGPU is asked for; "none": not at all. */
+      detector?: DetectorBackend | "none";
     }
   | { type: "drop" }
   | {
@@ -67,6 +67,21 @@ export function detectorWanted(search: string | undefined): DetectorBackend | un
 }
 
 export function createAnalyser(image: PhotoImage): PhotoAnalyser {
+  return analyserWith(image, detectorWanted(globalThis.location?.search));
+}
+
+/**
+ * As `createAnalyser`, for a picture of which only the table is wanted: the ball detector is not
+ * loaded, which saves seconds on a phone.
+ */
+export function createTableFinder(image: PhotoImage): PhotoAnalyser {
+  return analyserWith(image, "none");
+}
+
+function analyserWith(
+  image: PhotoImage,
+  wanted: DetectorBackend | "none" | undefined,
+): PhotoAnalyser {
   let worker: Worker;
   try {
     worker = new Worker(new URL("./importWorker.ts", import.meta.url), { type: "module" });
@@ -74,7 +89,6 @@ export function createAnalyser(image: PhotoImage): PhotoAnalyser {
     return mainThreadAnalyser(image);
   }
   try {
-    const wanted = detectorWanted(globalThis.location?.search);
     const request: WorkerRequest = {
       type: "image",
       image,

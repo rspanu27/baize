@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Scene } from "../doc/resolve";
 import type { DiagramTheme } from "../doc/types";
-import { createAnalyser } from "../photo/analyser";
+import { createAnalyser, createTableFinder } from "../photo/analyser";
 import { PhotoReviewDialog } from "../photo/PhotoReview";
 import type { TableCalibration } from "../photo/PhotoReview";
 import type { ReviewInitial } from "../photo/reviewModel";
@@ -65,6 +65,7 @@ const BROWSER: ClipSessionDeps = {
   openClip,
   readFrame,
   createAnalyser,
+  createTableFinder,
   revokeUrl: (url) => {
     URL.revokeObjectURL(url);
   },

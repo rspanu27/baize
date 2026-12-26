@@ -80,6 +80,9 @@ function fakes(
       handed.push(image);
       return analyser;
     },
+    createTableFinder: () => {
+      throw new Error("no other frame should be looked at");
+    },
     revokeUrl,
   };
   return { deps, analyser, dispose, revokeUrl, handed };
@@ -175,6 +178,130 @@ describe("openClipSession", () => {
     expect(f.dispose).toHaveBeenCalledTimes(1);
     expect(f.revokeUrl).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a first frame on which the table is not found", () => {
+  const NOT_FOUND: ImportResult = {
+    layout: { balls: [] },
+    problem: "table-not-found",
+    diagnostics: { cornersDetected: false } as ImportResult["diagnostics"],
+  };
+
+  const shifted = (by: number) => corners.map((c) => ({ u: c.u + by, v: c.v })) as unknown;
+
+  /**
+   * A clip whose frames show the table from `fromS` on, or a part of it at `partAtS`; each frame
+   * has its own analyser.
+   */
+  function blockedUntil(
+    fromS: number,
+    over: { failAtS?: number; partAtS?: number; onRead?: (atS: number) => void } = {},
+  ) {
+    const asked: number[] = [];
+    const { clip, close } = fakeClip();
+    const long: Clip = {
+      ...clip,
+      info: { ...clip.info, durationS: 10 },
+      frameAt: (timeS) => {
+        asked.push(timeS);
+        return Promise.resolve({ ...FRAME, timestampS: timeS });
+      },
+    };
+    const analysers: { whole: boolean; run: ReturnType<typeof vi.fn>; dispose: () => void }[] = [];
+    const urls = new Set<string>();
+    let atS = 0;
+    const analyse = (whole: boolean) => {
+      const mine = atS;
+      const answer = (given: TableCorners | undefined): ImportResult => {
+        if (given) return { ...RESULT, corners: given, diagnostics: NOT_FOUND.diagnostics };
+        if (mine === over.partAtS) return { ...RESULT, corners: shifted(200) as TableCorners };
+        return mine >= fromS ? { ...RESULT, corners: shifted(mine) as TableCorners } : NOT_FOUND;
+      };
+      const run = vi.fn((_t: unknown, _b: unknown, o?: { corners?: TableCorners }) =>
+        Promise.resolve(answer(o?.corners)),
+      );
+      const dispose = vi.fn();
+      analysers.push({ whole, run, dispose });
+      return { run, dispose };
+    };
+    const deps: ClipSessionDeps = {
+      openClip: () => Promise.resolve(long),
+      readFrame: (frame) => {
+        atS = frame.timestampS;
+        over.onRead?.(atS);
+        if (atS === over.failAtS) return Promise.reject(new Error("unreadable"));
+        const url = `blob:${String(atS)}`;
+        urls.add(url);
+        const data = new Uint8ClampedArray(4);
+        return Promise.resolve({ image: { widthPx: 640, heightPx: 480, data }, url });
+      },
+      createAnalyser: () => analyse(true),
+      createTableFinder: () => analyse(false),
+      revokeUrl: (url) => void urls.delete(url),
+    };
+    const open = (signal = new AbortController().signal) =>
+      openClipSession(file, table as NonNullable<typeof table>, ballSet, deps, signal);
+    return { open, asked, analysers, urls, close };
+  }
+
+  test("takes the corners from later frames that show the table", async () => {
+    const f = blockedUntil(2.5);
+    const session = await f.open();
+    // The frames at 2.5 s and 4 s agree, within the small movement of a hand-held phone.
+    expect(f.asked).toEqual([0, 1, 2.5, 4]);
+    // The picture shown and its balls are still the first frame's.
+    expect(session.frameUrl).toBe("blob:0");
+    expect(f.analysers[0]?.run).toHaveBeenLastCalledWith(table, ballSet, {
+      corners: shifted(2.5),
+    });
+    expect(session.initial.corners).toEqual(shifted(2.5));
+    expect(session.initial.cornersDetected).toBe(true);
+    expect(session.initial.balls).toHaveLength(1);
+    // Nothing of the other frames is kept.
+    expect([...f.urls]).toEqual(["blob:0"]);
+    expect(f.analysers.map((a) => vi.mocked(a.dispose).mock.calls.length)).toEqual([0, 1, 1, 1]);
+    // The balls are looked for on the first frame only.
+    expect(f.analysers.map((a) => a.whole)).toEqual([true, false, false, false]);
+  });
+
+  test("a part of the table taken for the whole on one frame is outvoted by two others", async () => {
+    const f = blockedUntil(2.5, { partAtS: 1 });
+    expect((await f.open()).initial.corners).toEqual(shifted(2.5));
+    // With nothing to compare it with, it is still a start for the person to correct.
+    const alone = blockedUntil(Infinity, { partAtS: 4 });
+    expect((await alone.open()).initial.corners).toEqual(shifted(200));
+    expect(alone.asked).toHaveLength(7);
+  });
+
+  test("a frame that cannot be read is passed over", async () => {
+    const f = blockedUntil(1, { failAtS: 1 });
+    const session = await f.open();
+    expect(f.asked).toEqual([0, 1, 2.5, 4]);
+    expect(session.initial.corners).toEqual(shifted(2.5));
+  });
+
+  test("when no frame shows the table, the corners are left to the person", async () => {
+    const f = blockedUntil(Infinity);
+    const session = await f.open();
+    expect(f.asked).toHaveLength(7);
+    expect(session.initial.corners).toBeUndefined();
+    expect(session.initial.problem).toBe("table-not-found");
+    expect([...f.urls]).toEqual(["blob:0"]);
+  });
+
+  test("closing the screen on the way stops the search and lets everything go", async () => {
+    const abort = new AbortController();
+    const f = blockedUntil(Infinity, {
+      onRead: (atS) => {
+        if (atS === 2.5) abort.abort(new Error("closed"));
+      },
+    });
+    await expect(f.open(abort.signal)).rejects.toThrow("closed");
+    expect(f.asked).toEqual([0, 1, 2.5]);
+    expect(f.urls.size).toBe(0);
+    for (const a of f.analysers) expect(a.dispose).toHaveBeenCalledTimes(1);
+    expect(f.close).toHaveBeenCalledTimes(1);
   });
 });
 

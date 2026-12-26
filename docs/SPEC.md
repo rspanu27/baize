@@ -335,7 +335,7 @@ Each phase ends with: all checks green in CI, a short demo note in `docs/PROGRES
 ### User flow
 1. The creator picks a table (preset or custom) and loads a clip from the phone or computer. Guidance: camera as still as possible (a tripod or propped phone is best, a steady hand works), the whole table in frame, high frame rate if the phone has it.
 2. The clip is processed **entirely in the browser**. It is never uploaded or stored.
-3. The table is calibrated on the first frame with the photo-import tools (automatic, or four corners dragged by hand).
+3. The table is calibrated on the first frame with the photo-import tools (automatic, with the help of later frames when somebody hides the table on the first, or four corners dragged by hand).
 4. The balls are tracked through the clip; each shot is found (from the cue ball starting to move until every ball is still).
 5. The creator picks the shot and the overlays: cue-ball trail, all trails, ghost-ball marker at the contact, slow motion around the contact with the paths traced, a top-down minimap in sync, the shot's speed, and labels. The styles follow the editor's themes.
 6. The result is saved as a video. "Open in editor" turns the shot into a diagram: the layout before the shot and the shot the physics fits best.

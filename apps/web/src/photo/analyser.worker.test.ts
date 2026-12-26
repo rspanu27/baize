@@ -1,7 +1,7 @@
 import { TABLE_PRESETS, getBallSet } from "@baize/tables";
 import type { ImportResult, PhotoImage } from "@baize/vision";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createAnalyser } from "./analyser";
+import { createAnalyser, createTableFinder } from "./analyser";
 import type { WorkerReply, WorkerRequest } from "./analyser";
 
 const table = TABLE_PRESETS.find((t) => t.id === "pool-9@1");
@@ -75,6 +75,14 @@ describe("the import worker's messages", () => {
     w.reply({ id: ids[0] as number, result: RESULT });
     expect((await first).problem).toBe("table-not-found");
     expect((await second).problem).toBe("corners-invalid");
+  });
+
+  test("where only the table is wanted, the worker is told not to load the ball detector", () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    createTableFinder(photo());
+    expect((FakeWorker.last as FakeWorker).sent[0]?.message).toMatchObject({ detector: "none" });
+    createAnalyser(photo());
+    expect((FakeWorker.last as FakeWorker).sent[0]?.message).not.toHaveProperty("detector");
   });
 
   test("an error reply rejects only that run", async () => {

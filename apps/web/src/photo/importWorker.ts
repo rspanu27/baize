@@ -72,7 +72,7 @@ scope.onmessage = (event) => {
   const message = event.data;
   if (message.type === "image") {
     image = message.image;
-    startLoading(message.detector);
+    if (message.detector !== "none") startLoading(message.detector);
     return;
   }
   if (message.type === "drop") {
