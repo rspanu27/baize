@@ -263,6 +263,8 @@ describe("a first frame on which the table is not found", () => {
     // The picture shown and its balls are still the first frame's.
     expect(session.frameUrl).toBe("blob:0");
     expect(f.run).toHaveBeenLastCalledWith(table, ballSet, { corners: seenAt(3) });
+    // Not looked for a second time on the frame that does not show it.
+    expect(f.run).toHaveBeenCalledTimes(2);
     expect(session.initial).toMatchObject({
       corners: seenAt(3),
       cornersDetected: true,

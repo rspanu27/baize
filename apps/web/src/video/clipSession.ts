@@ -188,6 +188,26 @@ async function cornersLater(
 }
 
 /**
+ * The first frame analysed with the corners seen on a later one, or undefined if that fails (the
+ * corners are then left to the person).
+ */
+async function withCorners(
+  inner: PhotoAnalyser,
+  table: TableSpec,
+  ballSet: BallSetSpec,
+  corners: TableCorners,
+): Promise<ImportResult | undefined> {
+  try {
+    const there = await inner.run(table, ballSet, { corners });
+    // Found by the app, not given by the person: the review says so, and from where.
+    const diagnostics = { ...there.diagnostics, cornersDetected: true };
+    return { ...there, diagnostics: { ...diagnostics, cornersFromLaterFrame: true } };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The analyser of a clip's first frame. Asked to find the table, it takes the picture for one that
  * may be cropped, and when that frame does not show it, uses the corners seen on a later one.
  */
@@ -201,15 +221,7 @@ function withLaterCorners(
       const result = await inner.run(table, ballSet, { ...options, cropped: true });
       const corners = later();
       if (result.corners || !corners) return result;
-      let there: ImportResult;
-      try {
-        there = await inner.run(table, ballSet, { corners });
-      } catch {
-        return result;
-      }
-      // Found by the app, not given by the person: the review says so, and from where.
-      const diagnostics = { ...there.diagnostics, cornersDetected: true };
-      return { ...there, diagnostics: { ...diagnostics, cornersFromLaterFrame: true } };
+      return (await withCorners(inner, table, ballSet, corners)) ?? result;
     },
     dispose() {
       inner.dispose();
@@ -258,13 +270,14 @@ export async function openClipSession(
     stopIfAborted();
     const frameSize = { widthPx: picture.image.widthPx, heightPx: picture.image.heightPx };
     let later: TableCorners | undefined;
-    analyser = withLaterCorners(deps.createAnalyser(picture.image), () => later);
+    const inner = deps.createAnalyser(picture.image);
+    analyser = withLaterCorners(inner, () => later);
     let result = await analyser.run(table, ballSet);
     stopIfAborted();
     if (!result.corners) {
       onSearching?.();
       later = await cornersLater(clip, frame, frameSize, table, deps, stopIfAborted);
-      if (later) result = await analyser.run(table, ballSet);
+      if (later) result = (await withCorners(inner, table, ballSet, later)) ?? result;
       stopIfAborted();
     }
     return {

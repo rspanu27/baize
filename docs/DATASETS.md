@@ -560,18 +560,23 @@ It learned from squares cut around single balls: 13,230 from the owner's videos 
 table), 6,977 rendered, 2,817 of pix2pockets (known only as cue, 8, solid or striped) and 266 of the
 screenshots, whose numbers were read by eye where they could be told; and from 3,638 that hold no ball.
 
-Cross-validation in three parts; no table or video is in both training and test. Names are chosen
+Cross-validation in three parts, each named by a network that was not trained on it. No
+screenshot table is in both, nor a pix2pockets one as far as the set lets one tell (see "How far to
+trust these" under Detector v2); the owner's videos are kept apart as videos, but all show the
+same table and ball set, so their row stands for a new video of a known table. Names are chosen
 together for all balls of a picture:
 
 | Measured on | Balls | Right number | Right group | Cue ball right | Rules on colour: number / group / cue |
 | --- | --- | --- | --- | --- | --- |
-| Owner's videos | 13,230 | 91.0 % | 96.4 % | 98.2 % | 45 % / 67 % / 73 % (all 52,000) |
-| Screenshots (20 tables) | 266 | 75.9 % | 92.5 % | 96.7 % | 62.5 % / 83.6 % / 90 % (256 balls) |
-| pix2pockets | 2,817 | not known | 98.5 % | 98.8 % | 90.7 % (whole import, group) |
-| Rendered | 2,445 | 91.7 % | 96.5 % | 95.2 % | |
+| Owner's videos | 13,230 | 91.6 % | 97.2 % | 98.2 % | 45 % / 67 % / 73 % (all 52,000) |
+| Screenshots (20 tables) | 266 | 75.9 % | 92.9 % | 96.7 % | 62.5 % / 83.6 % / 90 % (256 balls) |
+| pix2pockets | 2,817 | not known | 98.8 % | 98.8 % | 90.7 % (whole import, group) |
+| Rendered | 2,445 | 91.8 % | 96.7 % | 95.2 % | |
 
-Of 942 hands, heads and chalks in the videos it refuses 736, and throws out 1.4 % of the real balls
-there (0.4 % on pix2pockets).
+A ball is thrown out only when the network holds "no ball" for more likely than not. Of 942 hands,
+heads and chalks in the videos it refuses 621; the others keep an uncertain mark. It throws out 82 of
+the 13,230 real balls there and none on pix2pockets and the screenshots. (A first version let "no
+ball" compete with each number alone: 736 refused, but 185 and 13 real balls lost without a word.)
 
 The whole import on pix2pockets, corners given, with the model that is shipped (trained on these
 pictures too): named 99.7 % (90.7 %), found and false balls unchanged, 34 % of the balls marked
@@ -585,12 +590,12 @@ Where no right table was found, the corners were given for the steps after it:
 | --- | --- | --- |
 | Table found right | 46 | 107 |
 | Table and shot found with nothing done by hand | 40 | 99 |
-| Names right on the first frame | 47 % | 92 % |
+| Names right on the first frame | 47 % | 91 % |
 | Cue ball named rightly, where it can be seen | 80 of 112 | 111 of 113 |
-| Hands and the like taken for balls | 34 | 3 |
+| Hands and the like taken for balls | 34 | 5 |
 | The shot found (start within half a second) | 106 | 107 |
 | Shots reported that are none | 15 | 7 |
-| Start within 2 frames / end within 0.5 s, of the shots found | 96 / 66 | 100 / 74 |
+| Start within 0.08 s / end within 0.5 s, of the shots found | 95 / 66 | 98 / 72 |
 | Distance of the fitted shot from the tracks, median | 79 mm | 66 mm |
 
 How far to trust these:
@@ -599,7 +604,15 @@ How far to trust these:
   is the screenshots' 76 %: sets whose 4 is pink, 5 purple or 7 brown are the main trouble.
 - The times of the shots were taken from the tracker and corrected by eye with the detector's
   positions three times a second, so the start and end figures favour the tracker.
-- Four of the ten clips without their shot have no cue ball in view on the first frame.
+- Four of the ten clips without their shot give no cue ball on the first frame. In two of them (0483 at
+  3 min 41 s, 0488 at 3 min 41 s) it is there and gets another name, which the rules on colour had
+  right; adding it by hand on the review screen settles it. The shipped model names both rightly, but
+  it was trained on them.
+- The clips were decoded outside a browser, with the one imitation of its colours named above; the
+  namer was also tested with that one, and trained with many.
+- The 13,230 squares of the owner's balls show about 470 places where a ball lay, so they are far from
+  independent, and none shows a moving ball. The rules were measured on 256 of the 266 screenshot
+  balls (one table was not found).
 - The fitted shots are still far from the tracks in most clips (under 20 mm in 26 of 107). Not looked
   into yet.
 

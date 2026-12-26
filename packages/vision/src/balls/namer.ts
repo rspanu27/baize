@@ -42,11 +42,20 @@ export interface BallView {
   diameterPx: number;
 }
 
+/**
+ * Only what the model holds for no ball more likely than not is thrown out. "No ball" would
+ * otherwise beat the kinds one by one where the model is sure of a ball but not of which, and a
+ * ball would be gone without a word; named as well as can be, it is marked uncertain.
+ */
+const NO_BALL = 0.5;
+/** The cost of leaving out what is likelier a ball: only when the set has no kind left for it. */
+const LAST_RESORT = 1000;
+
 /** What the model makes of one ball. */
 export interface NamedBall {
-  /** Undefined: not a ball. */
+  /** Undefined: not a ball, or one more than the set has. */
   kind: BallKind | undefined;
-  /** How likely the model holds it, 0 to 1. */
+  /** How likely the model holds it, 0 to 1: low, too, for a ball that looks like none of the set. */
   sure: number;
 }
 
@@ -181,31 +190,24 @@ export function cheapestChoice(cost: readonly (readonly number[])[]): number[] {
   return choice;
 }
 
-/**
- * The names that are likeliest together, no kind more often than the set has it. What the set
- * has no ball left for is no ball of it.
- */
+/** The names that are likeliest together, no kind more often than the set has it. */
 export function namesFrom(output: Float32Array, count: number, ballSet: BallSetSpec): NamedBall[] {
   if (output.length !== count * OUTPUTS) throw new Error("the namer's output has another shape");
   /** One place for each ball of the set. */
   const places = ballSet.kinds.flatMap(({ kind, count: many }) =>
     new Array<number>(Math.min(many, count)).fill(NAMER_KINDS.indexOf(kind)),
   );
-  const kinds = new Set(places);
   const likely: number[][] = [];
   for (let i = 0; i < count; i++) {
     const row = output.subarray(i * OUTPUTS, (i + 1) * OUTPUTS);
     if (!row.every(Number.isFinite)) throw new Error("the namer's output is not numbers");
     const top = Math.max(...row);
-    // Kinds the set does not have are out of the question.
-    const e = Array.from(row, (x, k) =>
-      kinds.has(k) || k === OUTPUTS - 1 ? Math.exp(x - top) : 0,
-    );
+    const e = Array.from(row, (x) => Math.exp(x - top));
     const sum = e.reduce((a, b) => a + b, 0);
-    likely.push(e.map((x) => (sum > 0 ? x / sum : 0)));
+    likely.push(e.map((x) => x / sum));
   }
   const cost = likely.map((p) => {
-    const none = -Math.log(Math.max(1e-12, p[OUTPUTS - 1] as number));
+    const none = (p[OUTPUTS - 1] as number) > NO_BALL ? 0 : LAST_RESORT;
     return [
       ...places.map((k) => -Math.log(Math.max(1e-12, p[k] as number))),
       ...new Array<number>(count).fill(none),

@@ -92,15 +92,45 @@ describe("the names", () => {
     ]);
   });
 
-  test("a hand is no ball; nor is what the set has no ball left for", () => {
+  test("a hand is no ball", () => {
     expect(kinds(answer("cue", "none"))).toEqual(["cue", undefined]);
-    expect(kinds(answer("8", { "8": 0.5, none: 0.02 }))).toEqual(["8", undefined]);
+    expect(kinds(answer({ none: 0.6, "3": 0.4 }))).toEqual([undefined]);
+  });
+
+  test("what is likelier a ball is never thrown out: it gets an uncertain name", () => {
+    const some = { "15": 0.2, "11": 0.19, "13": 0.15, "9": 0.15, "14": 0.1, none: 0.21 };
+    const [ball] = namesFrom(answer(some), 1, POOL);
+    expect(ball?.kind).toBe("15");
+    expect(ball?.sure).toBeCloseTo(0.2, 3);
+    // Two that look like the 8: the second cannot be it, and is a ball all the same.
+    const [first, second] = namesFrom(answer("8", { "8": 0.9, "4": 0.05, none: 0.05 }), 2, POOL);
+    expect(first?.kind).toBe("8");
+    expect(second?.kind).toBe("4");
+    expect(second?.sure).toBeCloseTo(0.05, 3);
+  });
+
+  test("more balls than the set has: the last ones are left out, not the import", () => {
+    const one: BallSetSpec = { ...POOL, kinds: [{ kind: "cue", count: 1 }] };
+    expect(kinds(answer("cue", { cue: 0.7, "3": 0.3 }), one)).toEqual(["cue", undefined]);
+  });
+
+  test("a set with several of one kind can have it as often", () => {
+    const twins: BallSetSpec = {
+      ...POOL,
+      kinds: [
+        { kind: "cue", count: 1 },
+        { kind: "3", count: 2 },
+      ],
+    };
+    expect(kinds(answer("3", "3", "cue"), twins)).toEqual(["3", "3", "cue"]);
   });
 
   test("a name the set does not have is not given", () => {
     const nine: BallSetSpec = { ...POOL, kinds: POOL.kinds.filter((k) => Number(k.kind) < 10) };
-    expect(kinds(answer({ "11": 0.9, "3": 0.1 }), nine)).toEqual(["3"]);
-    expect(namesFrom(answer({ "11": 0.9, "3": 0.1 }), 1, nine)[0]?.sure).toBeCloseTo(1, 3);
+    const [ball] = namesFrom(answer({ "11": 0.9, "3": 0.1 }), 1, nine);
+    expect(ball?.kind).toBe("3");
+    // It looks like no ball of this set: the name is a guess, and says so.
+    expect(ball?.sure).toBeCloseTo(0.1, 3);
   });
 
   test("it knows the numbered pool balls and no other set", () => {
@@ -174,7 +204,15 @@ describe("the photo import with a namer", () => {
     const seen: number[] = [];
     const namer: BallNamer = (input) => {
       seen.push(input.count);
-      return Promise.resolve(answer("11", "none"));
+      // Cut at the size of the detector's box: the ball fills 1 / 1.6 of the square, and beside
+      // it, on the middle row, there is cloth.
+      const red = (x: number) =>
+        input.data[(NAMER_SIDE / 2) * NAMER_SIDE + Math.floor(x * NAMER_SIDE)] as number;
+      expect(red(0.25)).toBeGreaterThan(0.5);
+      expect(red(0.75)).toBeGreaterThan(0.5);
+      expect(red(0.1)).toBeLessThan(0.3);
+      expect(red(0.9)).toBeLessThan(0.3);
+      return Promise.resolve(answer({ "11": 0.7, "3": 0.3 }, "none"));
     };
     const result = await importPhotoWithDetector(photo.image, table, POOL, detector, {
       ...options,
@@ -183,6 +221,7 @@ describe("the photo import with a namer", () => {
     expect(seen).toEqual([2]);
     expect(result.layout.balls.map((b) => b.kind)).toEqual(["11"]);
     expect(result.layout.balls[0]?.x).toBeCloseTo(0.4, 1);
+    expect(result.layout.balls[0]?.confidence).toBeCloseTo(0.7, 2);
     expect(result.diagnostics).toMatchObject({ ballFinder: "detector", namedBy: "namer" });
   });
 

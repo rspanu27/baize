@@ -184,7 +184,10 @@ def test(net, crops, pictures):
     for p in pictures:
         x, may, ids = crops.batch([p], False)
         log = net(x).log_softmax(1).numpy()
-        choice = np.minimum(together(-np.concatenate([log[:, :16], np.repeat(log[:, 16:], len(p), 1)], 1)), 16)
+        # As namesFrom in packages/vision/src/balls/namer.ts: only what is likelier no ball than one
+        # is thrown out.
+        none = np.where(np.exp(log[:, 16:]) > 0.5, 0.0, 1000.0)
+        choice = np.minimum(together(np.concatenate([-log[:, :16], np.repeat(none, len(p), 1)], 1)), 16)
         for row, i in enumerate(ids):
             true, named = str(crops.kind[i]), KINDS[choice[row]]
             if true == "none":
@@ -211,6 +214,7 @@ def main():
     ap.add_argument("--steps", type=int, default=1800)
     ap.add_argument("--mix", default="0.35,0.27,0.18,0.2", help="shares of " + ", ".join(SOURCES))
     ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--test-only", action="store_true", help="name the held-out part again with --out's weights")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     torch.set_num_threads(args.threads)
@@ -224,6 +228,9 @@ def main():
     mean.load_state_dict(net.state_dict())
     opt = torch.optim.AdamW(net.parameters(), 2e-3, weight_decay=1e-3)
     rate = torch.optim.lr_scheduler.OneCycleLR(opt, 3e-3, total_steps=args.steps, pct_start=0.15)
+    if args.test_only:
+        args.steps = 0
+        mean.load_state_dict(torch.load(os.path.join(args.out, "namer.pth")))
     start = time.time()
     for step in range(args.steps):
         net.train()

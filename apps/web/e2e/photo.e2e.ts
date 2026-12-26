@@ -131,8 +131,9 @@ test("import from a photo: review, confirm, undo, and nothing leaves the page", 
   await expect(dialog.getByRole("button", { name: "Baulk left" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Top right" })).toBeVisible();
   await expect(dialog.getByRole("status").first()).toContainText(/\d+ balls? found/);
-  // The trained detector found them (on the CPU here: the test browser has no GPU).
-  await expect(dialog).toHaveAttribute("data-ball-finder", /^detector/);
+  // The trained detector found them (on the CPU here: the test browser has no GPU), and the
+  // trained namer named them.
+  await expect(dialog).toHaveAttribute("data-ball-finder", "detector/wasm+namer");
   const summary = (await dialog.locator(".photo-summary").textContent()) ?? "";
   expect(Number(/^(\d+) ball/.exec(summary)?.[1])).toBeGreaterThan(0);
 
@@ -198,6 +199,15 @@ test("without the model, the hand-written ball finder is used", async ({ page })
   await expect(dialog.getByRole("status").first()).toContainText(/\d+ balls? found/);
   const summary = (await dialog.locator(".photo-summary").textContent()) ?? "";
   expect(Number(/^(\d+) ball/.exec(summary)?.[1])).toBeGreaterThan(0);
+});
+
+test("without the model that names the balls, they are named by colour", async ({ page }) => {
+  await page
+    .context()
+    .route("**/models/ball-namer.onnx?v=*", (route) => route.fulfill({ status: 404, body: "" }));
+  const dialog = await openReview(page);
+  await expect(dialog).toHaveAttribute("data-ball-finder", "detector/wasm");
+  await expect(dialog.getByRole("status").first()).toContainText(/\d+ balls? found/);
 });
 
 test("a waiting run does not disturb a corner that is being dragged", async ({ page }) => {

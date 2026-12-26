@@ -450,7 +450,7 @@ Known gaps:
 
 Nine videos of one table, 31 minutes, cut into 117 clips of one shot each: the first real footage
 beyond a single clip. Opened as the site opens them, the table was found on 46 and the balls named
-rightly 47 % of the time. Now 107 and 92 % (the names in cross-validation by video). Two changes: the
+rightly 47 % of the time. Now 107 and 91 % (the names in cross-validation by video). Two changes: the
 table finder allows for videos cropped off centre and looks at later frames when a player hides the
 table, and a small trained network names the pool balls. Figures and their limits:
 docs/DATASETS.md, "The owner's videos" and "The ball namer".

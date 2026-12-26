@@ -261,13 +261,18 @@ export interface ReviewInitial {
   /** The corners were seen on a later frame of the clip than the one shown. */
   cornersFromLaterFrame?: boolean;
   balls: ReviewBall[];
-  /** Which finder found the balls: "detector/webgpu", "detector/wasm" or "hand-written". */
+  /**
+   * What found the balls, "detector/webgpu", "detector/wasm" or "hand-written", with "+namer"
+   * when the trained namer named them.
+   */
   ballFinder?: string;
 }
 
-/** Which finder found the balls of a result, with where the detector ran. */
+/** What found the balls of a result, with where the detector ran, and whether the namer did. */
 export function ballFinderOf(result: ImportResult): string | undefined {
-  const { ballFinder, detectorBackend } = result.diagnostics;
+  const { ballFinder, detectorBackend, namedBy } = result.diagnostics;
+  if (ballFinder === "detector" && namedBy === "namer")
+    return detectorBackend ? `detector/${detectorBackend}+namer` : "detector+namer";
   if (ballFinder === "detector")
     return detectorBackend ? `detector/${detectorBackend}` : "detector";
   return ballFinder;

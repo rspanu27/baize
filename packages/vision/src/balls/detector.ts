@@ -14,7 +14,7 @@ import type { Camera, PhotoImage } from "../types";
  * shape, top-left aligned, the rest grey 114, RGB, divided by 255, then normalised with the
  * ImageNet means and deviations. Its output is N rows of six: centre x, centre y, width,
  * height (input pixels), objectness, ball score. It gives positions only; the balls are named
- * from their colours by the same code as the hand-written finder's.
+ * by a second model (namer.ts) or from their colours, as the hand-written finder's are.
  */
 
 /** Side of the model's square input, pixels. */

@@ -3,9 +3,10 @@ import jspiWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.jspi.wasm?url";
 import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 
 /**
- * The trained ball detector (task 5.13), run with ONNX Runtime Web in the analysis worker.
+ * The trained ball detector (task 5.13) and the small network that names the balls it finds (task
+ * 5.19), run with ONNX Runtime Web in the analysis worker.
  *
- * Two things are fetched, both from this site and with nothing sent: the model file and
+ * Three things are fetched, all from this site and with nothing sent: the two model files and
  * ONNX Runtime's WebAssembly. Nothing of the photo leaves the worker.
  *
  * The model runs on the CPU in WebAssembly by default. WebGPU (through ONNX Runtime's JSPI
@@ -17,7 +18,7 @@ import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
  * so then both runtimes are downloaded.
  *
  * If anything fails (no model on the server, an old browser), the import uses the
- * hand-written ball finder instead.
+ * hand-written ball finder instead; without the second model, the balls are named by colour.
  */
 
 /**

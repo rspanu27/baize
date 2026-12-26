@@ -11,7 +11,7 @@ import { detectorWithin, limitedDetector, serialQueue, withinTime } from "./work
  * is analysed (it takes seconds on a slow phone). The worker keeps the one photo under
  * review in memory, and nothing else; it is dropped when the review closes, and the worker
  * itself is ended then. Nothing here sends or stores anything: the only requests are for the
- * ball detector's model and runtime, from this site (detector.ts).
+ * two models that find and name the balls and their runtime, from this site (detector.ts).
  */
 
 /**
@@ -59,14 +59,15 @@ function startLoading(wanted: DetectorBackend | undefined): void {
   naming.catch(() => undefined);
 }
 
-/** The namer, once it has loaded; without it in time, the balls are named from their colours. */
-function namer(): Promise<BallNamer> | undefined {
-  if (!naming) return undefined;
-  const inTime = withinTime(naming, DETECTOR_LOAD_LIMIT_MS, "the namer took too long to load");
-  // Not waited for when there is no table or no detector.
-  inTime.catch(() => undefined);
-  return inTime;
-}
+/**
+ * The namer; without it in time, the balls are named from their colours. The limit counts from
+ * when it is needed, after the detector's run, which on a slow phone takes seconds itself.
+ */
+const namer: BallNamer = async (input) => {
+  if (!naming) throw new Error("the namer was not loaded");
+  const late = "the namer took too long to load";
+  return (await withinTime(naming, DETECTOR_LOAD_LIMIT_MS, late))(input);
+};
 
 const errorText = (e: unknown): string =>
   e instanceof Error ? e.message : "The photo could not be analysed.";
@@ -77,7 +78,7 @@ async function run(message: Extract<WorkerRequest, { type: "run" }>, photo: Phot
     message.table,
     message.ballSet,
     detectorWithin(loading, DETECTOR_LOAD_LIMIT_MS),
-    { ...message.options, now: () => performance.now(), namer: namer() },
+    { ...message.options, now: () => performance.now(), namer },
   );
   if (result.diagnostics.ballFinder === "detector" && loaded) {
     result.diagnostics.detectorBackend = loaded.backend;
