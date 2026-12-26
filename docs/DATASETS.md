@@ -96,7 +96,6 @@ The same 231 pictures, after the changes recorded in the decisions log in
 |                                 | Target | Corners given, before | Corners given, now | Nothing given, before | Nothing given, now |
 | ------------------------------- | ------ | --------------------- | ------------------ | --------------------- | ------------------ |
 | Table found right               |        |                       |                    | 61 %                  | 78.4 %             |
-| Table and shot found, nothing by hand               |        |                       |                    | 61 %                  | 78.4 %             |
 | Balls found                     | 95 %   | 82.6 %                | 89.9 %             | 78.6 %                | 87.9 %             |
 | Named (to the group)            | 90 %   | 85.0 %                | 81.9 %             | 84.3 %                | 84.4 %             |
 | Position error, median          | 0.6 %  | 0.20 %                | 0.19 %             | 0.70 %                | 0.44 %             |
@@ -585,6 +584,7 @@ Where no right table was found, the corners were given for the steps after it:
 | | Before (2026-12-24) | Now |
 | --- | --- | --- |
 | Table found right | 46 | 107 |
+| Table and shot found with nothing done by hand | 40 | 99 |
 | Names right on the first frame | 47 % | 92 % |
 | Cue ball named rightly, where it can be seen | 80 of 112 | 111 of 113 |
 | Hands and the like taken for balls | 34 | 3 |

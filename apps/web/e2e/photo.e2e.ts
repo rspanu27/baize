@@ -263,10 +263,11 @@ test("a corner can be moved, a ball changed and one added, and a bad file is exp
   await ball.dispatchEvent("pointerdown", { bubbles: true });
   const select = dialog.getByLabel("Ball kind");
   await expect(select).toBeVisible();
-  await select.selectOption("5");
-  await expect(dialog.getByRole("button", { name: "5 ball" })).toBeVisible();
+  // A kind none of the drawn balls can be taken for.
+  await select.selectOption("6");
+  await expect(dialog.getByRole("button", { name: "6 ball" })).toBeVisible();
   await dialog.getByRole("button", { name: "Remove" }).click();
-  await expect(dialog.getByRole("button", { name: "5 ball" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "6 ball" })).toHaveCount(0);
 
   const placed = dialog.locator(".photo-ball");
   const countBefore = await placed.count();
