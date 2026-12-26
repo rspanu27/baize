@@ -581,7 +581,7 @@ ball" compete with each number alone: 736 refused, but 185 and 13 real balls los
 The whole import on pix2pockets, corners given, with the model that is shipped (trained on these
 pictures too): named 99.7 % (90.7 %), found and false balls unchanged, 34 % of the balls marked
 uncertain (82.7 %). In cross-validation, names it holds for 90 % sure or more are right in 96 to 100 %,
-those under the 60 % at which a ball is marked uncertain in 52 to 97 %.
+those under the 60 % at which a ball is marked uncertain in 51 to 97 %.
 
 The 117 clips opened and tracked as the site does it, each with a namer that had not seen its video.
 Where no right table was found, the corners were given for the steps after it:
@@ -595,7 +595,7 @@ Where no right table was found, the corners were given for the steps after it:
 | Hands and the like taken for balls | 34 | 5 |
 | The shot found (start within half a second) | 106 | 107 |
 | Shots reported that are none | 15 | 7 |
-| Start within 0.08 s / end within 0.5 s, of the shots found | 95 / 66 | 98 / 72 |
+| Start within 0.08 s / end within 0.5 s, of the shots found | 96 / 66 | 99 / 72 |
 | Distance of the fitted shot from the tracks, median | 79 mm | 66 mm |
 
 How far to trust these:

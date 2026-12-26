@@ -186,19 +186,22 @@ describe("the photo import with a namer", () => {
   };
   const photo = renderPhoto(cam, table, POOL, layout, { cloth: "#1f6b3a" });
   const options = { corners: photo.corners, cornerHeightM: 0 };
-  /** Stands in for the detector: the drawn balls, in the model's own terms. */
-  const detector: BallDetector = () => {
-    const h = homographyFromCorners(photo.corners, widthM, lengthM);
-    const camera = h && cameraFromCorners(h, 800, 600, 0);
-    if (!camera) throw new Error("no camera");
-    const crop = tableCrop(photo.image, table, camera, 0);
-    const { scale } = detectorInput(photo.image, crop);
-    const rows = photo.balls.flatMap(({ centre: c, radiusPx }, i) => {
-      const size = 2 * radiusPx * scale;
-      return [(c.u - crop.u0) * scale, (c.v - crop.v0) * scale, size, size, 0.99 - i * 0.01, 1];
-    });
-    return Promise.resolve(Float32Array.from(rows));
-  };
+  /** Stands in for the detector: the drawn balls, in the model's own terms, with these scores. */
+  const detecting =
+    (scores: readonly number[]): BallDetector =>
+    () => {
+      const h = homographyFromCorners(photo.corners, widthM, lengthM);
+      const camera = h && cameraFromCorners(h, 800, 600, 0);
+      if (!camera) throw new Error("no camera");
+      const crop = tableCrop(photo.image, table, camera, 0);
+      const { scale } = detectorInput(photo.image, crop);
+      const rows = photo.balls.flatMap(({ centre: c, radiusPx }, i) => {
+        const size = 2 * radiusPx * scale;
+        return [(c.u - crop.u0) * scale, (c.v - crop.v0) * scale, size, size, scores[i] ?? 0.9, 1];
+      });
+      return Promise.resolve(Float32Array.from(rows));
+    };
+  const detector = detecting([0.99, 0.98]);
 
   test("names the balls it found, and leaves out what is none", async () => {
     const seen: number[] = [];
@@ -223,6 +226,14 @@ describe("the photo import with a namer", () => {
     expect(result.layout.balls[0]?.x).toBeCloseTo(0.4, 1);
     expect(result.layout.balls[0]?.confidence).toBeCloseTo(0.7, 2);
     expect(result.diagnostics).toMatchObject({ ballFinder: "detector", namedBy: "namer" });
+  });
+
+  test("a sure name does not make a weak detection sure", async () => {
+    const result = await importPhotoWithDetector(photo.image, table, POOL, detecting([0.99, 0.4]), {
+      ...options,
+      namer: () => Promise.resolve(answer("cue", "1")),
+    });
+    expect(result.layout.balls.map((b) => b.confidence)).toEqual([1, 0.5]);
   });
 
   test("when it fails or is missing, the balls are named from their colours", async () => {
