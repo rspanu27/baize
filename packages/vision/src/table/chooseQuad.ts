@@ -82,7 +82,10 @@ export interface ShapeFit {
   camera: Camera;
 }
 
-/** How far a quadrilateral is from the picture of a rectangle of the table's shape (0 is exact). */
+/**
+ * How far a quadrilateral is from the picture of a rectangle of the table's shape (0 is exact).
+ * The lens is taken to look at the middle of the picture.
+ */
 export function shapeMisfit(
   corners: readonly Pt[],
   shape: OutlineShape,
@@ -119,6 +122,31 @@ export function shapeMisfit(
     const misfit = Math.sqrt(sum / 4) / size;
     const focal = camera.focalPx / Math.max(width, height);
     if (!best || misfit < best.misfit) best = { misfit, focal, start, camera };
+  }
+  return best;
+}
+
+/**
+ * As `shapeMisfit`, for a lens that looks at a point `off` pixels to one side of the middle of
+ * the picture, above it or below it: the best of the four.
+ */
+export function shapeMisfitOffCentre(
+  corners: readonly Pt[],
+  shape: OutlineShape,
+  width: number,
+  height: number,
+  off: number,
+): ShapeFit | undefined {
+  let best: ShapeFit | undefined;
+  for (const [dx, dy] of [
+    [off, 0],
+    [-off, 0],
+    [0, off],
+    [0, -off],
+  ] as const) {
+    const moved = corners.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+    const fit = shapeMisfit(moved, shape, width, height);
+    if (fit && (!best || fit.misfit < best.misfit)) best = fit;
   }
   return best;
 }

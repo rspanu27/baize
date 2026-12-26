@@ -11,8 +11,8 @@ import type { WorkImage } from "../image/pixels";
 import type { Camera, ImagePoint, PhotoImage, TableCorners } from "../types";
 import { clothMask, clothCandidates, hasClothHue, tintMask } from "./clothModel";
 import type { ClothModel } from "./clothModel";
-import { chooseQuad, shapeMisfit } from "./chooseQuad";
-import type { OutlineShape } from "./chooseQuad";
+import { chooseQuad, shapeMisfit, shapeMisfitOffCentre } from "./chooseQuad";
+import type { OutlineShape, ShapeFit } from "./chooseQuad";
 import { settleOutline } from "./railEdges";
 import { edgeLines, edgePixels } from "./outlineLines";
 import { cross } from "./quad";
@@ -99,6 +99,14 @@ const LEAST = 2.3;
  * (`ShapeFit.misfit`); it is known better than the rough one, so the limit is closer.
  */
 const MAX_SETTLED_MISFIT = 0.075;
+/**
+ * How far from the middle of the picture the lens may look, as a share of the picture's longer
+ * side. It looks at the middle of an untouched photo, but a phone that steadies or straightens a
+ * video crops it, seldom evenly. Set on the owner's videos (docs/DATASETS.md, 2026-12-25), where
+ * right outlines of a table seen from low down miss its proportions by up to 0.10 with the lens
+ * in the middle; 0.05 finds no more.
+ */
+const LENS_OFF_CENTRE = 0.03;
 /**
  * An outline with more corners than this without a pocket is no table. Two are allowed because
  * far pockets are small and blurred, and some have the cloth's hue. Never more than two on the
@@ -258,7 +266,11 @@ function sameOutline(a: readonly Pt[], b: readonly Pt[]): boolean {
   });
 }
 
-/** The clearest outline over the likely cloth colours and the tests for each, if clear enough. */
+/**
+ * The clearest outline over the likely cloth colours and the tests for each, if clear enough.
+ * One that has the table's proportions only when the lens looks off the middle of the picture
+ * counts when no other is found.
+ */
 function clearestOutline(
   img: WorkImage,
   /** The same photo, finer, for settling the sides. */
@@ -269,6 +281,7 @@ function clearestOutline(
   const reach = Math.ceil(Math.hypot(img.width, img.height)) + 2;
   const k = img.scale / close.scale;
   let best: Outline | undefined;
+  let bestOffCentre: Outline | undefined;
   for (const cloth of clothCandidates(img)) {
     const tried: Pt[][] = [];
     for (const area of clothAreas(img, cloth)) {
@@ -283,15 +296,30 @@ function clearestOutline(
       const settled = settleOutline(close, cloth, rough, shape, noseHeightM);
       if (!settled || settled.plainCorners > MOST_PLAIN_CORNERS) continue;
       // Moving the sides can spoil the shape: judge it again.
-      const fit = shapeMisfit(settled.corners, shape, close.width, close.height);
-      if (!fit || fit.misfit > MAX_SETTLED_MISFIT) continue;
+      const fits = (fit: ShapeFit | undefined) => fit && fit.misfit <= MAX_SETTLED_MISFIT;
+      const { width, height } = close;
+      const centred = fits(shapeMisfit(settled.corners, shape, width, height));
+      const off = LENS_OFF_CENTRE * Math.max(width, height);
+      if (!centred && !fits(shapeMisfitOffCentre(settled.corners, shape, width, height, off))) {
+        continue;
+      }
       const score = quad.score + settled.clear;
-      if (best && score <= best.score) continue;
-      best = { corners: settled.corners.map((p) => ({ x: p.x / k, y: p.y / k })), cloth, score };
+      const before = centred ? best : bestOffCentre;
+      if (before && score <= before.score) continue;
+      const outline = {
+        corners: settled.corners.map((p) => ({ x: p.x / k, y: p.y / k })),
+        cloth,
+        score,
+      };
+      if (!centred) {
+        bestOffCentre = outline;
+        continue;
+      }
+      best = outline;
       if (score > SURE) return best;
     }
   }
-  return best && best.score >= LEAST ? best : undefined;
+  return [best, bestOffCentre].find((o) => o && o.score >= LEAST);
 }
 
 /**

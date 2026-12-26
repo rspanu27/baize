@@ -391,6 +391,35 @@ describe("findTable on synthetic photos", () => {
     expect(cornerError(found.corners, photo.corners)).toBeLessThan(4);
   });
 
+  test("a picture cropped more on one side than on the other: the lens looks off its middle", () => {
+    // Phones crop a video they steady or straighten. From low down, the table then misses its
+    // proportions by more than is allowed when the lens is taken to look at the middle.
+    const table = TABLE_PRESETS.find((t) => t.id === "pool-8-pro@1") as TableSpec;
+    const { widthM, lengthM } = table.playingArea;
+    const [wide, high] = [900, 560];
+    const cam = cameraOf({
+      position: { x: -0.25 * lengthM, y: -0.3 * lengthM, z: 0.3 * lengthM },
+      target: { x: widthM / 2, y: 0.45 * lengthM },
+      rollRad: 0,
+      focalPx: 560,
+      widthPx: wide,
+      heightPx: high,
+    });
+    const photo = renderPhoto(cam, table, setOf(table), EMPTY, { cloth: "#1f6b3a" });
+    for (const cut of [0, 90, 120]) {
+      const widthPx = wide - cut;
+      const data = new Uint8ClampedArray(widthPx * high * 4);
+      for (let v = 0; v < high; v++) {
+        const from = (v * wide + cut) * 4;
+        data.set(photo.image.data.subarray(from, from + widthPx * 4), v * widthPx * 4);
+      }
+      const truth = photo.corners.map((c) => ({ u: c.u - cut, v: c.v })) as unknown;
+      const found = findTable({ widthPx, heightPx: high, data }, table, 0);
+      if (!found) throw new Error(`table not found with ${String(cut)} px cut off`);
+      expect(eitherEnd(found.corners, truth as TableCorners)).toBeLessThan(1.5);
+    }
+  });
+
   // A wrong table is worse than none: the person has to notice it. Flat things of one colour
   // on a floor of another, seen as a table would be.
   test.each([
