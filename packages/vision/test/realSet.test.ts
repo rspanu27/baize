@@ -16,6 +16,7 @@ import {
 } from "../src/index";
 import type {
   BallDetector,
+  BallNamer,
   ImagePoint,
   ImportOptions,
   ImportResult,
@@ -41,6 +42,8 @@ import type { SightTruth } from "./sights";
  *   BAIZE_DETECTOR_MODEL  the trained ball detector (.onnx): when given, the balls are found
  *                      with it (run by ONNX Runtime Web's WASM backend, as in the browser)
  *                      instead of the hand-written finder
+ *   BAIZE_NAMER_MODEL  the trained ball namer (.onnx), with the detector: names the balls
+ *                      instead of their colours
  *   BAIZE_DETECTOR_MIN_SCORE  the detector's lowest score kept (default DETECTOR_MIN_SCORE)
  *
  * The truth comes from the sights (see sights.ts), so it is good to about a centimetre, and
@@ -52,6 +55,7 @@ const PIXELS = process.env.BAIZE_REAL_PIXELS;
 const CLASSES = (process.env.BAIZE_REAL_CLASSES ?? "Black,Cue,Dot,Solid,Striped").split(",");
 const LIMIT = Number(process.env.BAIZE_REAL_LIMIT ?? "0");
 const MODEL = process.env.BAIZE_DETECTOR_MODEL;
+const NAMER = process.env.BAIZE_NAMER_MODEL;
 const MIN_SCORE = process.env.BAIZE_DETECTOR_MIN_SCORE
   ? Number(process.env.BAIZE_DETECTOR_MIN_SCORE)
   : undefined;
@@ -68,6 +72,18 @@ async function loadDetector(path: string): Promise<BallDetector> {
     const data = out[outputName]?.data;
     if (!(data instanceof Float32Array)) throw new Error("unexpected detector output");
     return data;
+  };
+}
+
+/** The namer run the same way. */
+async function loadNamer(path: string): Promise<BallNamer> {
+  const ort = await import("onnxruntime-web");
+  const session = await ort.InferenceSession.create(path);
+  return async ({ data, count, side }) => {
+    const balls = new ort.Tensor("float32", data, [count, 3, side, side]);
+    const out = (await session.run({ balls })).kinds?.data;
+    if (!(out instanceof Float32Array)) throw new Error("unexpected namer output");
+    return out;
   };
 }
 
@@ -193,6 +209,7 @@ const pct = (v: number, digits = 1): string =>
 describe.skipIf(!LABELS || !PIXELS)("the import on real marked pictures", () => {
   test("report", async () => {
     const detector = MODEL ? await loadDetector(MODEL) : undefined;
+    const namer = NAMER ? await loadNamer(NAMER) : undefined;
     const run = (
       image: PhotoImage,
       table: TableSpec,
@@ -203,6 +220,7 @@ describe.skipIf(!LABELS || !PIXELS)("the import on real marked pictures", () => 
         ? importPhotoWithDetector(image, table, set, detector, {
             ...options,
             ...(MIN_SCORE === undefined ? {} : { minScore: MIN_SCORE }),
+            namer,
           })
         : importPhoto(image, table, set, options);
     let fellBack = 0;

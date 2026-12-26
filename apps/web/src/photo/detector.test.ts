@@ -1,7 +1,14 @@
 import type { BallDetector, DetectorInput } from "@baize/vision";
 import { describe, expect, test, vi } from "vitest";
 import { detectorWanted } from "./analyser";
-import { MODEL_PATH, fetchModel, loadDetector, webGpuUsable } from "./detector";
+import {
+  MODEL_PATH,
+  NAMER_PATH,
+  fetchModel,
+  loadDetector,
+  namerOf,
+  webGpuUsable,
+} from "./detector";
 import type { Runtimes } from "./detector";
 
 const PAGE = "https://baize.example/assets/importWorker-abc.js";
@@ -22,6 +29,9 @@ describe("fetching the model", () => {
     const [url, init] = get.mock.calls[0] as unknown as [URL, RequestInit];
     expect(url.href).toBe(`https://baize.example/${MODEL_PATH}`);
     expect(init.credentials).toBe("same-origin");
+    await fetchModel("/", PAGE, get as unknown as typeof fetch, NAMER_PATH);
+    const [namer] = get.mock.calls[1] as unknown as [URL];
+    expect(namer.href).toBe(`https://baize.example/${NAMER_PATH}`);
   });
 
   test("never from another site", async () => {
@@ -63,6 +73,38 @@ describe("whether WebGPU can be used", () => {
       ),
     ).toBe(false);
     expect(await webGpuUsable(scope(jspi, { gpu: adapter }))).toBe(true);
+  });
+});
+
+describe("running the namer", () => {
+  const disposed = vi.fn();
+  class Tensor {
+    dispose = disposed;
+    constructor(
+      readonly type: string,
+      readonly data: unknown,
+      readonly dims: number[],
+    ) {}
+  }
+  const ort = { Tensor } as unknown as Parameters<typeof namerOf>[0];
+  const session = (data: unknown) => {
+    const run = vi.fn(() => Promise.resolve({ kinds: { data } }));
+    const s = { inputNames: ["balls"], outputNames: ["kinds"], run };
+    return { run, session: s as unknown as Parameters<typeof namerOf>[1] };
+  };
+  const input = { data: new Float32Array(2 * 3 * 4 * 4), count: 2, side: 4 };
+
+  test("all the balls go in together, and the tensor is let go", async () => {
+    const out = new Float32Array(34);
+    const { run, session: s } = session(out);
+    expect(await namerOf(ort, s)(input)).toBe(out);
+    const [given] = run.mock.calls[0] as unknown as [{ balls: Tensor }];
+    expect(given.balls).toMatchObject({ type: "float32", data: input.data, dims: [2, 3, 4, 4] });
+    expect(disposed).toHaveBeenCalledTimes(1);
+  });
+
+  test("an answer that is not numbers is an error", async () => {
+    await expect(namerOf(ort, session("text").session)(input)).rejects.toThrow("unexpected");
   });
 });
 

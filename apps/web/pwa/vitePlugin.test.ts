@@ -9,6 +9,7 @@ describe("sortFiles", () => {
         "preview.png",
         "sw.js",
         "models/ball-detector.onnx",
+        "models/ball-namer.onnx",
         "index.html",
         "assets/ort-a1.wasm",
         "assets/index-b2.js",
@@ -17,7 +18,7 @@ describe("sortFiles", () => {
       ]),
     ).toEqual({
       shell: ["assets/index-b2.js", "assets/index-c3.css", "icons/icon-192.png", "./"],
-      large: ["assets/ort-a1.wasm", "models/ball-detector.onnx"],
+      large: ["assets/ort-a1.wasm", "models/ball-detector.onnx", "models/ball-namer.onnx"],
     });
   });
 });
@@ -36,5 +37,6 @@ describe("previewAddress", () => {
 
 test("only the model's address carries a version", () => {
   expect(withVersion("models/ball-detector.onnx", "abc")).toBe("models/ball-detector.onnx?v=abc");
+  expect(withVersion("models/ball-namer.onnx", "abc")).toBe("models/ball-namer.onnx?v=abc");
   expect(withVersion("assets/ort-a1.wasm", "abc")).toBe("assets/ort-a1.wasm");
 });

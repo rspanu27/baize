@@ -16,10 +16,10 @@ import type { Plugin } from "vite";
 /** Files kept only once they are used: too large to download for someone who may not need them. */
 const LARGE = /\.(wasm|onnx)$/;
 /**
- * The ball finder's model has no hash in its name, so its address carries one (`?v=`): a page
- * must never be given the stored model of an older version.
+ * The ball finder's and namer's models have no hash in their names, so their addresses carry one
+ * for both (`?v=`): a page must never be given the stored model of an older version.
  */
-const MODEL = "models/ball-detector.onnx";
+const MODELS = ["models/ball-detector.onnx", "models/ball-namer.onnx"];
 /** Files the editor never needs offline. */
 const LEFT_OUT = /(^sw\.js$|\.txt$|^preview\.png$|\.map$)/;
 
@@ -60,9 +60,9 @@ export function previewAddress(siteUrl: string | undefined): string {
   return new URL("preview.png", siteUrl.endsWith("/") ? siteUrl : `${siteUrl}/`).href;
 }
 
-/** The model's address with its version, for the page and for the service worker's list. */
+/** A model's address with the models' version, for the page and for the service worker's list. */
 export function withVersion(path: string, modelVersion: string): string {
-  return path === MODEL ? `${path}?v=${modelVersion}` : path;
+  return MODELS.includes(path) ? `${path}?v=${modelVersion}` : path;
 }
 
 export function sitePlugin(siteUrl = process.env.SITE_URL): Plugin {
@@ -71,7 +71,7 @@ export function sitePlugin(siteUrl = process.env.SITE_URL): Plugin {
   return {
     name: "baize-site",
     config(config) {
-      modelVersion = digest(resolve(config.root ?? ".", "public"), [MODEL]);
+      modelVersion = digest(resolve(config.root ?? ".", "public"), MODELS);
       return { define: { "import.meta.env.MODEL_VERSION": JSON.stringify(modelVersion) } };
     },
     configResolved(config) {

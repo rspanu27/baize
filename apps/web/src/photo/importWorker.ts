@@ -1,10 +1,10 @@
 import { importPhotoWithDetector } from "@baize/vision";
-import type { BallDetector, PhotoImage } from "@baize/vision";
+import type { BallDetector, BallNamer, PhotoImage } from "@baize/vision";
 import type { WorkerReply, WorkerRequest } from "./analyser";
-import { loadDetector } from "./detector";
+import { loadDetector, loadNamer } from "./detector";
 import type { DetectorBackend, LoadedDetector } from "./detector";
 import { tableCorners } from "./tableCorners";
-import { detectorWithin, limitedDetector, serialQueue } from "./workerQueue";
+import { detectorWithin, limitedDetector, serialQueue, withinTime } from "./workerQueue";
 
 /**
  * The photo import, run off the main thread so that the page stays responsive while a photo
@@ -39,6 +39,8 @@ let image: PhotoImage | undefined;
 /** The detector being loaded, each run held to DETECTOR_RUN_LIMIT_MS. */
 let loading: Promise<BallDetector> | undefined;
 let loaded: LoadedDetector | undefined;
+/** The model that names the balls, being loaded. */
+let naming: Promise<BallNamer> | undefined;
 /** Runs one at a time, so that two never use one ONNX Runtime session at once. */
 const enqueue = serialQueue();
 /** The id of the newest run asked for: an older run still waiting is not done. */
@@ -53,6 +55,17 @@ function startLoading(wanted: DetectorBackend | undefined): void {
   });
   // A failed load is reported by each run that waits for it.
   loading.catch(() => undefined);
+  naming = loadNamer(import.meta.env.BASE_URL);
+  naming.catch(() => undefined);
+}
+
+/** The namer, once it has loaded; without it in time, the balls are named from their colours. */
+function namer(): Promise<BallNamer> | undefined {
+  if (!naming) return undefined;
+  const inTime = withinTime(naming, DETECTOR_LOAD_LIMIT_MS, "the namer took too long to load");
+  // Not waited for when there is no table or no detector.
+  inTime.catch(() => undefined);
+  return inTime;
 }
 
 const errorText = (e: unknown): string =>
@@ -64,7 +77,7 @@ async function run(message: Extract<WorkerRequest, { type: "run" }>, photo: Phot
     message.table,
     message.ballSet,
     detectorWithin(loading, DETECTOR_LOAD_LIMIT_MS),
-    { ...message.options, now: () => performance.now() },
+    { ...message.options, now: () => performance.now(), namer: namer() },
   );
   if (result.diagnostics.ballFinder === "detector" && loaded) {
     result.diagnostics.detectorBackend = loaded.backend;

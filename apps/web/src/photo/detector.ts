@@ -1,4 +1,4 @@
-import type { BallDetector } from "@baize/vision";
+import type { BallDetector, BallNamer } from "@baize/vision";
 import jspiWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.jspi.wasm?url";
 import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 
@@ -25,6 +25,8 @@ import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
  * that no cache can hand this page the model of an older one.
  */
 export const MODEL_PATH = `models/ball-detector.onnx?v=${import.meta.env.MODEL_VERSION}`;
+/** The same for the small model that names the balls (the vision package's balls/namer.ts). */
+export const NAMER_PATH = `models/ball-namer.onnx?v=${import.meta.env.MODEL_VERSION}`;
 /** A real model is megabytes; anything this small is not one. */
 const MIN_MODEL_BYTES = 1024;
 
@@ -65,8 +67,9 @@ export async function fetchModel(
   baseUrl: string,
   pageUrl: string,
   get: typeof fetch = fetch,
+  path: string = MODEL_PATH,
 ): Promise<Uint8Array> {
-  const url = new URL(`${baseUrl}${MODEL_PATH}`, pageUrl);
+  const url = new URL(`${baseUrl}${path}`, pageUrl);
   if (url.origin !== new URL(pageUrl).origin) {
     throw new Error("the model must come from this site");
   }
@@ -123,6 +126,30 @@ export function runnerOf(ort: Ort, session: Session): BallDetector {
       tensor.dispose();
     }
   };
+}
+
+/** Runs the namer's input through a session. */
+export function namerOf(ort: Ort, session: Session): BallNamer {
+  const inputName = session.inputNames[0];
+  const outputName = session.outputNames[0];
+  if (!inputName || !outputName) throw new Error("the model has no input or output");
+  return async ({ data, count, side }) => {
+    const tensor = new ort.Tensor("float32", data, [count, 3, side, side]);
+    try {
+      const out = (await session.run({ [inputName]: tensor }))[outputName]?.data;
+      if (!(out instanceof Float32Array)) throw new Error("unexpected output from the model");
+      return out;
+    } finally {
+      tensor.dispose();
+    }
+  };
+}
+
+/** Loads the model that names the balls. It is small: always on the CPU. */
+export async function loadNamer(baseUrl: string): Promise<BallNamer> {
+  const model = await fetchModel(baseUrl, self.location.href, fetch, NAMER_PATH);
+  const { ort, session } = await wasmSession(model);
+  return namerOf(ort, session);
 }
 
 /** How the sessions are made; replaced in tests. */

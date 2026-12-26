@@ -96,6 +96,14 @@ BAIZE_EVAL_REPORT=<report file> pnpm --filter @baize/vision exec vitest run test
 `BAIZE_RENDERED_FROM` and `BAIZE_RENDERED_TO` limit it to a range of picture numbers. Numbers 0
 to 299 were used to set the finder's thresholds; judge a change on others.
 
+## Naming the balls
+
+`src/balls/namer.ts` prepares the input of the trained namer (`BAIZE_NAMER_MODEL` in
+`test/realSet.test.ts`) and makes names of its output. Its training pictures are cut by
+`scripts/synth/namer_crops.py`; when that changes, write the fixture again
+(`--golden packages/vision/test/fixtures/namer-input-golden.json`, then Prettier) so that both cut
+alike.
+
 ## Finding the table
 
 `src/table/findTable.ts` describes the steps. In short: likely cloth colours

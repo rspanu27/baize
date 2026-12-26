@@ -71,12 +71,17 @@ the whole network was trained further on Baize's own rendered pictures and the r
 below (`scripts/synth/train_yolox.py`, `scripts/synth/kaggle_run.py`; docs/DATASETS.md), then
 exported to ONNX. The Apache License's full text is in the served notices.
 
-Pictures it was trained on, none of which is in this repository or on the site:
+The small network that names the balls, `apps/web/public/models/ball-namer.onnx`, is Baize's own
+(`scripts/synth/train_namer.py`), trained from nothing on squares cut from the pictures below and
+from the project owner's own videos; it is under this repository's MIT licence.
+
+Pictures the two were trained on, none of which is in this repository or on the site:
 
 - Rendered pictures made by Baize from CC0 assets (Poly Haven, Mint): no conditions.
 - **pix2pockets**, "8-Ball Pool" set by the pix2pockets authors (Technical University of
   Denmark), <https://universe.roboflow.com/bachelorthesis/8-ball-pool-l530o>, licensed under
   CC BY 4.0 (<https://creativecommons.org/licenses/by/4.0/>). Changed for training: classes
-  merged into one ("ball"), the sights dropped, pictures cropped to the table.
+  merged into one ("ball"; the namer keeps cue, black, solid and striped), the sights dropped,
+  pictures cropped to the table.
 - Screenshots of Instagram posts by **Nguyen Baylatry** (@nguyenbaylatrypool) and **Bralen
   Martin** (@traveling.pool.hustler), used with their permission. Thank you both.

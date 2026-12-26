@@ -13,6 +13,9 @@ import type { WorkImage } from "../image/pixels";
 import { clothMask, findClothModel, isCushionShade, tintOf } from "../table/clothModel";
 import type { ClothModel } from "../table/clothModel";
 import type { Camera, PhotoImage } from "../types";
+import type { DetectedBall } from "./detector";
+import { namerInput, namesFrom } from "./namer";
+import type { BallNamer, NamedBall } from "./namer";
 
 /**
  * Finding balls without a trained model.
@@ -665,6 +668,50 @@ export function placeDetectedBalls(
   camera: Camera,
   detections: readonly { u: number; v: number; score: number }[],
 ): FoundBall[] {
+  const { img, taken } = placedDiscs(image, table, ballSet, camera, detections);
+  return nameBalls(
+    img,
+    taken.map((t) => t.disc),
+    ballSet,
+  );
+}
+
+/**
+ * As `placeDetectedBalls`, with the balls named by the trained namer (namer.ts), which also
+ * throws out what is no ball. For a set it knows (`namerKnows`). Rejects when the namer does.
+ */
+export async function placeAndNameBalls(
+  image: PhotoImage,
+  table: TableSpec,
+  ballSet: BallSetSpec,
+  camera: Camera,
+  detections: readonly DetectedBall[],
+  namer: BallNamer,
+): Promise<FoundBall[]> {
+  const { taken } = placedDiscs(image, table, ballSet, camera, detections);
+  if (taken.length === 0) return [];
+  const views = taken.map(({ from: d }) => ({
+    u: d.u,
+    v: d.v,
+    diameterPx: Math.max(d.width, d.height),
+  }));
+  const names = namesFrom(await namer(namerInput(image, views)), views.length, ballSet);
+  return taken.flatMap(({ disc }, i) => {
+    const { kind, sure } = names[i] as NamedBall;
+    if (kind === undefined) return [];
+    const confidence = Math.round(100 * Math.min(disc.shape ?? 1, sure)) / 100;
+    return [{ kind, x: disc.x, y: disc.y, confidence }];
+  });
+}
+
+/** The detections that can be balls on the table, best first, with where they stand. */
+function placedDiscs<D extends { u: number; v: number; score: number }>(
+  image: PhotoImage,
+  table: TableSpec,
+  ballSet: BallSetSpec,
+  camera: Camera,
+  detections: readonly D[],
+): { img: WorkImage; taken: { disc: Disc; from: D }[] } {
   const { widthM: W, lengthM: L } = table.playingArea;
   const radiusM = ballSet.object.diameterM / 2;
   const margin =
@@ -676,15 +723,15 @@ export function placeDetectedBalls(
   const order = detections
     .map((d, i) => ({ d, i }))
     .sort((a, b) => b.d.score - a.d.score || a.i - b.i);
-  const taken: Disc[] = [];
+  const taken: { disc: Disc; from: D }[] = [];
   for (const { d } of order) {
     const p = imageToTableAtHeight(camera, { u: d.u, v: d.v }, radiusM);
     if (!p) continue;
     if (p.x < margin || p.x > W - margin || p.y < margin || p.y > L - margin) continue;
     if (pockets.some((c) => Math.hypot(p.x - c.x, p.y - c.y) < c.radiusM)) continue;
-    if (taken.some((t) => Math.hypot(t.x - p.x, t.y - p.y) < minGap)) continue;
+    if (taken.some((t) => Math.hypot(t.disc.x - p.x, t.disc.y - p.y) < minGap)) continue;
     const r = (apparentRadiusPx(camera, { x: p.x, y: p.y, z: radiusM }, radiusM) ?? 0) / s;
-    taken.push({
+    const disc = {
       x: p.x,
       y: p.y,
       u: (d.u - img.originU) / s,
@@ -692,9 +739,10 @@ export function placeDetectedBalls(
       r: Math.max(r, 0.5),
       score: d.score,
       shape: Math.max(0, Math.min(1, d.score / DETECTED_SURE_SCORE)),
-    });
+    };
+    taken.push({ disc, from: d });
   }
-  return nameBalls(img, taken, ballSet);
+  return { img, taken };
 }
 
 interface Seen {

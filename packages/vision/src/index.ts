@@ -11,7 +11,7 @@ export {
 export { importPhoto, importPhotoWithDetector } from "./importPhoto";
 export { describeSummary, quantile, scorePhoto, summarise } from "./evaluate";
 export type { PhotoScore, PlacedBall, SetSummary } from "./evaluate";
-export { ballInPhoto, findBalls, placeDetectedBalls } from "./balls/findBalls";
+export { ballInPhoto, findBalls, placeAndNameBalls, placeDetectedBalls } from "./balls/findBalls";
 export {
   DETECTOR_INPUT_SIDE,
   DETECTOR_MIN_SCORE,
@@ -23,6 +23,15 @@ export {
   tableCrop,
   trainingShrink,
 } from "./balls/detector";
+export {
+  NAMER_KINDS,
+  NAMER_SIDE,
+  cheapestChoice,
+  namerInput,
+  namerKnows,
+  namesFrom,
+} from "./balls/namer";
+export type { BallNamer, BallView, NamedBall, NamerInput } from "./balls/namer";
 export type { BallDetector, DetectedBall, DetectorInput, PixelBox } from "./balls/detector";
 export type { FoundBall } from "./balls/findBalls";
 export { CORNER_OUTSIDE_SHARE, findTable } from "./table/findTable";

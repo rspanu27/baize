@@ -88,8 +88,10 @@ if (!existsSync(`${dist}onnxruntime-third-party-notices.txt`)) {
 ) {
   problems.push("dist/onnxruntime-third-party-notices.txt is not ONNX Runtime's notices");
 }
-if (!existsSync(`${dist}models/ball-detector.onnx`)) {
-  problems.push("dist/models/ball-detector.onnx is missing: photo import would fall back");
+for (const model of ["ball-detector", "ball-namer"]) {
+  if (!existsSync(`${dist}models/${model}.onnx`)) {
+    problems.push(`dist/models/${model}.onnx is missing: photo import would fall back`);
+  }
 }
 const served = (path) => existsSync(`${dist}${path}`);
 if (!served("manifest.webmanifest")) {
@@ -116,9 +118,11 @@ if (!served("sw.js")) {
   const kept = [...list("SHELL"), ...list("LARGE")];
   if (
     !kept.includes("./") ||
-    !kept.some((f) => /^models\/ball-detector\.onnx\?v=[0-9a-f]{12}$/.test(f))
+    !["detector", "namer"].every((m) =>
+      kept.some((f) => new RegExp(`^models/ball-${m}\\.onnx\\?v=[0-9a-f]{12}$`).test(f)),
+    )
   ) {
-    problems.push("sw.js does not keep the page and the ball finder's model");
+    problems.push("sw.js does not keep the page and the ball finder's and namer's models");
   }
   for (const path of kept) {
     if (!served(path === "./" ? "index.html" : path.split("?")[0]))

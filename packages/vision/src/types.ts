@@ -99,6 +99,10 @@ export interface ImportDiagnostics {
   ballFinder?: "detector" | "hand-written";
   /** Why the detector was not used, when it was asked for and the hand-written one was. */
   detectorProblem?: string;
+  /** How the balls were named: by the trained namer or from their colours. */
+  namedBy?: "namer" | "colours";
+  /** Why the namer was not used, when it was given and knows the ball set. */
+  namerProblem?: string;
   /** Where the detector ran (for example "webgpu" or "wasm"), set by whoever ran it. */
   detectorBackend?: string;
   /** The corners were seen on a later frame of the clip, not on this picture; set by the caller. */

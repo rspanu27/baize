@@ -2,7 +2,9 @@ import { sanitizeLayout } from "@baize/tables";
 import type { BallSetSpec, Layout, LayoutBall, TableSpec } from "@baize/tables";
 import { decodeDetections, detectorInput, tableCrop } from "./balls/detector";
 import type { BallDetector } from "./balls/detector";
-import { findBalls, placeDetectedBalls } from "./balls/findBalls";
+import { findBalls, placeAndNameBalls, placeDetectedBalls } from "./balls/findBalls";
+import { namerKnows } from "./balls/namer";
+import type { BallNamer } from "./balls/namer";
 import { cameraFromCorners } from "./geometry/camera";
 import { homographyFromCorners } from "./geometry/homography";
 import { findTable } from "./table/findTable";
@@ -142,13 +144,21 @@ export function importPhoto(
  * `detector` may be a promise of one that is still loading: it is waited for only once the
  * table has been found, so that loading overlaps that search. A promise that rejects (for
  * example on a time limit the caller sets) leaves the hand-written finder, with its reason.
+ *
+ * With `options.namer` (balls/namer.ts), the detected balls of a set it knows are named by it, and
+ * what it takes for no ball is left out; if it fails, they are named from their colours.
  */
 export async function importPhotoWithDetector(
   image: PhotoImage,
   table: TableSpec,
   ballSet: BallSetSpec,
   detector: BallDetector | PromiseLike<BallDetector | undefined> | undefined,
-  options: ImportOptions & { now?: () => number; minScore?: number } = {},
+  options: ImportOptions & {
+    now?: () => number;
+    minScore?: number;
+    /** Names the detected balls, for the ball sets it knows; may still be loading. */
+    namer?: BallNamer | PromiseLike<BallNamer | undefined> | undefined;
+  } = {},
 ): Promise<ImportResult> {
   const clock = options.now;
   const { timingsMs, timed } = timer(clock);
@@ -159,6 +169,8 @@ export async function importPhotoWithDetector(
 
   let balls: LayoutBall[] | undefined;
   let detectorProblem: string | undefined;
+  let namedBy: "namer" | "colours" = "colours";
+  let namerProblem: string | undefined;
   const problemOf = (e: unknown, fallback: string): string =>
     e instanceof Error && e.message ? e.message : fallback;
   let run: BallDetector | undefined;
@@ -184,7 +196,19 @@ export async function importPhotoWithDetector(
       const found = timed("detectorOutput", () =>
         decodeDetections(output, crop, scale, options.minScore),
       );
-      balls = timed("balls", () => placeDetectedBalls(image, table, ballSet, camera, found));
+      if (options.namer && namerKnows(ballSet)) {
+        const naming = clock?.();
+        try {
+          const namer = await options.namer;
+          if (!namer) throw new Error("no namer");
+          balls = await placeAndNameBalls(image, table, ballSet, camera, found, namer);
+          namedBy = "namer";
+        } catch (e) {
+          namerProblem = problemOf(e, "the namer failed");
+        }
+        if (naming !== undefined && clock) timingsMs.naming = clock() - naming;
+      }
+      balls ??= timed("balls", () => placeDetectedBalls(image, table, ballSet, camera, found));
     } catch (e) {
       detectorProblem = problemOf(e, "the detector failed");
     }
@@ -204,6 +228,8 @@ export async function importPhotoWithDetector(
       timingsMs,
       ballFinder,
       ...(detectorProblem ? { detectorProblem } : {}),
+      namedBy,
+      ...(namerProblem ? { namerProblem } : {}),
     },
   };
 }

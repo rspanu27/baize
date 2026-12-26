@@ -445,3 +445,19 @@ Known gaps:
   hand settles it.
 - The drawn clips have no hands or bodies; those cases are tested one by one
   (`packages/vision/test/cueBall.test.ts`).
+
+## The owner's videos (tasks 5.18 and 5.19, 2026-12-26)
+
+Nine videos of one table, 31 minutes, cut into 117 clips of one shot each: the first real footage
+beyond a single clip. Opened as the site opens them, the table was found on 46 and the balls named
+rightly 47 % of the time. Now 107 and 92 % (the names in cross-validation by video). Two changes: the
+table finder allows for videos cropped off centre and looks at later frames when a player hides the
+table, and a small trained network names the pool balls. Figures and their limits:
+docs/DATASETS.md, "The owner's videos" and "The ball namer".
+
+Known gaps:
+- A player who hides one side of the table on the first frame can still give a wrong table (9 clips).
+- The simulated shot fits the tracks to a median of 66 mm, which is poor.
+- Snooker and blackball sets are still named by colour.
+- The measurement asked for in task 7.11 (positions marked on sampled frames, several cloths and
+  lights) is still to do.

@@ -578,6 +578,9 @@ Trained in part on:
 - Screenshots of Instagram posts by Nguyen Baylatry (@nguyenbaylatrypool) and Bralen Martin
   (@traveling.pool.hustler), used with their permission. Thank you both.
 
+The small network that names the balls (models/ball-namer.onnx) is Baize's own, trained in part on
+the same pictures of both sources, cut to single balls.
+
                                  Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/

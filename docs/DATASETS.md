@@ -96,6 +96,7 @@ The same 231 pictures, after the changes recorded in the decisions log in
 |                                 | Target | Corners given, before | Corners given, now | Nothing given, before | Nothing given, now |
 | ------------------------------- | ------ | --------------------- | ------------------ | --------------------- | ------------------ |
 | Table found right               |        |                       |                    | 61 %                  | 78.4 %             |
+| Table and shot found, nothing by hand               |        |                       |                    | 61 %                  | 78.4 %             |
 | Balls found                     | 95 %   | 82.6 %                | 89.9 %             | 78.6 %                | 87.9 %             |
 | Named (to the group)            | 90 %   | 85.0 %                | 81.9 %             | 84.3 %                | 84.4 %             |
 | Position error, median          | 0.6 %  | 0.20 %                | 0.19 %             | 0.70 %                | 0.44 %             |
@@ -546,6 +547,61 @@ good for telling a right table from a wrong one, not for judging the last millim
 - What is left is the player in the way. In five of the nine wrong clips the first frame itself gives
   a wrong table, so no other frame is looked at.
 - The rule and its limit were chosen on these videos, so they are not a fresh test of it.
+
+### The ball namer (2026-12-26)
+
+Until now the balls were named by rules on their colours. On the owner's videos those named 45 % of
+the balls rightly (52,000 seen three times a second, labelled by eye place by place), the orange 13
+never. The detector had no such trouble: beside the balls it reported about one hand, piece of chalk
+or head in six frames. So a second, small network was trained to name the balls and to refuse what is
+none (`scripts/synth/namer_crops.py`, `train_namer.py`; 0.13 million weights, trained on the project's
+laptop in 20 minutes), and the detector was left as it is.
+
+It learned from squares cut around single balls: 13,230 from the owner's videos (one ball set, one
+table), 6,977 rendered, 2,817 of pix2pockets (known only as cue, 8, solid or striped) and 266 of the
+screenshots, whose numbers were read by eye where they could be told; and from 3,638 that hold no ball.
+
+Cross-validation in three parts; no table or video is in both training and test. Names are chosen
+together for all balls of a picture:
+
+| Measured on | Balls | Right number | Right group | Cue ball right | Rules on colour: number / group / cue |
+| --- | --- | --- | --- | --- | --- |
+| Owner's videos | 13,230 | 91.0 % | 96.4 % | 98.2 % | 45 % / 67 % / 73 % (all 52,000) |
+| Screenshots (20 tables) | 266 | 75.9 % | 92.5 % | 96.7 % | 62.5 % / 83.6 % / 90 % (256 balls) |
+| pix2pockets | 2,817 | not known | 98.5 % | 98.8 % | 90.7 % (whole import, group) |
+| Rendered | 2,445 | 91.7 % | 96.5 % | 95.2 % | |
+
+Of 942 hands, heads and chalks in the videos it refuses 736, and throws out 1.4 % of the real balls
+there (0.4 % on pix2pockets).
+
+The whole import on pix2pockets, corners given, with the model that is shipped (trained on these
+pictures too): named 99.7 % (90.7 %), found and false balls unchanged, 34 % of the balls marked
+uncertain (82.7 %). In cross-validation, names it holds for 90 % sure or more are right in 96 to 100 %,
+those under the 60 % at which a ball is marked uncertain in 52 to 97 %.
+
+The 117 clips opened and tracked as the site does it, each with a namer that had not seen its video.
+Where no right table was found, the corners were given for the steps after it:
+
+| | Before (2026-12-24) | Now |
+| --- | --- | --- |
+| Table found right | 46 | 107 |
+| Names right on the first frame | 47 % | 92 % |
+| Cue ball named rightly, where it can be seen | 80 of 112 | 111 of 113 |
+| Hands and the like taken for balls | 34 | 3 |
+| The shot found (start within half a second) | 106 | 107 |
+| Shots reported that are none | 15 | 7 |
+| Start within 2 frames / end within 0.5 s, of the shots found | 96 / 66 | 100 / 74 |
+| Distance of the fitted shot from the tracks, median | 79 mm | 66 mm |
+
+How far to trust these:
+
+- All the videos show one ball set on one table under one lamp. The figure for other people's tables
+  is the screenshots' 76 %: sets whose 4 is pink, 5 purple or 7 brown are the main trouble.
+- The times of the shots were taken from the tracker and corrected by eye with the detector's
+  positions three times a second, so the start and end figures favour the tracker.
+- Four of the ten clips without their shot have no cue ball in view on the first frame.
+- The fitted shots are still far from the tracks in most clips (under 20 mm in 26 of 107). Not looked
+  into yet.
 
 ## Credits and attribution for the shipped model
 

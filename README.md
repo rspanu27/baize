@@ -43,9 +43,8 @@ videos you import are never uploaded or stored.
 Work in progress. The editor, physics, playback, planner and video overlays are built and
 tested. Still to do:
 
-- Photo import and video tracking have been measured on public and synthetic pictures, but not
-  yet on the project's own photos and clips. The ball detector has been measured only on
-  pictures from the same public set it was partly trained on.
+- Photo import and video tracking have been measured on public and synthetic pictures and on
+  clips of one real table, not yet on photos or on clips of other tables.
 
 The task board is [docs/TASKS.md](docs/TASKS.md) and the progress log is
 [docs/PROGRESS.md](docs/PROGRESS.md).
@@ -80,7 +79,7 @@ Then open the address Vite prints.
 | `packages/vision`  | photo and video analysis in the browser ([README](packages/vision/README.md))                          |
 | `packages/planner` | the position-play planner ([README](packages/planner/README.md))                                       |
 | `apps/web`         | the editor (Vite, React, SVG)                                                                          |
-| `scripts/synth`    | rendered training pictures and training for the ball detector                                          |
+| `scripts/synth`    | rendered training pictures and training for the ball detector and the ball namer                       |
 
 The physics package can be used on its own in other projects. See its README for an example.
 
@@ -104,16 +103,17 @@ check the cushion models. No code was copied from it.
 
 ## Thanks
 
-The ball detector learned partly from pictures that others made:
+The ball detector, and the small network that names the balls, learned partly from pictures that
+others made:
 
 - **Nguyen Baylatry** ([@nguyenbaylatrypool](https://www.instagram.com/nguyenbaylatrypool/)) and
   **Bralen Martin** ([@traveling.pool.hustler](https://www.instagram.com/traveling.pool.hustler/)),
-  who let us use screenshots of their Instagram posts. They are the only real phone-height
-  pictures it was trained on.
+  who let us use screenshots of their Instagram posts. Besides the project owner's own
+  videos they are the only real phone-height pictures used.
 - The authors of **pix2pockets** (Technical University of Denmark), whose labelled
   [8-Ball Pool set](https://universe.roboflow.com/bachelorthesis/8-ball-pool-l530o)
   ([paper](https://arxiv.org/abs/2504.12045), [project page](https://pix2pockets.compute.dtu.dk/))
-  is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its labels were
+  is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). For the detector its labels were
   reduced to one class ("ball") and its pictures cropped to the table for training; none of its
   pictures is in this repository or on the site.
 
